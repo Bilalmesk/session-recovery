@@ -1996,15 +1996,15 @@ function Start-SRApplication {
 function Open-SRFolder {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
-        return [pscustomobject]@{ Started = $false; Message = "Missing folder: $Path" }
+        return [pscustomobject]@{ Started = $false; Message = "Missing folder: $Path"; Disposition = 'no-process' }
     }
     try {
         # The returned Process is only needed by Start-SRApplication; every
         # other caller must discard it or it leaks into the pipeline output.
         [void](Start-SRDetached -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments @($Path))
-        return [pscustomobject]@{ Started = $true; Message = "Opened: $Path" }
+        return [pscustomobject]@{ Started = $true; Message = "Opened: $Path"; Disposition = 'no-process' }
     } catch {
-        return [pscustomobject]@{ Started = $false; Message = "Failed to open ${Path}: $($_.Exception.Message)" }
+        return [pscustomobject]@{ Started = $false; Message = "Failed to open ${Path}: $($_.Exception.Message)"; Disposition = 'no-process' }
     }
 }
 
@@ -7137,15 +7137,41 @@ function Get-SRRestoreHistoryEntry {
     # every read walks the raw object's properties instead.
     param($Item)
     if ($null -eq $Item) { return $null }
+    $verified = $false
+    $verificationStatus = ''
+    $expected = 0
+    $verifiedCount = 0
+    $verifiedAt = ''
+    $missingTargets = @()
+    $verifiedProperty = $Item.PSObject.Properties['Verified']
+    if ($null -ne $verifiedProperty) { try { $verified = [bool]$verifiedProperty.Value } catch { } }
+    $verificationProperty = $Item.PSObject.Properties['VerificationStatus']
+    if ($null -ne $verificationProperty) { $verificationStatus = [string]$verificationProperty.Value }
+    $expectedProperty = $Item.PSObject.Properties['Expected']
+    if ($null -ne $expectedProperty) { try { $expected = [int]$expectedProperty.Value } catch { } }
+    $verifiedCountProperty = $Item.PSObject.Properties['VerifiedCount']
+    if ($null -ne $verifiedCountProperty) { try { $verifiedCount = [int]$verifiedCountProperty.Value } catch { } }
+    $verifiedAtProperty = $Item.PSObject.Properties['VerifiedAt']
+    if ($null -ne $verifiedAtProperty) { $verifiedAt = [string]$verifiedAtProperty.Value }
+    $missingProperty = $Item.PSObject.Properties['MissingTargets']
+    if ($null -ne $missingProperty -and $null -ne $missingProperty.Value) {
+        $missingTargets = @($missingProperty.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    }
     return [pscustomobject]@{
-        At           = [string]$Item.At
-        Source       = [string]$Item.Source
-        SnapshotName = [string]$Item.SnapshotName
-        SnapshotAt   = [string]$Item.SnapshotAt
-        Started      = [int]$Item.Started
-        Failed       = [int]$Item.Failed
-        Checkpoint   = [string]$Item.Checkpoint
-        Status       = [string]$Item.Status
+        At                 = [string]$Item.At
+        Source             = [string]$Item.Source
+        SnapshotName       = [string]$Item.SnapshotName
+        SnapshotAt         = [string]$Item.SnapshotAt
+        Started            = [int]$Item.Started
+        Failed             = [int]$Item.Failed
+        Checkpoint         = [string]$Item.Checkpoint
+        Status             = [string]$Item.Status
+        Verified           = [bool]$verified
+        VerificationStatus = [string]$verificationStatus
+        Expected           = [int]$expected
+        VerifiedCount      = [int]$verifiedCount
+        MissingTargets     = @($missingTargets)
+        VerifiedAt         = [string]$verifiedAt
     }
 }
 
@@ -7177,17 +7203,29 @@ function Add-SRRestoreHistory {
         [int]$Started = 0,
         [int]$Failed = 0,
         [string]$CheckpointPath = '',
-        [string]$Status = 'completed'
+        [string]$Status = 'completed',
+        [bool]$Verified = $false,
+        [string]$VerificationStatus = '',
+        [int]$Expected = 0,
+        [int]$VerifiedCount = 0,
+        [string[]]$MissingTargets = @(),
+        [string]$VerifiedAt = ''
     )
     $entry = [pscustomobject]@{
-        At           = (Get-Date).ToString('o')
-        Source       = [string]$Source
-        SnapshotName = if ([string]::IsNullOrWhiteSpace($SnapshotPath)) { '' } else { Split-Path -Leaf $SnapshotPath }
-        SnapshotAt   = [string]$SnapshotAt
-        Started      = [int]$Started
-        Failed       = [int]$Failed
-        Checkpoint   = [string]$CheckpointPath
-        Status       = [string]$Status
+        At                 = (Get-Date).ToString('o')
+        Source             = [string]$Source
+        SnapshotName       = if ([string]::IsNullOrWhiteSpace($SnapshotPath)) { '' } else { Split-Path -Leaf $SnapshotPath }
+        SnapshotAt         = [string]$SnapshotAt
+        Started            = [int]$Started
+        Failed             = [int]$Failed
+        Checkpoint         = [string]$CheckpointPath
+        Status             = [string]$Status
+        Verified           = [bool]$Verified
+        VerificationStatus = [string]$VerificationStatus
+        Expected           = [int]$Expected
+        VerifiedCount      = [int]$VerifiedCount
+        MissingTargets     = @($MissingTargets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        VerifiedAt         = [string]$VerifiedAt
     }
     try {
         $existing = @(Get-SRRestoreHistory -Limit 19)
@@ -8917,6 +8955,110 @@ function Restore-SRBrowser {
     return $results.ToArray()
 }
 
+function Wait-SRRestoreVerification {
+    # Confirms that the processes a restore asked Windows to start are really
+    # present. Folders, tabs and documents are reported as launched by their
+    # own results; this function only claims process presence.
+    param(
+        [Parameter(Mandatory = $true)]$Plan,
+        [object[]]$Results = @(),
+        [int]$TimeoutSeconds = 12,
+        [scriptblock]$RunningCheck = $null,
+        [scriptblock]$Progress = $null
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $appMap = @{}
+    foreach ($app in @($Plan.apps)) {
+        if ($null -eq $app) { continue }
+        $name = [string]$app.name
+        if ([string]::IsNullOrWhiteSpace($name)) { $name = Split-Path -Leaf ([string]$app.exe) }
+        $appMap[$name.ToLowerInvariant()] = $app
+    }
+    $browserMap = @{}
+    foreach ($browser in @($Plan.browsers)) {
+        if ($null -eq $browser) { continue }
+        $browserMap[([string]$browser.name).ToLowerInvariant()] = $browser
+    }
+
+    $targets = New-Object System.Collections.Generic.List[object]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($result in @($Results)) {
+        if ($null -eq $result) { continue }
+        $disposition = ''
+        $property = $result.PSObject.Properties['Disposition']
+        if ($null -ne $property) { $disposition = [string]$property.Value }
+        $target = ''
+        try { $target = [string]$result.Target } catch { }
+        $exe = ''
+        $key = $target.ToLowerInvariant()
+        if ($appMap.ContainsKey($key)) { $exe = [string]$appMap[$key].exe }
+        elseif ($browserMap.ContainsKey($key)) { $exe = [string]$browserMap[$key].exe }
+        if ([string]::IsNullOrWhiteSpace($disposition)) {
+            if ([bool]$result.Started) {
+                $disposition = 'started'
+            } elseif (-not [string]::IsNullOrWhiteSpace($exe) -and (Test-SRExeRunning -ExePath $exe)) {
+                $disposition = 'already-running'
+            } else {
+                $disposition = 'skipped'
+            }
+        }
+        if ($disposition -ne 'started' -and $disposition -ne 'already-running') { continue }
+        if ([string]::IsNullOrWhiteSpace($exe)) { continue }
+        if (-not $seen.Add($exe)) { continue }
+        $targets.Add([pscustomobject]@{ Name = $target; Exe = $exe })
+    }
+
+    $expected = $targets.Count
+    if ($expected -eq 0) {
+        return [pscustomobject]@{
+            Expected = 0
+            Verified = 0
+            Missing = @()
+            VerifiedAt = (Get-Date).ToString('o')
+            DurationMs = [int]$clock.ElapsedMilliseconds
+            Status = 'no-targets'
+        }
+    }
+
+    $verified = 0
+    $missing = @()
+    $checkFailed = $false
+    $deadline = (Get-Date).AddSeconds([Math]::Max(0, $TimeoutSeconds))
+    while ($true) {
+        $verified = 0
+        $missingList = New-Object System.Collections.Generic.List[string]
+        foreach ($target in $targets) {
+            $present = $false
+            try {
+                if ($null -ne $RunningCheck) { $present = [bool](& $RunningCheck $target.Exe) }
+                else { $present = [bool](Test-SRExeRunning -ExePath $target.Exe) }
+            } catch {
+                $checkFailed = $true
+                break
+            }
+            if ($present) { $verified++ } else { $missingList.Add([string]$target.Name) }
+        }
+        $missing = $missingList.ToArray()
+        if ($checkFailed) { break }
+        if ($verified -ge $expected) { break }
+        if ((Get-Date) -ge $deadline) { break }
+        if ($null -ne $Progress) {
+            try { & $Progress $verified $expected } catch { }
+        }
+        Start-Sleep -Seconds 1
+    }
+
+    $status = if ($checkFailed) { 'unverified' } elseif ($verified -ge $expected) { 'verified' } else { 'partial' }
+    return [pscustomobject]@{
+        Expected = [int]$expected
+        Verified = [int]$verified
+        Missing = @($missing)
+        VerifiedAt = (Get-Date).ToString('o')
+        DurationMs = [int]$clock.ElapsedMilliseconds
+        Status = $status
+    }
+}
+
 function Invoke-SRRestore {
     param(
         [Parameter(Mandatory = $true)]$Plan,
@@ -9026,6 +9168,11 @@ function Invoke-SRRestore {
             try { & $Progress $index $total ([string]$browser.name) } catch { }
         }
         foreach ($result in @(Restore-SRBrowser -Browser $browser -TabMode $tabMode -Force:$Force)) {
+            if ($null -eq $result.PSObject.Properties['Disposition']) {
+                $browserExe = [string]$browser.exe
+                $browserDisposition = if ([bool]$result.Started) { 'started' } elseif (-not [string]::IsNullOrWhiteSpace($browserExe) -and (Test-SRExeRunning -ExePath $browserExe)) { 'already-running' } else { 'skipped' }
+                $result | Add-Member -NotePropertyName Disposition -NotePropertyValue $browserDisposition -Force
+            }
             $result | Add-Member -NotePropertyName Target -NotePropertyValue ([string]$browser.name) -Force
             $results.Add($result)
         }
@@ -9043,9 +9190,10 @@ function Invoke-SRRestore {
         }
         if (-not (Test-Path -LiteralPath $wtExe)) {
             $results.Add([pscustomobject]@{
-                Target  = 'Windows Terminal'
-                Started = $false
-                Message = 'Windows Terminal is not installed; its tabs were skipped.'
+                Target      = 'Windows Terminal'
+                Started     = $false
+                Message     = 'Windows Terminal is not installed; its tabs were skipped.'
+                Disposition = 'no-process'
             })
         } else {
             # All tabs go into one wt invocation per chunk; see
@@ -9098,9 +9246,10 @@ function Invoke-SRRestore {
                 [Math]::Min($allTabs.Count, $openedChunks * $chunkLimit)
             }
             $results.Add([pscustomobject]@{
-                Target  = 'Windows Terminal'
-                Started = ($openedTabs -gt 0)
-                Message = if ($openedTabs -gt 0) { ('Opened {0} terminal tab(s) in their folders' -f $openedTabs) } else { 'No terminal tabs could be reopened.' }
+                Target      = 'Windows Terminal'
+                Started     = ($openedTabs -gt 0)
+                Message     = if ($openedTabs -gt 0) { ('Opened {0} terminal tab(s) in their folders' -f $openedTabs) } else { 'No terminal tabs could be reopened.' }
+                Disposition = 'no-process'
             })
         }
     }
