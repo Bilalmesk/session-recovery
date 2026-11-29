@@ -165,6 +165,100 @@ Describe 'Crash insight' {
     }
 }
 
+Describe 'Recovery drill' {
+    BeforeAll {
+        function New-DrillEntry {
+            param([object[]]$Apps = @(), [object[]]$Folders = @(), [object[]]$Browsers = @(), [datetime]$At = (Get-Date))
+            return [pscustomobject]@{
+                Path = Join-Path $env:SR_CONFIDENCE_HOME 'session-drill.json'
+                CapturedAt = $At
+                Snapshot = [pscustomobject]@{
+                    capturedAt = $At.ToString('o')
+                    apps = @($Apps)
+                    explorer = @($Folders)
+                    browsers = @($Browsers)
+                    devWorkspaces = @()
+                    remote = @()
+                    monitors = @()
+                    provenance = [pscustomobject]@{ installationId = 'drill-test' }
+                }
+            }
+        }
+        function New-DrillExe {
+            $path = Join-Path $env:SR_CONFIDENCE_HOME ('app-' + [guid]::NewGuid().ToString('N') + '.exe')
+            Set-Content -LiteralPath $path -Value 'test' -Encoding ASCII
+            return $path
+        }
+        $script:DrillConfig = [pscustomobject]@{ restoreBrowsers = $true; defaultTabMode = 'Smart'; maxRestoreAgeHours = 72 }
+    }
+
+    It 'reports a ready desktop with apps, folders and a browser' {
+        $exe = New-DrillExe
+        $folder = Join-Path $env:SR_CONFIDENCE_HOME ('folder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $entry = New-DrillEntry -Apps @([pscustomobject]@{ name = 'TestApp'; exe = $exe; args = @() }) -Folders @($folder) -Browsers @([pscustomobject]@{ key = 'chrome'; name = 'Chrome'; exe = $exe; kind = 'chromium'; profiles = @([pscustomobject]@{ tabs = @([pscustomobject]@{ url = 'https://example.com' }) }) })
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Ready | Should -BeTrue
+        $drill.Restorable | Should -BeGreaterOrEqual 3
+        $drill.Blockers.Count | Should -Be 0
+    }
+
+    It 'keeps a folder-only snapshot ready but labels it' {
+        $folder = Join-Path $env:SR_CONFIDENCE_HOME ('folder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $drill = Get-SRRecoveryDrill -Entry (New-DrillEntry -Folders @($folder)) -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Ready | Should -BeTrue
+        $drill.FoldersOnly | Should -BeTrue
+    }
+
+    It 'is not ready when every captured app is missing and nothing else remains' {
+        $entry = New-DrillEntry -Apps @([pscustomobject]@{ name = 'Gone'; exe = (Join-Path $env:SR_CONFIDENCE_HOME 'missing.exe'); args = @() })
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Ready | Should -BeFalse
+        @($drill.Blockers.Code) | Should -Contain 'AllApplicationsMissing'
+    }
+
+    It 'can keep a ready verdict while showing a missing app' {
+        $exe = New-DrillExe
+        $folder = Join-Path $env:SR_CONFIDENCE_HOME ('folder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $entry = New-DrillEntry -Apps @(
+            [pscustomobject]@{ name = 'Missing'; exe = (Join-Path $env:SR_CONFIDENCE_HOME 'missing.exe'); args = @() },
+            [pscustomobject]@{ name = 'Works'; exe = $exe; args = @() }
+        ) -Folders @($folder)
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Ready | Should -BeTrue
+        $drill.Blocked | Should -Be 1
+    }
+
+    It 'honors restoreBrowsers and defaultTabMode' {
+        $exe = New-DrillExe
+        $browser = [pscustomobject]@{ key = 'chrome'; name = 'Chrome'; exe = $exe; kind = 'chromium'; profiles = @([pscustomobject]@{ tabs = @([pscustomobject]@{ url = 'https://example.com' }) }) }
+        $entry = New-DrillEntry -Browsers @($browser)
+        $off = [pscustomobject]@{ restoreBrowsers = $false; defaultTabMode = 'Smart'; maxRestoreAgeHours = 72 }
+        (Get-SRRecoveryDrill -Entry $entry -Config $off -RunningCheck { param($exe) $false }).Items.Count | Should -Be 0
+        $none = [pscustomobject]@{ restoreBrowsers = $true; defaultTabMode = 'None'; maxRestoreAgeHours = 72 }
+        (Get-SRRecoveryDrill -Entry $entry -Config $none -RunningCheck { param($exe) $false }).Items.Count | Should -Be 0
+    }
+
+    It 'blocks a snapshot older than the restore age' {
+        $entry = New-DrillEntry -At (Get-Date).AddDays(-4)
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Ready | Should -BeFalse
+        @($drill.Blockers.Code) | Should -Contain 'SnapshotTooOld'
+    }
+
+    It 'validates document paths without touching the network' {
+        $good = Join-Path $env:SR_CONFIDENCE_HOME 'doc.txt'
+        Set-Content -LiteralPath $good -Value 'text' -Encoding UTF8
+        $missing = Join-Path $env:SR_CONFIDENCE_HOME 'missing.txt'
+        $docs = Test-SRDocumentPaths -Documents @($good, $missing, '\\server\share\doc.txt')
+        $docs.Valid.Count | Should -Be 1
+        $docs.Missing.Count | Should -Be 1
+        $docs.Blocked.Count | Should -Be 1
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
