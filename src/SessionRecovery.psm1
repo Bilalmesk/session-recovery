@@ -5755,10 +5755,11 @@ function Get-SRSnapshotInventory {
     # file and keeps walking only if that file is broken, so a Dashboard
     # refresh never parses the whole store.
     param([object[]]$Files = $null)
-    $list = if ($null -ne $Files -and @($Files).Count -gt 0) {
-        @($Files | Sort-Object -Property LastWriteTime -Descending)
+    $list = @()
+    if ($null -ne $Files -and @($Files).Count -gt 0) {
+        $list = @($Files | Sort-Object -Property LastWriteTime -Descending)
     } else {
-        @(Get-SRSnapshotFiles)
+        $list = @(Get-SRSnapshotFiles)
     }
     if ($list.Count -eq 0) {
         return [pscustomobject]@{
@@ -8344,6 +8345,17 @@ function Save-SRSnapshot {
         } catch {
             try { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue } catch { }
             throw
+        }
+        # Read-back verification: a truncated or unreadable file must be visible
+        # in the log instead of silently becoming the newest snapshot.
+        try {
+            $readBack = Get-SRSnapshotVerification -Path $path
+            if ([string]$readBack.Status -ne 'verified') {
+                $reason = (@($readBack.Issues) | ForEach-Object { $_.Code + ': ' + $_.Detail }) -join '; '
+                Write-SRLog -Level ERROR -Message ("Snapshot read-back verification failed: {0} ({1})" -f $path, $reason)
+            }
+        } catch {
+            Write-SRLog -Level WARN -Message ("Snapshot read-back verification could not run: {0}" -f $_.Exception.Message)
         }
         # Same policy as the cleanup button. Passing the settings here is what
         # actually builds hourly and daily history; before this the automatic
@@ -11141,6 +11153,23 @@ function Get-SRDiagnostics {
     $installed = Test-Path -LiteralPath (Join-Path $root 'app\SessionRecovery.psm1')
     $shutdown = Get-SRLastShutdownReason
 
+    $storageHealth = Get-SRStorageHealth
+    $lastRestore = @()
+    try { $lastRestore = @(Get-SRRestoreHistory -Limit 1) } catch { }
+    $lastRestoreEntry = if ($lastRestore.Count -gt 0) { $lastRestore[0] } else { $null }
+    $inventory = Get-SRSnapshotInventory -Files $snapshotFiles
+    $latestVerification = $inventory.NewestVerification
+    $freeDiskMB = -1
+    try {
+        $free = Get-SRFreeDiskSpaceMB -Path $snapshotDir
+        if ($null -ne $free) { $freeDiskMB = [int]$free }
+    } catch { }
+    $readinessContext = Get-SRRecoveryReadinessContext -SnapshotFileCount $snapshotCount `
+        -LatestSnapshotAt $inventory.NewestReadableAt -NewestSnapshotUnreadable $inventory.NewerUnreadable `
+        -Config $config -Paused $pauseState -ScheduleMode $scheduleMode -ConfigValid $configValid `
+        -StorageHealth $storageHealth -LastRestore $lastRestoreEntry -Shutdown $shutdown `
+        -FreeDiskMB $freeDiskMB -LatestVerification $latestVerification
+
     return [pscustomobject]@{
         GeneratedAt              = (Get-Date).ToString('o')
         PowerShellVersion        = $PSVersionTable.PSVersion.ToString()
@@ -11173,6 +11202,10 @@ function Get-SRDiagnostics {
         PausedAt                 = $pauseState.PausedAt
         ResumeAt                 = $pauseState.ResumeAt
         ShutdownSnapshots        = Get-SRShutdownHistorySummary
+        RecoveryReadiness        = $readinessContext.Readiness
+        LatestVerification       = $latestVerification
+        CrashInsight             = $readinessContext.CrashInsight
+        FreeDiskMB               = $freeDiskMB
         Settings                 = [pscustomobject]@{
             IntervalMinutes     = [int]$config.snapshotIntervalMinutes
             KeepSnapshots       = [int]$config.keepSnapshots
@@ -11187,7 +11220,7 @@ function Get-SRDiagnostics {
             ExcludeUrls         = @($config.excludeUrls)
         }
         RestoreHistory           = @(Get-SRRestoreHistory -Limit 8)
-        StorageHealth            = Get-SRStorageHealth
+        StorageHealth            = $storageHealth
         RecentLog                = @($recentLog)
     }
 }
