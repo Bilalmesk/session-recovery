@@ -5294,6 +5294,307 @@ function Get-SRSnapshotFiles {
         Sort-Object -Property LastWriteTime -Descending)
 }
 
+$script:SRVerificationCache = @{}
+
+function Reset-SRVerificationCache {
+    $script:SRVerificationCache = @{}
+}
+
+function Test-SRSnapshotShape {
+    # Structural validation only: this function never reads or writes files.
+    # A missing or unparseable capturedAt is corrupt because the rest of the
+    # product cannot order or display the snapshot; everything else is a
+    # warning so a mostly usable snapshot is still recoverable.
+    param([AllowNull()]$Snapshot)
+    $issues = New-Object System.Collections.Generic.List[object]
+    if ($null -eq $Snapshot) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingSnapshot'; Severity = 'corrupt'; Detail = 'The snapshot is empty.' })
+        return [pscustomobject]@{
+            Status = 'corrupt'
+            Issues = $issues.ToArray()
+            Counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+        }
+    }
+
+    $capturedAtProperty = $Snapshot.PSObject.Properties['capturedAt']
+    if ($null -eq $capturedAtProperty -or [string]::IsNullOrWhiteSpace([string]$capturedAtProperty.Value)) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingCapturedAt'; Severity = 'corrupt'; Detail = 'The snapshot has no capturedAt timestamp.' })
+    } else {
+        $captured = [datetime]::MinValue
+        if (-not [datetime]::TryParse([string]$capturedAtProperty.Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$captured)) {
+            $issues.Add([pscustomobject]@{ Code = 'InvalidCapturedAt'; Severity = 'corrupt'; Detail = 'capturedAt is not a valid date and time.' })
+        } elseif ($captured -gt (Get-Date).AddMinutes(5)) {
+            $issues.Add([pscustomobject]@{ Code = 'FutureCapturedAt'; Severity = 'warning'; Detail = 'capturedAt is in the future.' })
+        }
+    }
+
+    $schemaProperty = $Snapshot.PSObject.Properties['schemaVersion']
+    if ($null -eq $schemaProperty) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingSchemaVersion'; Severity = 'warning'; Detail = 'The snapshot has no schemaVersion.' })
+    }
+
+    $stateHashProperty = $Snapshot.PSObject.Properties['stateHash']
+    if ($null -eq $stateHashProperty -or [string]::IsNullOrWhiteSpace([string]$stateHashProperty.Value)) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingStateHash'; Severity = 'warning'; Detail = 'The snapshot has no stateHash.' })
+    }
+
+    $apps = @()
+    $appsProperty = $Snapshot.PSObject.Properties['apps']
+    if ($null -eq $appsProperty -or $null -eq $appsProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingApps'; Severity = 'warning'; Detail = 'The snapshot has no apps array.' })
+    } else {
+        $apps = @($appsProperty.Value)
+    }
+
+    $folders = @()
+    $explorerProperty = $Snapshot.PSObject.Properties['explorer']
+    if ($null -eq $explorerProperty -or $null -eq $explorerProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingExplorer'; Severity = 'warning'; Detail = 'The snapshot has no explorer array.' })
+    } else {
+        $folders = @($explorerProperty.Value)
+    }
+
+    $browsers = @()
+    $browsersProperty = $Snapshot.PSObject.Properties['browsers']
+    if ($null -eq $browsersProperty -or $null -eq $browsersProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingBrowsers'; Severity = 'warning'; Detail = 'The snapshot has no browsers array.' })
+    } else {
+        $browsers = @($browsersProperty.Value)
+    }
+
+    $tabCount = 0
+    $documentCount = 0
+    foreach ($app in $apps) {
+        if ($null -eq $app) { continue }
+        $exeProperty = $app.PSObject.Properties['exe']
+        if ($null -eq $exeProperty -or [string]::IsNullOrWhiteSpace([string]$exeProperty.Value)) {
+            $issues.Add([pscustomobject]@{ Code = 'AppWithoutExe'; Severity = 'warning'; Detail = 'An app entry has no executable path.' })
+        }
+        $documentsProperty = $app.PSObject.Properties['documents']
+        if ($null -ne $documentsProperty -and $null -ne $documentsProperty.Value) {
+            if ($documentsProperty.Value -is [string]) {
+                $issues.Add([pscustomobject]@{ Code = 'InvalidDocuments'; Severity = 'warning'; Detail = 'An app documents value is not an array.' })
+            } else {
+                $documentCount += @($documentsProperty.Value).Count
+            }
+        }
+    }
+    foreach ($browser in $browsers) {
+        if ($null -eq $browser) { continue }
+        $profilesProperty = $browser.PSObject.Properties['profiles']
+        if ($null -eq $profilesProperty -or $null -eq $profilesProperty.Value) {
+            $issues.Add([pscustomobject]@{ Code = 'ProfileWithoutTabs'; Severity = 'warning'; Detail = 'A browser entry has no profiles.' })
+            continue
+        }
+        foreach ($profile in @($profilesProperty.Value)) {
+            if ($null -eq $profile) { continue }
+            $tabsProperty = $profile.PSObject.Properties['tabs']
+            if ($null -eq $tabsProperty -or $null -eq $tabsProperty.Value) {
+                $issues.Add([pscustomobject]@{ Code = 'ProfileWithoutTabs'; Severity = 'warning'; Detail = 'A browser profile has no tabs array.' })
+            } else {
+                $tabCount += @($tabsProperty.Value).Count
+            }
+        }
+    }
+
+    $statsProperty = $Snapshot.PSObject.Properties['stats']
+    if ($null -ne $statsProperty -and $null -ne $statsProperty.Value) {
+        $stats = $statsProperty.Value
+        $expected = [pscustomobject]@{ apps = $apps.Count; folders = $folders.Count; browsers = $browsers.Count; tabs = $tabCount }
+        foreach ($name in @('apps', 'folders', 'browsers', 'tabs')) {
+            $statProperty = $stats.PSObject.Properties[$name]
+            if ($null -eq $statProperty) { continue }
+            if ([int]$statProperty.Value -ne [int]$expected.$name) {
+                $issues.Add([pscustomobject]@{ Code = 'StatsMismatch'; Severity = 'warning'; Detail = ("stats.{0} is {1}, actual {2}." -f $name, [int]$statProperty.Value, [int]$expected.$name) })
+            }
+        }
+    }
+
+    $status = 'verified'
+    if (@($issues | Where-Object { $_.Severity -eq 'corrupt' }).Count -gt 0) {
+        $status = 'corrupt'
+    } elseif ($issues.Count -gt 0) {
+        $status = 'warning'
+    }
+    return [pscustomobject]@{
+        Status = $status
+        Issues = $issues.ToArray()
+        Counts = [pscustomobject]@{ Apps = $apps.Count; Folders = $folders.Count; Browsers = $browsers.Count; Tabs = $tabCount; Documents = $documentCount }
+    }
+}
+
+function Get-SRSnapshotVerification {
+    # Reads one snapshot file once, hashes its stored bytes, parses it through
+    # the normal reader (plain, gzip or DPAPI) and merges the shape audit.
+    # Results are cached by path, write time and length; the cache is memory
+    # only and is invalidated when the file changes.
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $file = $null
+    try { $file = Get-Item -LiteralPath $Path -ErrorAction Stop } catch { }
+    if ($null -eq $file) {
+        return [pscustomobject]@{
+            Path = $Path
+            Name = Split-Path -Leaf $Path
+            Bytes = [int64]0
+            Sha256 = ''
+            CapturedAt = $null
+            Status = 'corrupt'
+            Issues = @([pscustomobject]@{ Code = 'MissingFile'; Severity = 'corrupt'; Detail = 'The snapshot file does not exist.' })
+            Counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+            VerifiedAt = (Get-Date).ToString('o')
+        }
+    }
+
+    $key = ('{0}|{1}|{2}' -f $file.FullName, $file.LastWriteTimeUtc.Ticks, $file.Length)
+    if ($script:SRVerificationCache.ContainsKey($key)) { return $script:SRVerificationCache[$key] }
+
+    $bytes = @()
+    $sha256 = ''
+    $issues = New-Object System.Collections.Generic.List[object]
+    $snapshot = $null
+    try {
+        $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+        $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hashBytes = $hashAlgorithm.ComputeHash($bytes)
+            $sha256 = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+        } finally {
+            $hashAlgorithm.Dispose()
+        }
+    } catch {
+        $issues.Add([pscustomobject]@{ Code = 'UnreadableFile'; Severity = 'corrupt'; Detail = $_.Exception.Message })
+    }
+
+    if ($issues.Count -eq 0) {
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+        } catch {
+            $issues.Add([pscustomobject]@{ Code = 'InvalidJson'; Severity = 'corrupt'; Detail = $_.Exception.Message })
+        }
+    }
+
+    $shape = $null
+    if ($null -ne $snapshot) {
+        $shape = Test-SRSnapshotShape -Snapshot $snapshot
+        foreach ($issue in @($shape.Issues)) { $issues.Add($issue) }
+    }
+
+    $counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+    if ($null -ne $shape) { $counts = $shape.Counts }
+    $capturedAt = $null
+    if ($null -ne $snapshot) {
+        $capturedProperty = $snapshot.PSObject.Properties['capturedAt']
+        if ($null -ne $capturedProperty -and -not [string]::IsNullOrWhiteSpace([string]$capturedProperty.Value)) {
+            $capturedAt = [string]$capturedProperty.Value
+        }
+    }
+
+    $status = 'verified'
+    if (@($issues | Where-Object { $_.Severity -eq 'corrupt' }).Count -gt 0) {
+        $status = 'corrupt'
+    } elseif ($issues.Count -gt 0) {
+        $status = 'warning'
+    }
+
+    $result = [pscustomobject]@{
+        Path = $file.FullName
+        Name = $file.Name
+        Bytes = [int64]$file.Length
+        Sha256 = $sha256
+        CapturedAt = $capturedAt
+        Status = $status
+        Issues = $issues.ToArray()
+        Counts = $counts
+        VerifiedAt = (Get-Date).ToString('o')
+    }
+    $script:SRVerificationCache[$key] = $result
+    return $result
+}
+
+function Get-SRSnapshotStoreVerification {
+    param([int]$MaxFiles = 0)
+    $files = @(Get-SRSnapshotFiles)
+    if ($MaxFiles -gt 0) { $files = @($files | Select-Object -First $MaxFiles) }
+    $items = New-Object System.Collections.Generic.List[object]
+    $verified = 0
+    $warnings = 0
+    $corrupt = 0
+    $bytes = [int64]0
+    foreach ($file in $files) {
+        $verification = Get-SRSnapshotVerification -Path $file.FullName
+        $items.Add($verification)
+        $bytes += [int64]$verification.Bytes
+        switch ([string]$verification.Status) {
+            'verified' { $verified++ }
+            'warning' { $warnings++ }
+            default { $corrupt++ }
+        }
+    }
+    return [pscustomobject]@{
+        Total = $items.Count
+        Verified = $verified
+        Warnings = $warnings
+        Corrupt = $corrupt
+        Bytes = $bytes
+        Items = $items.ToArray()
+        VerifiedAt = (Get-Date).ToString('o')
+    }
+}
+
+function Get-SRSnapshotInventory {
+    # Cheap file-level inventory for the confidence path. It parses the newest
+    # file and keeps walking only if that file is broken, so a Dashboard
+    # refresh never parses the whole store.
+    param([object[]]$Files = $null)
+    $list = if ($null -ne $Files -and @($Files).Count -gt 0) {
+        @($Files | Sort-Object -Property LastWriteTime -Descending)
+    } else {
+        @(Get-SRSnapshotFiles)
+    }
+    if ($list.Count -eq 0) {
+        return [pscustomobject]@{
+            FileCount = 0
+            NewestFile = $null
+            NewestVerification = $null
+            NewestReadable = $null
+            NewestReadableAt = $null
+            NewerUnreadable = $false
+            SkippedFile = ''
+        }
+    }
+
+    $newest = $list[0]
+    $newestVerification = Get-SRSnapshotVerification -Path $newest.FullName
+    $newerUnreadable = ([string]$newestVerification.Status -eq 'corrupt')
+    $skippedFile = if ($newerUnreadable) { [string]$newest.FullName } else { '' }
+
+    $readable = $null
+    $start = if ($newerUnreadable) { 1 } else { 0 }
+    for ($i = $start; $i -lt $list.Count; $i++) {
+        $file = $list[$i]
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+            $captured = [DateTimeOffset]::Parse([string]$snapshot.capturedAt, [System.Globalization.CultureInfo]::InvariantCulture)
+            $readable = [pscustomobject]@{
+                Path = $file.FullName
+                CapturedAt = $captured.LocalDateTime
+                Snapshot = $snapshot
+            }
+            break
+        } catch { }
+    }
+
+    return [pscustomobject]@{
+        FileCount = $list.Count
+        NewestFile = $newest
+        NewestVerification = $newestVerification
+        NewestReadable = $readable
+        NewestReadableAt = if ($null -ne $readable) { $readable.CapturedAt } else { $null }
+        NewerUnreadable = $newerUnreadable
+        SkippedFile = $skippedFile
+    }
+}
+
 function ConvertFrom-SRFileUri {
     # 'file:///c%3A/Users/x' -> 'C:\Users\x' without relying on Uri parsing.
     param([string]$Value)
