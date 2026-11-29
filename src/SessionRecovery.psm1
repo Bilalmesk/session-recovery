@@ -6391,6 +6391,76 @@ function Get-SRLastShutdownReason {
     return $result
 }
 
+function Get-SRCrashInsight {
+    # Correlates the last unexpected shutdown with the newest snapshot taken
+    # before it. Event 41/6008 are written at the next boot, so LossMinutes is
+    # an upper bound, never a claim about the exact crash instant.
+    param(
+        [AllowNull()]$Crash,
+        [object[]]$Files = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $result = [pscustomobject]@{
+        Kind             = 'unknown'
+        At               = $null
+        Basis            = 'event-time'
+        RecoveryPointAt  = $null
+        RecoverySnapshot = ''
+        LossMinutes      = 0
+        LossIsUpperBound = $true
+        Available        = $false
+        NewerSnapshotAt  = $null
+        IsRecent         = $false
+        Reason           = ''
+    }
+
+    if ($null -eq $Crash) { return $result }
+    try { $result.Kind = [string]$Crash.Kind } catch { }
+    if ([string]$result.Kind -ne 'crash') { return $result }
+
+    $crashAt = $null
+    try { $crashAt = [datetime]$Crash.At } catch { }
+    if ($null -eq $crashAt) { return $result }
+    $result.At = $crashAt.ToString('o')
+    $result.IsRecent = ((($Now - $crashAt).TotalDays -le 7) -and (($Now - $crashAt).TotalDays -ge 0))
+
+    $list = if ($null -ne $Files -and @($Files).Count -gt 0) {
+        @($Files | Sort-Object -Property LastWriteTime -Descending)
+    } else {
+        @(Get-SRSnapshotFiles)
+    }
+
+    $recovery = $null
+    $newerAt = $null
+    foreach ($file in $list) {
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+            $captured = [DateTimeOffset]::Parse([string]$snapshot.capturedAt, [System.Globalization.CultureInfo]::InvariantCulture).LocalDateTime
+        } catch {
+            continue
+        }
+        if ($null -eq $newerAt -and $captured -gt $crashAt) { $newerAt = $captured }
+        if ($captured -le $crashAt) {
+            $recovery = [pscustomobject]@{ File = $file; CapturedAt = $captured }
+            break
+        }
+    }
+
+    if ($null -ne $newerAt) { $result.NewerSnapshotAt = ([datetime]$newerAt).ToString('o') }
+    if ($null -eq $recovery) {
+        $result.Reason = 'NoSnapshotBeforeCrash'
+        return $result
+    }
+
+    $loss = [Math]::Max(0, [Math]::Round(($crashAt - $recovery.CapturedAt).TotalMinutes, 1))
+    $result.Available = $true
+    $result.RecoveryPointAt = ([datetime]$recovery.CapturedAt).ToString('o')
+    $result.RecoverySnapshot = [string]$recovery.File.Name
+    $result.LossMinutes = $loss
+    return $result
+}
+
 function Get-SROfficeRecoveryFiles {
     # Lists the AutoRecover files Office keeps after a crash, so the user can
     # be pointed straight at them from the restore window.

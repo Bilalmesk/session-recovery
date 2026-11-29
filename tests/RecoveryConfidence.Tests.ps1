@@ -132,6 +132,39 @@ Describe 'Recovery readiness' {
     }
 }
 
+Describe 'Crash insight' {
+    It 'finds the newest snapshot before the crash and reports an upper bound' {
+        $dir = Join-Path $env:SR_CONFIDENCE_HOME ('crash-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $before = Join-Path $dir 'session-20261129-100000-000.json'
+        $after = Join-Path $dir 'session-20261129-120000-000.json'
+        $json = { param($at) [pscustomobject]@{ schemaVersion = 1; capturedAt = $at; apps = @(); explorer = @(); browsers = @(); stats = [pscustomobject]@{ apps = 0; folders = 0; browsers = 0; tabs = 0 }; stateHash = $at } | ConvertTo-Json -Depth 6 }
+        & $json '2026-11-29T10:00:00' | Set-Content -LiteralPath $before -Encoding UTF8
+        & $json '2026-11-29T12:00:00' | Set-Content -LiteralPath $after -Encoding UTF8
+        (Get-Item $before).LastWriteTime = [datetime]'2026-11-29T10:00:00'
+        (Get-Item $after).LastWriteTime = [datetime]'2026-11-29T12:00:00'
+        $crash = [pscustomobject]@{ Kind = 'crash'; At = [datetime]'2026-11-29T11:00:00'; Reason = 'Power loss'; ReasonKey = 'ShutdownPowerLoss'; ReasonArg = '' }
+        $insight = Get-SRCrashInsight -Crash $crash -Files @(Get-ChildItem -LiteralPath $dir -Filter 'session-*.json') -Now ([datetime]'2026-11-29T13:00:00')
+        $insight.Available | Should -BeTrue
+        $insight.RecoverySnapshot | Should -Be 'session-20261129-100000-000.json'
+        $insight.LossMinutes | Should -Be 60
+        $insight.LossIsUpperBound | Should -BeTrue
+        $insight.IsRecent | Should -BeTrue
+    }
+
+    It 'reports no recovery point when every snapshot is after the crash' {
+        $dir = Join-Path $env:SR_CONFIDENCE_HOME ('crash2-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $path = Join-Path $dir 'session-20261129-130000-000.json'
+        [pscustomobject]@{ schemaVersion = 1; capturedAt = '2026-11-29T13:00:00'; apps = @(); explorer = @(); browsers = @(); stats = [pscustomobject]@{ apps = 0; folders = 0; browsers = 0; tabs = 0 }; stateHash = 'x' } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8
+        (Get-Item $path).LastWriteTime = [datetime]'2026-11-29T13:00:00'
+        $crash = [pscustomobject]@{ Kind = 'crash'; At = [datetime]'2026-11-29T11:00:00'; Reason = 'Power loss'; ReasonKey = 'ShutdownPowerLoss'; ReasonArg = '' }
+        $insight = Get-SRCrashInsight -Crash $crash -Files @(Get-ChildItem -LiteralPath $dir -Filter 'session-*.json') -Now ([datetime]'2026-11-29T13:00:00')
+        $insight.Available | Should -BeFalse
+        $insight.Reason | Should -Be 'NoSnapshotBeforeCrash'
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
