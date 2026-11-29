@@ -467,6 +467,43 @@ Describe 'Diagnostics confidence' {
     }
 }
 
+Describe 'Control commands' {
+    BeforeAll {
+        $script:ControlScript = Join-Path $PSScriptRoot '..\src\Control-SessionRecovery.ps1'
+        function Invoke-ControlCommand {
+            param([string]$Command)
+            $env:SESSIONRECOVERY_HOME = $env:SR_CONFIDENCE_HOME
+            $output = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:ControlScript -Command $Command 2>&1
+            return [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($output) -join "`n") }
+        }
+    }
+
+    It 'answers confidence with a score and grade' {
+        $result = Invoke-ControlCommand -Command 'confidence'
+        $result.Code | Should -Be 0
+        $result.Text | Should -Match 'Score:'
+        $result.Text | Should -Match 'Grade:'
+    }
+
+    It 'answers drill without a readable snapshot' {
+        $result = Invoke-ControlCommand -Command 'drill'
+        $result.Code | Should -Be 0
+        $result.Text | Should -Match 'No readable snapshot'
+    }
+
+    It 'answers verify for an empty store' {
+        $result = Invoke-ControlCommand -Command 'verify'
+        $result.Code | Should -Be 0
+        $result.Text | Should -Match '0 verified'
+    }
+
+    It 'keeps status working' {
+        $result = Invoke-ControlCommand -Command 'status'
+        $result.Code | Should -Be 0
+        $result.Text | Should -Match 'Session Recovery status'
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
