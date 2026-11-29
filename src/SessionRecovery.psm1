@@ -5595,6 +5595,254 @@ function Get-SRSnapshotInventory {
     }
 }
 
+function Get-SRRecoveryReadiness {
+    # Pure score. Every input is explicit so the grades are testable without a
+    # desktop, a task scheduler or an event log.
+    param(
+        [int]$SnapshotFileCount = 0,
+        [bool]$NewestSnapshotUnreadable = $false,
+        [AllowNull()]$LatestSnapshotAt = $null,
+        [int]$IntervalMinutes = 3,
+        [int]$MaxRestoreAgeHours = 72,
+        [bool]$Paused = $false,
+        [string]$ScheduleMode = 'Unknown',
+        [bool]$ConfigValid = $true,
+        [string]$LatestVerificationStatus = 'unknown',
+        [int]$StorageIssues = -1,
+        [int]$FreeDiskMB = -1,
+        [AllowNull()]$LastRestore = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $findings = New-Object System.Collections.Generic.List[object]
+    $addFinding = {
+        param($code, $severity, $points, $arg)
+        $findings.Add([pscustomobject]@{ Code = [string]$code; Severity = [string]$severity; Points = [int]$points; Arg = [string]$arg })
+    }
+
+    $latest = $null
+    if ($LatestSnapshotAt -is [datetime]) {
+        $latest = [datetime]$LatestSnapshotAt
+    } elseif (-not [string]::IsNullOrWhiteSpace([string]$LatestSnapshotAt)) {
+        try { $latest = [datetime]::Parse([string]$LatestSnapshotAt, [System.Globalization.CultureInfo]::InvariantCulture) } catch { $latest = $null }
+    }
+
+    if ($SnapshotFileCount -le 0) {
+        & $addFinding 'NoSnapshots' 'critical' 100 '0'
+        return [pscustomobject]@{
+            Score = 0
+            Grade = 'Critical'
+            Findings = $findings.ToArray()
+            EvaluatedAt = $Now.ToString('o')
+        }
+    }
+
+    if ($null -eq $latest) {
+        # Files exist but none could be read. This is not "no snapshots"; it is
+        # the worst possible confidence state.
+        & $addFinding 'CorruptLatest' 'critical' 100 'no readable snapshot'
+        return [pscustomobject]@{
+            Score = 0
+            Grade = 'Critical'
+            Findings = $findings.ToArray()
+            EvaluatedAt = $Now.ToString('o')
+        }
+    }
+
+    $score = 100
+    $cap = 100
+
+    $isCorrupt = ($NewestSnapshotUnreadable -or ([string]$LatestVerificationStatus -eq 'corrupt'))
+    if ($isCorrupt) {
+        & $addFinding 'CorruptLatest' 'critical' 60 'newest file'
+        $score -= 60
+        $cap = 40
+    } elseif ([string]$LatestVerificationStatus -eq 'warning') {
+        & $addFinding 'SnapshotWarning' 'warning' 15 'newest file'
+        $score -= 15
+    }
+
+    $ageMinutes = [Math]::Max(0, ($Now - $latest).TotalMinutes)
+    $interval = [Math]::Max(1, [int]$IntervalMinutes)
+
+    if ($Paused) {
+        & $addFinding 'Paused' 'critical' 35 ''
+        $score -= 35
+    } elseif ([string]$ScheduleMode -eq 'Not running') {
+        & $addFinding 'BackgroundStopped' 'warning' 25 ''
+        $score -= 25
+    } else {
+        if ($ageMinutes -gt ($interval * 2.5)) {
+            & $addFinding 'StaleSnapshot' 'warning' 20 ([string][int][Math]::Round($ageMinutes))
+            $score -= 20
+        }
+        if ($ageMinutes -gt (24 * 60)) {
+            & $addFinding 'VeryStaleSnapshot' 'critical' 20 ([string][int][Math]::Round($ageMinutes / 60))
+            $score -= 20
+        }
+        if ($MaxRestoreAgeHours -gt 0 -and $ageMinutes -gt ($MaxRestoreAgeHours * 60)) {
+            & $addFinding 'BeyondRestoreAge' 'critical' 20 ([string][int]$MaxRestoreAgeHours)
+            $score -= 20
+        }
+    }
+
+    if (-not $ConfigValid) {
+        & $addFinding 'ConfigInvalid' 'warning' 20 ''
+        $score -= 20
+    }
+    if ($StorageIssues -gt 0) {
+        & $addFinding 'StorageIssues' 'warning' 10 ([string][int]$StorageIssues)
+        $score -= 10
+    }
+    if ($FreeDiskMB -ge 0 -and $FreeDiskMB -lt 200) {
+        & $addFinding 'LowDisk' 'warning' 15 ([string][int]$FreeDiskMB)
+        $score -= 15
+        if ($FreeDiskMB -lt 50) {
+            & $addFinding 'LowDiskCritical' 'critical' 15 ([string][int]$FreeDiskMB)
+            $score -= 15
+        }
+    }
+
+    if ($null -eq $LastRestore) {
+        & $addFinding 'NoRestoreTest' 'info' 0 ''
+    } else {
+        $status = ''
+        $verificationStatus = ''
+        $expected = 0
+        $verifiedCount = 0
+        try { $status = [string]$LastRestore.Status } catch { }
+        try { $verificationStatus = [string]$LastRestore.VerificationStatus } catch { }
+        try { $expected = [int]$LastRestore.Expected } catch { }
+        try { $verifiedCount = [int]$LastRestore.VerifiedCount } catch { }
+        if ($status -eq 'failed') {
+            & $addFinding 'LastRestoreFailed' 'warning' 15 ''
+            $score -= 15
+        } elseif ($verificationStatus -eq 'partial' -or ($expected -gt 0 -and $verifiedCount -lt $expected)) {
+            $missing = [Math]::Max(0, $expected - $verifiedCount)
+            & $addFinding 'RestoreIncomplete' 'warning' 10 ([string]$missing)
+            $score -= 10
+        }
+    }
+
+    $score = [Math]::Max(0, [Math]::Min($cap, $score))
+    $grade = if ($score -ge 90) { 'Excellent' } elseif ($score -ge 75) { 'Good' } elseif ($score -ge 55) { 'Fair' } elseif ($score -ge 30) { 'Poor' } else { 'Critical' }
+
+    return [pscustomobject]@{
+        Score = [int]$score
+        Grade = $grade
+        Findings = $findings.ToArray()
+        EvaluatedAt = $Now.ToString('o')
+    }
+}
+
+function Get-SRRecoveryReadinessContext {
+    # Gathers only the probes the caller did not supply. Diagnostics can pass
+    # its already-computed storage health; the Dashboard leaves it unknown.
+    param(
+        [int]$SnapshotFileCount = -1,
+        [AllowNull()]$LatestSnapshotAt = $null,
+        [bool]$NewestSnapshotUnreadable = $false,
+        [AllowNull()]$Config = $null,
+        [AllowNull()]$Paused = $null,
+        [string]$ScheduleMode = 'Unknown',
+        [bool]$ConfigValid = $true,
+        [AllowNull()]$StorageHealth = $null,
+        [AllowNull()]$LastRestore = $null,
+        [AllowNull()]$Shutdown = $null,
+        [int]$FreeDiskMB = -1,
+        [AllowNull()]$LatestVerification = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $inventory = $null
+    if ($SnapshotFileCount -lt 0 -or $null -eq $LatestSnapshotAt) {
+        $inventory = Get-SRSnapshotInventory
+        if ($SnapshotFileCount -lt 0) { $SnapshotFileCount = [int]$inventory.FileCount }
+        if ($null -eq $LatestSnapshotAt -and $null -ne $inventory.NewestReadableAt) {
+            $LatestSnapshotAt = $inventory.NewestReadableAt
+        }
+        if ($null -eq $LatestVerification -and $null -ne $inventory.NewestVerification) {
+            $LatestVerification = $inventory.NewestVerification
+        }
+        if ($inventory.NewerUnreadable) { $NewestSnapshotUnreadable = $true }
+    }
+
+    if ($null -eq $Config) { $Config = Get-SRConfig }
+    if ($null -eq $Paused) { $Paused = Get-SRSnapshotPause }
+    if ($null -eq $LastRestore) {
+        try {
+            $history = @(Get-SRRestoreHistory -Limit 1)
+            if ($history.Count -gt 0) { $LastRestore = $history[0] }
+        } catch { }
+    }
+    if ($null -eq $Shutdown) {
+        try { $Shutdown = Get-SRLastShutdownReason } catch { }
+    }
+    if ($FreeDiskMB -lt 0) {
+        try {
+            $free = Get-SRFreeDiskSpaceMB -Path (Get-SRSnapshotDirectory)
+            if ($null -ne $free) { $FreeDiskMB = [int]$free }
+        } catch { $FreeDiskMB = -1 }
+    }
+
+    $interval = 3
+    $maxAge = 72
+    try { $interval = [int]$Config.snapshotIntervalMinutes } catch { }
+    try { $maxAge = [int]$Config.maxRestoreAgeHours } catch { }
+
+    $pausedValue = $false
+    if ($null -ne $Paused) { try { $pausedValue = [bool]$Paused.Paused } catch { } }
+
+    $storageIssues = -1
+    if ($null -ne $StorageHealth) {
+        $storageIssues = 0
+        foreach ($name in @('UnreadableCount', 'OrphanedCount', 'TempCount', 'WorkspaceThumbnailCount')) {
+            try { $storageIssues += [int]$StorageHealth.$name } catch { }
+        }
+    }
+
+    $verificationStatus = 'unknown'
+    if ($null -ne $LatestVerification) {
+        try { $verificationStatus = [string]$LatestVerification.Status } catch { }
+    } elseif ($NewestSnapshotUnreadable) {
+        $verificationStatus = 'corrupt'
+    }
+
+    $readiness = Get-SRRecoveryReadiness -SnapshotFileCount $SnapshotFileCount -NewestSnapshotUnreadable $NewestSnapshotUnreadable `
+        -LatestSnapshotAt $LatestSnapshotAt -IntervalMinutes $interval -MaxRestoreAgeHours $maxAge `
+        -Paused $pausedValue -ScheduleMode $ScheduleMode -ConfigValid $ConfigValid `
+        -LatestVerificationStatus $verificationStatus -StorageIssues $storageIssues -FreeDiskMB $FreeDiskMB `
+        -LastRestore $LastRestore -Now $Now
+
+    $crashInsight = $null
+    if ($null -ne $Shutdown -and (Get-Command Get-SRCrashInsight -ErrorAction SilentlyContinue)) {
+        try {
+            $files = @(Get-SRSnapshotFiles)
+            $crashInsight = Get-SRCrashInsight -Crash $Shutdown -Files $files -Now $Now
+        } catch { }
+    }
+
+    return [pscustomobject]@{
+        Readiness = $readiness
+        Inventory = $inventory
+        CrashInsight = $crashInsight
+        LatestVerification = $LatestVerification
+        Inputs = [pscustomobject]@{
+            SnapshotFileCount = [int]$SnapshotFileCount
+            LatestSnapshotAt = $LatestSnapshotAt
+            NewestSnapshotUnreadable = [bool]$NewestSnapshotUnreadable
+            IntervalMinutes = [int]$interval
+            MaxRestoreAgeHours = [int]$maxAge
+            Paused = [bool]$pausedValue
+            ScheduleMode = [string]$ScheduleMode
+            ConfigValid = [bool]$ConfigValid
+            StorageIssues = [int]$storageIssues
+            FreeDiskMB = [int]$FreeDiskMB
+            VerificationStatus = [string]$verificationStatus
+        }
+    }
+}
+
 function ConvertFrom-SRFileUri {
     # 'file:///c%3A/Users/x' -> 'C:\Users\x' without relying on Uri parsing.
     param([string]$Value)
