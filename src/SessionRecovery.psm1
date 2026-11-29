@@ -1903,10 +1903,10 @@ function Start-SRApplication {
     # the network just to discover that it is blocked.
     $executableCheck = Test-SRRestoreExecutable -Path $exePath
     if (-not $executableCheck.Ok) {
-        return [pscustomobject]@{ Started = $false; Message = ("Blocked unsafe program {0}: {1}" -f $appName, $executableCheck.Reason); App = $App }
+        return [pscustomobject]@{ Started = $false; Message = ("Blocked unsafe program {0}: {1}" -f $appName, $executableCheck.Reason); App = $App; Disposition = 'skipped' }
     }
     if (-not $exePath -or -not (Test-Path -LiteralPath $exePath)) {
-        return [pscustomobject]@{ Started = $false; Message = "Missing executable: $exePath"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Missing executable: $exePath"; App = $App; Disposition = 'skipped' }
     }
 
     # Never replay terminal/shell windows. A saved cmd.exe or PowerShell
@@ -1915,18 +1915,23 @@ function Start-SRApplication {
     $leaf = [System.IO.Path]::GetFileNameWithoutExtension($exePath).ToLowerInvariant()
     $appNameLower = $appName.ToLowerInvariant()
     if ($consoleHosts -contains $leaf -or $consoleHosts -contains $appNameLower) {
-        return [pscustomobject]@{ Started = $false; Message = "Skipped console window: $appName"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Skipped console window: $appName"; App = $App; Disposition = 'skipped' }
     }
 
     $argumentsProperty = $App.PSObject.Properties['args']
     $savedArguments = if ($null -ne $argumentsProperty -and $null -ne $argumentsProperty.Value) { @($argumentsProperty.Value) } else { @() }
-    $argumentCheck = Test-SRRestoreArgumentList -Arguments $savedArguments
-    if (-not $argumentCheck.Ok) {
-        return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App }
+    $documentLaunch = Get-SRDocumentLaunchArguments -App $App -BaseArguments $savedArguments
+    $hasDocuments = [bool]$documentLaunch.HasDocuments
+    $argumentCheck = $null
+    if (-not $hasDocuments) {
+        $argumentCheck = Test-SRRestoreArgumentList -Arguments $savedArguments
+        if (-not $argumentCheck.Ok) {
+            return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App; Disposition = 'skipped' }
+        }
     }
 
-    if (-not $Force -and (Test-SRExeRunning -ExePath $exePath)) {
-        return [pscustomobject]@{ Started = $false; Message = "Already running: $appName"; App = $App }
+    if (-not $Force -and -not $hasDocuments -and (Test-SRExeRunning -ExePath $exePath)) {
+        return [pscustomobject]@{ Started = $false; Message = "Already running: $appName"; App = $App; Disposition = 'already-running' }
     }
 
     # Snapshots can predate startMinimized; a bare read throws under
@@ -1938,9 +1943,10 @@ function Start-SRApplication {
     try {
         # A captured media entry (playing video) replaces the plain command
         # line so the player reopens the same file at the saved position.
-        $launchArguments = @($argumentCheck.Arguments)
+        # Captured documents are the stronger signal for the two editors.
+        $launchArguments = if ($hasDocuments) { @($documentLaunch.Arguments) } else { @($argumentCheck.Arguments) }
         $mediaProperty = $App.PSObject.Properties['media']
-        if ($null -ne $mediaProperty -and $null -ne $mediaProperty.Value) {
+        if (-not $hasDocuments -and $null -ne $mediaProperty -and $null -ne $mediaProperty.Value) {
             $mediaArguments = Get-SRMediaLaunchArguments -ExePath $exePath -Media $mediaProperty.Value
             if ($null -ne $mediaArguments) { $launchArguments = $mediaArguments }
         }
@@ -1979,9 +1985,11 @@ function Start-SRApplication {
                 }
             }
         }
-        return [pscustomobject]@{ Started = $true; Message = "Started: $appName"; App = $App }
+        $message = "Started: $appName"
+        if ($hasDocuments) { $message = ('{0} ({1} document(s))' -f $message, [int]$documentLaunch.DocumentCount) }
+        return [pscustomobject]@{ Started = $true; Message = $message; App = $App; Disposition = 'started' }
     } catch {
-        return [pscustomobject]@{ Started = $false; Message = "Failed to start ${appName}: $($_.Exception.Message)"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Failed to start ${appName}: $($_.Exception.Message)"; App = $App; Disposition = 'failed' }
     }
 }
 
@@ -2247,6 +2255,90 @@ function Get-SRSublimeDocuments {
     return $documents.ToArray()
 }
 
+function Get-SRDocumentLaunchArguments {
+    # The document set is the restore payload for the two supported editors.
+    # Every path is validated as a local file before it can become an argument;
+    # the total command line stays below the Windows budget.
+    param(
+        [Parameter(Mandatory = $true)]$App,
+        [string[]]$BaseArguments = @(),
+        [scriptblock]$PathTest = $null
+    )
+    $base = @($BaseArguments)
+    $exe = ''
+    try { $exe = [string]$App.exe } catch { }
+    $leaf = ''
+    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+        try { $leaf = [System.IO.Path]::GetFileNameWithoutExtension($exe).ToLowerInvariant() } catch { }
+    }
+    $supported = ($leaf -eq 'notepad++' -or $leaf -eq 'sublime_text')
+    if (-not $supported) {
+        return [pscustomobject]@{ Supported = $false; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = 0 }
+    }
+
+    $documentsProperty = $App.PSObject.Properties['documents']
+    if ($null -eq $documentsProperty -or $null -eq $documentsProperty.Value) {
+        return [pscustomobject]@{ Supported = $true; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = 0 }
+    }
+
+    $check = Test-SRDocumentPaths -Documents @($documentsProperty.Value) -PathTest $PathTest
+    $arguments = New-Object System.Collections.Generic.List[string]
+    $totalChars = 0
+    $dropped = 0
+    foreach ($document in @($check.Valid)) {
+        $length = ([string]$document).Length + 3
+        if (($totalChars + $length) -gt 7000) { $dropped++; continue }
+        $arguments.Add([string]$document)
+        $totalChars += $length
+        if ($arguments.Count -ge 50) { break }
+    }
+
+    $missing = @($check.Missing).Count + @($check.Blocked).Count + $dropped
+    if ($arguments.Count -eq 0) {
+        return [pscustomobject]@{ Supported = $true; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = [int]$missing }
+    }
+    return [pscustomobject]@{
+        Supported = $true
+        HasDocuments = $true
+        Arguments = $arguments.ToArray()
+        DocumentCount = [int]$arguments.Count
+        MissingCount = [int]$missing
+    }
+}
+
+function Remove-SRExcludedDocuments {
+    # Prunes document paths that match the user's excludeFolders rules before a
+    # snapshot is written. This is the privacy boundary for the new field.
+    param(
+        [object[]]$Apps = @(),
+        [string[]]$ExcludeFolders = @()
+    )
+    $patterns = @($ExcludeFolders | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ($patterns.Count -eq 0) { return @($Apps) }
+    foreach ($app in @($Apps)) {
+        if ($null -eq $app) { continue }
+        $property = $app.PSObject.Properties['documents']
+        if ($null -eq $property -or $null -eq $property.Value) { continue }
+        $kept = @($property.Value | Where-Object {
+            $document = [string]$_
+            if (Test-SRPatternMatch -Patterns $patterns -Values @($document)) { return $false }
+            foreach ($pattern in $patterns) {
+                $folder = ([string]$pattern).Trim()
+                if ($folder -match '[\*\?]') { continue }
+                $folder = $folder.TrimEnd('\')
+                if ([string]::IsNullOrWhiteSpace($folder)) { continue }
+                if ($document.StartsWith(($folder + '\'), [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $document.Equals($folder, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    return $false
+                }
+            }
+            return $true
+        })
+        $app | Add-Member -NotePropertyName documents -NotePropertyValue $kept -Force
+    }
+    return @($Apps)
+}
+
 function Get-SRApplications {
     param(
         [Parameter(Mandatory = $true)]$Windows,
@@ -2358,6 +2450,32 @@ function Get-SRApplications {
                 height    = [int]$source.height
                 maximized = [bool]$source.maximized
             })
+        }
+    }
+
+    $notepadLoaded = $false
+    $notepadDocuments = @()
+    $sublimeLoaded = $false
+    $sublimeDocuments = @()
+    foreach ($entry in $groups.Values) {
+        $entryLeaf = ''
+        try { $entryLeaf = [System.IO.Path]::GetFileNameWithoutExtension([string]$entry.exe).ToLowerInvariant() } catch { }
+        if ($entryLeaf -eq 'notepad++') {
+            if (-not $notepadLoaded) {
+                $notepadDocuments = @(Get-SRNotepadPlusDocuments)
+                $notepadLoaded = $true
+            }
+            if (@($notepadDocuments).Count -gt 0) {
+                $entry | Add-Member -NotePropertyName documents -NotePropertyValue @($notepadDocuments) -Force
+            }
+        } elseif ($entryLeaf -eq 'sublime_text') {
+            if (-not $sublimeLoaded) {
+                $sublimeDocuments = @(Get-SRSublimeDocuments)
+                $sublimeLoaded = $true
+            }
+            if (@($sublimeDocuments).Count -gt 0) {
+                $entry | Add-Member -NotePropertyName documents -NotePropertyValue @($sublimeDocuments) -Force
+            }
         }
     }
 
@@ -7564,6 +7682,11 @@ function New-SRSnapshot {
             $browser.profiles = $keptProfiles.ToArray()
         }
         $browsers = @($browsers | Where-Object { @($_.profiles).Count -gt 0 })
+    }
+
+    $excludeFolders = @($config.excludeFolders)
+    if ($excludeFolders.Count -gt 0) {
+        $apps = @(Remove-SRExcludedDocuments -Apps $apps -ExcludeFolders $excludeFolders)
     }
 
     $now = Get-Date
