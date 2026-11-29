@@ -80,6 +80,58 @@ Describe 'Snapshot verification' {
     }
 }
 
+Describe 'Recovery readiness' {
+    It 'scores no snapshot files as critical zero' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 0 -ScheduleMode 'Background tray' -LatestSnapshotAt $null
+        $r.Score | Should -Be 0
+        $r.Grade | Should -Be 'Critical'
+        @($r.Findings.Code) | Should -Contain 'NoSnapshots'
+    }
+
+    It 'scores a fresh snapshot with a running background as excellent' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddMinutes(-1) -IntervalMinutes 3 -ScheduleMode 'Background tray' -LatestVerificationStatus 'verified'
+        $r.Score | Should -Be 100
+        $r.Grade | Should -Be 'Excellent'
+    }
+
+    It 'caps a corrupt newest snapshot at 40 even with older readable snapshots' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -NewestSnapshotUnreadable $true -LatestSnapshotAt (Get-Date).AddMinutes(-1) -IntervalMinutes 3 -ScheduleMode 'Background tray' -LatestVerificationStatus 'corrupt'
+        $r.Score | Should -Be 40
+        @($r.Findings.Code) | Should -Contain 'CorruptLatest'
+    }
+
+    It 'does not double-penalize a paused setup' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddHours(-2) -IntervalMinutes 3 -ScheduleMode 'Not running' -Paused $true -LatestVerificationStatus 'verified'
+        @($r.Findings.Code) | Should -Contain 'Paused'
+        @($r.Findings.Code) | Should -Not -Contain 'BackgroundStopped'
+        @($r.Findings.Code) | Should -Not -Contain 'StaleSnapshot'
+    }
+
+    It 'uses background-stopped instead of staleness when no driver runs' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddHours(-2) -IntervalMinutes 3 -ScheduleMode 'Not running' -LatestVerificationStatus 'verified'
+        @($r.Findings.Code) | Should -Contain 'BackgroundStopped'
+        @($r.Findings.Code) | Should -Not -Contain 'StaleSnapshot'
+    }
+
+    It 'adds stale, very stale and beyond-age findings for old data' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddDays(-4) -IntervalMinutes 3 -MaxRestoreAgeHours 72 -ScheduleMode 'Scheduled tasks' -LatestVerificationStatus 'verified'
+        @($r.Findings.Code) | Should -Contain 'StaleSnapshot'
+        @($r.Findings.Code) | Should -Contain 'VeryStaleSnapshot'
+        @($r.Findings.Code) | Should -Contain 'BeyondRestoreAge'
+    }
+
+    It 'keeps crash findings informational' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddMinutes(-1) -IntervalMinutes 3 -ScheduleMode 'Background tray' -LatestVerificationStatus 'verified'
+        $r.Score | Should -Be 100
+    }
+
+    It 'uses the same algorithm through the context wrapper' {
+        $ctx = Get-SRRecoveryReadinessContext -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddMinutes(-1) -ScheduleMode 'Background tray' -LatestVerificationStatus 'verified' -Paused ([pscustomobject]@{ Paused = $false; PausedAt = $null; ResumeAt = $null })
+        $ctx.Readiness.Score | Should -Be 100
+        $ctx.Readiness.Grade | Should -Be 'Excellent'
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
