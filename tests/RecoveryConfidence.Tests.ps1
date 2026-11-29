@@ -380,6 +380,63 @@ Describe 'Document launch arguments' {
     }
 }
 
+Describe 'Restore receipts' {
+    It 'verifies every started app when the processes are present' {
+        $plan = [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'A'; exe = 'C:\Apps\a.exe' }, [pscustomobject]@{ name = 'B'; exe = 'C:\Apps\b.exe' }); browsers = @() }
+        $results = @(
+            [pscustomobject]@{ Target = 'A'; Started = $true; Disposition = 'started' },
+            [pscustomobject]@{ Target = 'B'; Started = $true; Disposition = 'started' }
+        )
+        $receipt = Wait-SRRestoreVerification -Plan $plan -Results $results -TimeoutSeconds 0 -RunningCheck { param($exe) $true }
+        $receipt.Status | Should -Be 'verified'
+        $receipt.Expected | Should -Be 2
+        $receipt.Verified | Should -Be 2
+    }
+
+    It 'reports a partial receipt when a process does not appear' {
+        $plan = [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'A'; exe = 'C:\Apps\a.exe' }, [pscustomobject]@{ name = 'B'; exe = 'C:\Apps\b.exe' }); browsers = @() }
+        $results = @(
+            [pscustomobject]@{ Target = 'A'; Started = $true; Disposition = 'started' },
+            [pscustomobject]@{ Target = 'B'; Started = $true; Disposition = 'started' }
+        )
+        $receipt = Wait-SRRestoreVerification -Plan $plan -Results $results -TimeoutSeconds 0 -RunningCheck { param($exe) ($exe -like '*a.exe') }
+        $receipt.Status | Should -Be 'partial'
+        $receipt.Verified | Should -Be 1
+        @($receipt.Missing) | Should -Contain 'B'
+    }
+
+    It 'reports no-targets when nothing had a process to verify' {
+        $plan = [pscustomobject]@{ apps = @(); browsers = @() }
+        $receipt = Wait-SRRestoreVerification -Plan $plan -Results @() -TimeoutSeconds 0 -RunningCheck { param($exe) $true }
+        $receipt.Status | Should -Be 'no-targets'
+        $receipt.Expected | Should -Be 0
+    }
+
+    It 'reports unverified when the check itself fails' {
+        $plan = [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'A'; exe = 'C:\Apps\a.exe' }); browsers = @() }
+        $results = @([pscustomobject]@{ Target = 'A'; Started = $true; Disposition = 'started' })
+        $receipt = Wait-SRRestoreVerification -Plan $plan -Results $results -TimeoutSeconds 0 -RunningCheck { param($exe) throw 'probe failed' }
+        $receipt.Status | Should -Be 'unverified'
+    }
+
+    It 'round-trips receipt fields through restore history' {
+        [void](Add-SRRestoreHistory -SnapshotPath 'C:\Snapshots\session-test.json' -SnapshotAt (Get-Date).ToString('o') -Source 'manual' -Started 2 -Failed 0 -Verified $true -VerificationStatus 'verified' -Expected 2 -VerifiedCount 2 -MissingTargets @() -VerifiedAt (Get-Date).ToString('o'))
+        $entry = @(Get-SRRestoreHistory -Limit 1)[0]
+        $entry.VerificationStatus | Should -Be 'verified'
+        $entry.Verified | Should -BeTrue
+        $entry.Expected | Should -Be 2
+        $entry.VerifiedCount | Should -Be 2
+    }
+
+    It 'normalizes legacy history without receipt fields as not checked' {
+        $legacy = Get-SRRestoreHistoryEntry -Item ([pscustomobject]@{ At = (Get-Date).ToString('o'); Source = 'manual'; SnapshotName = 'old.json'; SnapshotAt = ''; Started = 1; Failed = 0; Checkpoint = ''; Status = 'completed' })
+        $legacy.VerificationStatus | Should -Be ''
+        $legacy.Verified | Should -BeFalse
+        $legacy.Expected | Should -Be 0
+        @($legacy.MissingTargets).Count | Should -Be 0
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))

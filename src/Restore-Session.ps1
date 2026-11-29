@@ -141,7 +141,7 @@ function Get-RSRestoreSource {
 }
 
 function Save-RSRestoreHistory {
-    param($Entry, $Checkpoint, [object[]]$Results, [string]$Source, [string]$Status = 'completed')
+    param($Entry, $Checkpoint, [object[]]$Results, [string]$Source, [string]$Status = 'completed', $Verification = $null)
     $started = 0
     $failed = 0
     foreach ($result in @($Results)) {
@@ -152,7 +152,23 @@ function Save-RSRestoreHistory {
     if ($null -ne $Checkpoint) { $checkpointPath = [string]$Checkpoint.Path }
     $snapshotAt = ''
     try { $snapshotAt = ([datetime]$Entry.CapturedAt).ToString('o') } catch { }
-    [void](Add-SRRestoreHistory -SnapshotPath ([string]$Entry.Path) -SnapshotAt $snapshotAt -Source $Source -Started $started -Failed $failed -CheckpointPath $checkpointPath -Status $Status)
+
+    $verified = $false
+    $verificationStatus = ''
+    $expected = 0
+    $verifiedCount = 0
+    $missingTargets = @()
+    $verifiedAt = ''
+    if ($null -ne $Verification) {
+        try { $verified = ([string]$Verification.Status -eq 'verified') } catch { }
+        try { $verificationStatus = [string]$Verification.Status } catch { }
+        try { $expected = [int]$Verification.Expected } catch { }
+        try { $verifiedCount = [int]$Verification.Verified } catch { }
+        try { $missingTargets = @($Verification.Missing) } catch { }
+        try { $verifiedAt = [string]$Verification.VerifiedAt } catch { }
+    }
+
+    [void](Add-SRRestoreHistory -SnapshotPath ([string]$Entry.Path) -SnapshotAt $snapshotAt -Source $Source -Started $started -Failed $failed -CheckpointPath $checkpointPath -Status $Status -Verified $verified -VerificationStatus $verificationStatus -Expected $expected -VerifiedCount $verifiedCount -MissingTargets $missingTargets -VerifiedAt $verifiedAt)
 }
 
 function Get-RSPlanStats {
