@@ -310,6 +310,76 @@ Describe 'Document capture' {
     }
 }
 
+Describe 'Document launch arguments' {
+    It 'uses existing documents for a supported editor' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'notepad++.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $one = Join-Path $env:SR_CONFIDENCE_HOME 'launch-one.txt'
+        $two = Join-Path $env:SR_CONFIDENCE_HOME 'launch-two.txt'
+        Set-Content -LiteralPath $one -Value 'one' -Encoding UTF8
+        Set-Content -LiteralPath $two -Value 'two' -Encoding UTF8
+        $app = [pscustomobject]@{ exe = $exe; name = 'Notepad++'; documents = @($one, $two); args = @('-multiInst') }
+        $result = Get-SRDocumentLaunchArguments -App $app -BaseArguments @('-multiInst')
+        $result.HasDocuments | Should -BeTrue
+        $result.DocumentCount | Should -Be 2
+        @($result.Arguments).Count | Should -Be 2
+        $result.Arguments | Should -Contain $one
+    }
+
+    It 'leaves non-editor apps alone' {
+        $app = [pscustomobject]@{ exe = 'C:\Apps\chat.exe'; name = 'Chat'; documents = @('C:\a.txt'); args = @('--start') }
+        $result = Get-SRDocumentLaunchArguments -App $app -BaseArguments @('--start')
+        $result.HasDocuments | Should -BeFalse
+        $result.Supported | Should -BeFalse
+        @($result.Arguments) | Should -Be @('--start')
+    }
+
+    It 'skips unsafe documents and reports them as missing' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'sublime_text.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $app = [pscustomobject]@{ exe = $exe; name = 'Sublime Text'; documents = @('\\server\share\a.txt', (Join-Path $env:SR_CONFIDENCE_HOME 'nope.txt')); args = @() }
+        $result = Get-SRDocumentLaunchArguments -App $app -BaseArguments @()
+        $result.HasDocuments | Should -BeFalse
+        $result.MissingCount | Should -Be 2
+    }
+
+    It 'stops before the command-line budget' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'notepad++.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $docs = @()
+        for ($i = 0; $i -lt 100; $i++) { $docs += ('C:\' + ('a' * 180) + $i + '.txt') }
+        $app = [pscustomobject]@{ exe = $exe; name = 'Notepad++'; documents = $docs; args = @() }
+        $result = Get-SRDocumentLaunchArguments -App $app -BaseArguments @() -PathTest { $true }
+        $result.HasDocuments | Should -BeTrue
+        $total = (@($result.Arguments) | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
+        $total | Should -BeLessThan 7000
+    }
+
+    It 'sends documents to an already-running editor instead of skipping it' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'notepad++.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $one = Join-Path $env:SR_CONFIDENCE_HOME 'running-one.txt'
+        Set-Content -LiteralPath $one -Value 'one' -Encoding UTF8
+        $app = [pscustomobject]@{ exe = $exe; name = 'Notepad++'; documents = @($one); args = @('-multiInst') }
+        Mock -ModuleName SessionRecovery Test-SRExeRunning { $true }
+        Mock -ModuleName SessionRecovery Start-SRDetached { $null }
+        $result = Start-SRApplication -App $app
+        $result.Started | Should -BeTrue
+        $result.Disposition | Should -Be 'started'
+        $result.Message | Should -Match 'document'
+        Should -Invoke -ModuleName SessionRecovery Start-SRDetached -Times 1
+    }
+
+    It 'removes documents under excluded folders' {
+        $keep = 'C:\Work\keep.txt'
+        $drop = 'D:\Taxes\secret.txt'
+        $app = [pscustomobject]@{ exe = 'C:\Apps\notepad++.exe'; name = 'Notepad++'; documents = @($keep, $drop) }
+        $apps = @(Remove-SRExcludedDocuments -Apps @($app) -ExcludeFolders @('D:\Taxes'))
+        @($apps[0].documents) | Should -Contain $keep
+        @($apps[0].documents) | Should -Not -Contain $drop
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
