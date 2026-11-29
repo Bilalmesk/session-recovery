@@ -437,6 +437,36 @@ Describe 'Restore receipts' {
     }
 }
 
+Describe 'Diagnostics confidence' {
+    BeforeEach {
+        Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('diag-' + [guid]::NewGuid().ToString('N')))
+        Reset-SRVerificationCache
+        Set-SRSnapshotPause
+    }
+
+    AfterEach {
+        Set-SRSnapshotPause
+    }
+
+    It 'scores an empty store as critical' {
+        $diag = Get-SRDiagnostics
+        $diag.RecoveryReadiness | Should -Not -BeNullOrEmpty
+        $diag.RecoveryReadiness.Score | Should -Be 0
+        $diag.RecoveryReadiness.Grade | Should -Be 'Critical'
+    }
+
+    It 'includes the latest verification and a readiness object' {
+        $path = Join-Path (Get-SRSnapshotDirectory) 'session-20261129-140000-000.json'
+        [pscustomobject]@{ schemaVersion = 1; capturedAt = (Get-Date).ToString('o'); apps = @(); explorer = @(); browsers = @(); stats = [pscustomobject]@{ apps = 0; folders = 0; browsers = 0; tabs = 0 }; stateHash = 'x' } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8
+        $diag = Get-SRDiagnostics
+        $diag.LatestVerification | Should -Not -BeNullOrEmpty
+        $diag.LatestVerification.Status | Should -Be 'verified'
+        $diag.RecoveryReadiness | Should -Not -BeNullOrEmpty
+        $diag.RecoveryReadiness.Score | Should -BeGreaterThan 0
+        $diag.RecoveryReadiness.Grade | Should -Not -BeNullOrEmpty
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
