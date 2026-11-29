@@ -2156,6 +2156,97 @@ function Get-SRLaunchOrder {
     )
 }
 
+function Get-SRNotepadPlusDocuments {
+    # Reads the open-file list from Notepad++'s own session.xml. Only called
+    # while Notepad++ is running, because a stale session file would otherwise
+    # reopen documents the user already closed.
+    param(
+        [string]$Path = '',
+        [scriptblock]$ProcessCheck = $null
+    )
+    if ([string]::IsNullOrWhiteSpace($Path)) { $Path = Join-Path $env:APPDATA 'Notepad++\session.xml' }
+    if ($null -ne $ProcessCheck) {
+        try { if (-not (& $ProcessCheck)) { return @() } } catch { return @() }
+    } else {
+        if (-not (Get-Process -Name 'notepad++' -ErrorAction SilentlyContinue)) { return @() }
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+
+    $documents = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    try {
+        [xml]$session = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        foreach ($node in @($session.SelectNodes('//File[@filename]'))) {
+            $file = [string]$node.filename
+            if ([string]::IsNullOrWhiteSpace($file)) { continue }
+            try { $file = [System.IO.Path]::GetFullPath($file) } catch { continue }
+            $local = Test-SRLocalFixedPath -Path $file
+            if (-not $local.Ok) { continue }
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            if ($seen.Add($file)) {
+                $documents.Add($file)
+                if ($documents.Count -ge 50) { break }
+            }
+        }
+    } catch {
+        Write-SRLog -Level DEBUG -Message ("Could not read the Notepad++ session: {0}" -f $_.Exception.Message)
+    }
+    return $documents.ToArray()
+}
+
+function Get-SRSublimeDocuments {
+    # Reads the open-file list from Sublime Text's session JSON. The file is
+    # parsed with a narrow regex because Sublime sessions are JSON-like and
+    # can be large; only file paths are needed.
+    param(
+        [string[]]$Paths = @(),
+        [scriptblock]$ProcessCheck = $null
+    )
+    if ($null -ne $ProcessCheck) {
+        try { if (-not (& $ProcessCheck)) { return @() } } catch { return @() }
+    } else {
+        if (-not (Get-Process -Name 'sublime_text' -ErrorAction SilentlyContinue)) { return @() }
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $Paths -and @($Paths).Count -gt 0) {
+        foreach ($path in @($Paths)) { if (-not [string]::IsNullOrWhiteSpace([string]$path)) { $candidates.Add([string]$path) } }
+    } else {
+        $roots = @(Get-ChildItem -LiteralPath $env:APPDATA -Directory -Filter 'Sublime Text*' -ErrorAction SilentlyContinue)
+        foreach ($root in $roots) {
+            foreach ($name in @('Auto Save Session.sublime_session', 'Session.sublime_session')) {
+                $candidate = Join-Path $root.FullName ('Local\' + $name)
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidates.Add($candidate) }
+            }
+        }
+    }
+
+    $documents = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $candidates) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        try {
+            $text = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+            foreach ($match in [regex]::Matches($text, '"file"\s*:\s*"((?:[^"\\]|\\.)*)"')) {
+                $file = [regex]::Unescape($match.Groups[1].Value)
+                if ([string]::IsNullOrWhiteSpace($file)) { continue }
+                try { $file = [System.IO.Path]::GetFullPath($file) } catch { continue }
+                $local = Test-SRLocalFixedPath -Path $file
+                if (-not $local.Ok) { continue }
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+                if ($seen.Add($file)) {
+                    $documents.Add($file)
+                    if ($documents.Count -ge 50) { break }
+                }
+            }
+        } catch {
+            Write-SRLog -Level DEBUG -Message ("Could not read a Sublime session: {0}" -f $_.Exception.Message)
+        }
+        if ($documents.Count -ge 50) { break }
+    }
+    return $documents.ToArray()
+}
+
 function Get-SRApplications {
     param(
         [Parameter(Mandatory = $true)]$Windows,

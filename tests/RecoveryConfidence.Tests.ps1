@@ -259,6 +259,57 @@ Describe 'Recovery drill' {
     }
 }
 
+Describe 'Document capture' {
+    It 'reads open Notepad++ files, skips untitled and duplicates' {
+        $one = Join-Path $env:SR_CONFIDENCE_HOME 'note-one.txt'
+        $two = Join-Path $env:SR_CONFIDENCE_HOME 'note-two.txt'
+        Set-Content -LiteralPath $one -Value 'one' -Encoding UTF8
+        Set-Content -LiteralPath $two -Value 'two' -Encoding UTF8
+        $xmlPath = Join-Path $env:SR_CONFIDENCE_HOME 'session.xml'
+        @"
+<NotepadPlus><Session><mainView>
+<File filename="$one" />
+<File filename="" />
+<File filename="$two" />
+<File filename="$two" />
+</mainView></Session></NotepadPlus>
+"@ | Set-Content -LiteralPath $xmlPath -Encoding UTF8
+        $docs = Get-SRNotepadPlusDocuments -Path $xmlPath -ProcessCheck { $true }
+        @($docs).Count | Should -Be 2
+        @($docs) | Should -Contain $one
+        @($docs) | Should -Contain $two
+    }
+
+    It 'does not read Notepad++ documents when the editor is not running' {
+        $one = Join-Path $env:SR_CONFIDENCE_HOME 'note-closed.txt'
+        Set-Content -LiteralPath $one -Value 'one' -Encoding UTF8
+        $xmlPath = Join-Path $env:SR_CONFIDENCE_HOME 'session-closed.xml'
+        "<NotepadPlus><Session><mainView><File filename=`"$one`" /></mainView></Session></NotepadPlus>" | Set-Content -LiteralPath $xmlPath -Encoding UTF8
+        @(Get-SRNotepadPlusDocuments -Path $xmlPath -ProcessCheck { $false }).Count | Should -Be 0
+    }
+
+    It 'reads and normalizes Sublime session files' {
+        $one = Join-Path $env:SR_CONFIDENCE_HOME 'sublime-one.txt'
+        $two = Join-Path $env:SR_CONFIDENCE_HOME 'sublime-two.txt'
+        Set-Content -LiteralPath $one -Value 'one' -Encoding UTF8
+        Set-Content -LiteralPath $two -Value 'two' -Encoding UTF8
+        $sessionPath = Join-Path $env:SR_CONFIDENCE_HOME 'Auto Save Session.sublime_session'
+        $oneEscaped = $one.Replace('\', '\\')
+        $twoEscaped = $two.Replace('\', '/')
+        ('{"buffers": [{"file": "' + $oneEscaped + '"}, {"file": "' + $twoEscaped + '"}, {"file": "' + $oneEscaped + '"}]}') | Set-Content -LiteralPath $sessionPath -Encoding UTF8
+        $docs = Get-SRSublimeDocuments -Paths @($sessionPath) -ProcessCheck { $true }
+        @($docs).Count | Should -Be 2
+        @($docs) | Should -Contain $one
+        @($docs) | Should -Contain $two
+    }
+
+    It 'returns nothing for a malformed session file' {
+        $bad = Join-Path $env:SR_CONFIDENCE_HOME 'bad.sublime_session'
+        Set-Content -LiteralPath $bad -Value 'not a session' -Encoding UTF8
+        @(Get-SRSublimeDocuments -Paths @($bad) -ProcessCheck { $true }).Count | Should -Be 0
+    }
+}
+
 Describe 'Snapshot store verification and inventory' {
     BeforeEach {
         Set-SRTestSnapshotDirectory -Path (Join-Path $env:SR_CONFIDENCE_HOME ('store-' + [guid]::NewGuid().ToString('N')))
