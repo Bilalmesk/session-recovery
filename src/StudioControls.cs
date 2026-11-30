@@ -371,6 +371,11 @@ namespace SessionRecovery.Studio
         private Color _offColor = Color.FromArgb(45, 55, 70);
         private Color _thumbColor = Color.White;
         private Color _focusColor = Color.FromArgb(238, 244, 252);
+        // 0 = off, 1 = on. The thumb slides between the two over ~135 ms so a
+        // settings switch reads as a state change, not a jump cut.
+        private double _thumbPosition;
+        private bool _thumbReady;
+        private System.Windows.Forms.Timer _thumbTimer;
 
         public Color OnColor { get { return _onColor; } set { _onColor = value; Invalidate(); } }
         public Color OffColor { get { return _offColor; } set { _offColor = value; Invalidate(); } }
@@ -401,7 +406,8 @@ namespace SessionRecovery.Studio
                 e.Graphics.FillPath(brush, path);
             }
             int thumbSize = height - 6;
-            int thumbX = Checked ? track.Right - thumbSize - 3 : track.Left + 3;
+            int travel = track.Width - thumbSize - 6;
+            int thumbX = track.Left + 3 + (int)Math.Round(travel * _thumbPosition);
             using (SolidBrush thumb = new SolidBrush(_thumbColor))
             {
                 e.Graphics.FillEllipse(thumb, thumbX, track.Top + 3, thumbSize, thumbSize);
@@ -418,7 +424,62 @@ namespace SessionRecovery.Studio
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
-        protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // A toggle is usually built with Checked already set. Snap to that
+            // state instead of animating every switch on the page at startup.
+            _thumbPosition = Checked ? 1.0 : 0.0;
+            _thumbReady = true;
+            Invalidate();
+        }
+
+        protected override void OnCheckedChanged(EventArgs e)
+        {
+            base.OnCheckedChanged(e);
+            if (_thumbReady) { StartThumbAnimation(); }
+            else { _thumbPosition = Checked ? 1.0 : 0.0; Invalidate(); }
+        }
+
+        private void StartThumbAnimation()
+        {
+            if (IsDisposed || Disposing) return;
+            if (_thumbTimer == null)
+            {
+                _thumbTimer = new System.Windows.Forms.Timer();
+                _thumbTimer.Interval = 15;
+                _thumbTimer.Tick += delegate
+                {
+                    double target = Checked ? 1.0 : 0.0;
+                    double delta = target - _thumbPosition;
+                    if (Math.Abs(delta) <= 0.02)
+                    {
+                        _thumbPosition = target;
+                        _thumbTimer.Stop();
+                    }
+                    else
+                    {
+                        // Exponential ease-out: most of the travel in the first
+                        // two frames, then a soft settle.
+                        _thumbPosition += delta * 0.35;
+                    }
+                    Invalidate();
+                };
+            }
+            _thumbTimer.Stop();
+            _thumbTimer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _thumbTimer != null)
+            {
+                _thumbTimer.Stop();
+                _thumbTimer.Dispose();
+                _thumbTimer = null;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     public class StudioStatCard : StudioCard
@@ -853,6 +914,39 @@ namespace SessionRecovery.Studio
             {
                 e.Graphics.FillPath(brush, path);
             }
+        }
+    }
+
+    public static class StudioGuard
+    {
+        // Side-table markers for event-handler guards. ConditionalWeakTable
+        // keeps no strong reference to the control, so disposed snapshot rows
+        // are collected instead of accumulating in a global list.
+        private sealed class State
+        {
+            public bool Focus;
+            public bool Wheel;
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, State> States =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Control, State>();
+
+        public static bool MarkFocus(Control control)
+        {
+            if (control == null) return false;
+            State state = States.GetOrCreateValue(control);
+            if (state.Focus) return false;
+            state.Focus = true;
+            return true;
+        }
+
+        public static bool MarkWheel(Control control)
+        {
+            if (control == null) return false;
+            State state = States.GetOrCreateValue(control);
+            if (state.Wheel) return false;
+            state.Wheel = true;
+            return true;
         }
     }
 }

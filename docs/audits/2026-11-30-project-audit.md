@@ -20,7 +20,7 @@ The highest-value findings were implemented after the audit pass:
 | H4 visual audit | **Partly fixed.** Captures are now cropped to the client area (no titlebar offset, no bottom loss) and a card-fill check runs on every page. `DrawToBitmap` still omits some custom-painted children on scrolled pages, so PNGs remain a partial view; use the live window for pixel review. |
 | M1 first-run Dashboard | **Fixed.** One primary CTA, an amber `ATTENTION`/setup hero instead of `AT RISK`, no provisional/crash line on an empty profile, and an inline capture button in the empty timeline. |
 
-Verification: **454/454 Pester tests pass**, including the new `tests/DesignSystem.Tests.ps1` guards for palette contrast, accessibility metadata, toggle focus, and the render capture path. The full 9-language UI audit passes: **18/18 render passes** (top and bottom) at 1024×661, 0 failures.
+Verification: **460/460 Pester tests pass** (including the design-system and smoothness guards). The full 9-language UI audit passes: **18/18 render passes** (top and bottom) at 1024×661, 0 failures.
 
 ---
 
@@ -306,3 +306,39 @@ foreach ($key in (Get-StudioThemeCatalog).Keys) {
 - Contrast is computed from palette values, assuming the stated foreground/background pairs. Gradient midpoints and anti-aliasing can be slightly worse.
 - The screenshot artifacts in H4 are treated as a capture defect, not a product defect, because one capture of the same Settings page renders correctly. The live window should be re-checked on a 100% DPI display before any layout code is changed.
 - Performance findings are static-analysis candidates; no timings were collected.
+
+---
+
+## Addendum — smoothness pass
+
+The goal was perceived smoothness, not decorative motion: no freezes, no dead scroll zones, no control churn while typing, and one short, purposeful animation.
+
+### What was changed
+
+| Area | Before | After |
+| --- | --- | --- |
+| Snapshot search | Every keystroke filtered all snapshots **and disposed/rebuilt all rows**. | 180 ms debounce (`SnapshotSearchTimer`), one rebuild after typing pauses. |
+| Snapshot rows and the wheel | Rows are created after the page's forwarding pass, so the wheel did nothing over the list. | Each row opts into wheel forwarding (`Add-StudioWheelForwarding -Panel $row`); the row root is included. |
+| Page-switch guards | Two global `ArrayList`s, O(n) `Contains` per control and retained disposed rows. | `StudioGuard` in C# with `ConditionalWeakTable` markers: O(1), weak references, no retention. |
+| Data refresh | `Refresh-StudioData` forced `Get-Process`, `Get-CimInstance` and the scheduled-task COM probe on the UI thread. | Uses the existing 30 s tray cache; `Start-StudioBackground` still primes it. |
+| Toggle switches | Thumb jumped between ends. | 135 ms exponential ease-out, 15 ms timer, repaints only the 46×26 switch. Shown once per change, not on startup. |
+
+### Measurements
+
+- Guard marker, 400 controls × 50 page-show passes: **131 ms → 82 ms** (1.6×), and **199/200 disposed controls were collected** (the old list kept all 400).
+- Search cache experiment, 48 snapshots × 40 tabs: building all haystacks took **≈214 ms once**, versus **≈35 ms per query** for the existing scan. That is worse on first use, so the cache was **reverted**; only the debounce remains. Reverted attempts are recorded here so they are not retried.
+- Toggle motion: 15 ms ticks, `delta × 0.35` toward the target, settles in ~135 ms. No layout, only the switch repaints.
+
+### Deliberately not changed
+
+- **Animated wheel scrolling.** The wheel already moves 90 px per notch. A 60 fps `AutoScrollPosition` animation would repaint the custom-painted page every frame and fight fast wheel input; the measured risk outweighs the gain.
+- **Page-transition animation.** Navigation is a daily, keyboard-driven action (Ctrl+1…8); motion there makes it feel slower.
+- **Live reflow while resizing.** The current suspend-during-drag / layout-on-end avoids reflowing dozens of controls per frame. A debounced 30 fps reflow is a candidate if resize feels static in real use.
+- **Async snapshot loading.** `Get-SRSnapshots` still parses on the UI thread after first paint. Moving it to the existing worker framework is the next measured step, not a blind change.
+
+### Verification
+
+- `tests/UiSmoothness.Tests.ps1` guards the structure (wheel over rows, debounce, weak guards, no forced probe, toggle motion).
+- **460/460 Pester tests pass** on the final code.
+- **9-language UI audit: 18/18 render passes** at 1024×661, 0 failures.
+- Toggle trace, sampled every 15 ms: `0 → 0.58 → 0.73 → 0.82 → … → 1` (~135 ms).

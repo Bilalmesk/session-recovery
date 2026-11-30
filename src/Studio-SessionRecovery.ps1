@@ -690,15 +690,15 @@ function Add-StudioFocusKeepScroll {
     # toggle once keeps their first click from scrolling the page.
     param($Root)
     if ($null -eq $Root) { return }
-    if ($null -eq $script:FocusGuardedControls) { $script:FocusGuardedControls = New-Object System.Collections.ArrayList }
     $stack = New-Object System.Collections.Stack
     $stack.Push($Root)
     while ($stack.Count -gt 0) {
         $current = $stack.Pop()
         $typeName = $current.GetType().Name
         if ($typeName -eq 'StudioButton' -or $typeName -eq 'StudioNavButton' -or $typeName -eq 'StudioToggle' -or $current -is [System.Windows.Forms.Button] -or $current -is [System.Windows.Forms.CheckBox]) {
-            if (-not $script:FocusGuardedControls.Contains($current)) {
-                [void]$script:FocusGuardedControls.Add($current)
+            # A side-table marker in C# is O(1) and does not keep disposed rows
+            # alive; the old global ArrayList did both O(n) lookups and leaks.
+            if ([SessionRecovery.Studio.StudioGuard]::MarkFocus($current)) {
                 $current.Add_MouseDown({
                     param($sender, $eventArgs)
                     Set-StudioFocusKeepScroll -Control $sender
@@ -718,14 +718,12 @@ function Add-StudioWheelForwarding {
     param($Panel)
     if ($null -eq $Panel) { return }
     $stack = New-Object System.Collections.Stack
-    foreach ($child in @($Panel.Controls)) { $stack.Push($child) }
+    $stack.Push($Panel)
     while ($stack.Count -gt 0) {
         $current = $stack.Pop()
         $typeName = $current.GetType().Name
-        if ($typeName -eq 'StudioButton' -or $typeName -eq 'StudioToggle' -or $current -is [System.Windows.Forms.Button] -or $current -is [System.Windows.Forms.Label]) {
-            if ($null -eq $script:WheelForwarded) { $script:WheelForwarded = New-Object System.Collections.ArrayList }
-            if (-not $script:WheelForwarded.Contains($current)) {
-                [void]$script:WheelForwarded.Add($current)
+        if ($typeName -eq 'StudioButton' -or $typeName -eq 'StudioToggle' -or $typeName -eq 'StudioSnapshotRow' -or $current -is [System.Windows.Forms.Button] -or $current -is [System.Windows.Forms.Label]) {
+            if ([SessionRecovery.Studio.StudioGuard]::MarkWheel($current)) {
                 $current.Add_MouseWheel({
                     param($sender, $eventArgs)
                     $page = $null
@@ -1276,7 +1274,9 @@ function Refresh-StudioData {
     $script:DashboardDirty = $true
     $script:ExclusionsDirty = $true
     $script:DiagnosticsDirty = $true
-    Refresh-StudioSidebar -Force
+    # The 30-second tray cache is enough for a data refresh. Forcing the probe
+    # here ran Get-Process, CIM and the scheduled-task COM API on the UI thread.
+    Refresh-StudioSidebar
     switch ($script:CurrentPage) {
         'Dashboard' { if ($script:PageLoaded.ContainsKey('Dashboard')) { Refresh-StudioDashboard } }
         'Snapshots' { if ($script:PageLoaded.ContainsKey('Snapshots')) { Refresh-StudioSnapshotRows } }
@@ -2012,21 +2012,34 @@ $snapSearch.ForeColor = $script:P.Subtle
 $snapSearch.Tag = 'placeholder'
 $snapSearch.Add_GotFocus({
     if ($script:Ui.SnapSearch.Tag -eq 'placeholder') {
-        $script:Ui.SnapSearch.Text = ''
-        $script:Ui.SnapSearch.ForeColor = $script:P.Text
         $script:Ui.SnapSearch.Tag = ''
+        $script:Ui.SnapSearch.ForeColor = $script:P.Text
+        $script:Ui.SnapSearch.Text = ''
     }
 })
 $snapSearch.Add_LostFocus({
     if ([string]::IsNullOrWhiteSpace($script:Ui.SnapSearch.Text)) {
-        $script:Ui.SnapSearch.Text = (T 'SearchPlaceholder' 'Search apps, folders, tabs')
-        $script:Ui.SnapSearch.ForeColor = $script:P.Subtle
+        # Set the marker before the text so the TextChanged handler does not
+        # schedule a search for the placeholder itself.
         $script:Ui.SnapSearch.Tag = 'placeholder'
+        $script:Ui.SnapSearch.ForeColor = $script:P.Subtle
+        $script:Ui.SnapSearch.Text = (T 'SearchPlaceholder' 'Search apps, folders, tabs')
     }
+})
+$script:SnapshotSearchTimer = New-Object System.Windows.Forms.Timer
+$script:SnapshotSearchTimer.Interval = 180
+$script:SnapshotSearchTimer.Add_Tick({
+    if ($null -ne $script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
+    if (-not $script:UiReady) { return }
+    if ($script:Ui.SnapSearch.Tag -eq 'placeholder') { return }
+    Refresh-StudioSnapshotRows
 })
 $snapSearch.Add_TextChanged({
     if ($script:UiReady -and $script:Ui.SnapSearch.Tag -ne 'placeholder') {
-        Refresh-StudioSnapshotRows
+        if ($null -ne $script:SnapshotSearchTimer) {
+            $script:SnapshotSearchTimer.Stop()
+            $script:SnapshotSearchTimer.Start()
+        }
     }
 })
 $snapToolbar.Controls.Add($snapSearch)
@@ -2895,6 +2908,9 @@ function Add-StudioSnapshotBatch {
         for ($index = $script:SnapshotBuildIndex; $index -lt $end; $index++) {
             $row = New-StudioSnapshotRowControl -Entry $script:SnapshotBuildQueue[$index] -Width $script:SnapshotBuildWidth -ClickHandler $script:SnapshotClickHandler
             [void]$flow.Controls.Add($row)
+            # Rows are created after Show-StudioPage ran its forwarding pass, so
+            # each row has to opt in itself or the wheel dies over the list.
+            Add-StudioWheelForwarding -Panel $row
             $script:SnapshotRows += $row
         }
         $script:SnapshotBuildIndex = $end
@@ -2956,6 +2972,7 @@ function Test-StudioSnapshotContent {
 
 function Refresh-StudioSnapshotRows {
     if (-not $script:Ui.SnapFlow) { return }
+    if ($script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
     if ($script:SnapshotLayoutTimer) { $script:SnapshotLayoutTimer.Stop() }
     if ($script:SnapshotBuildTimer) { $script:SnapshotBuildTimer.Stop() }
     if ($script:Snapshots.Count -eq 0) {
@@ -6440,6 +6457,7 @@ $form.Add_FormClosing({
     if ($script:SnapshotBuildTimer) { try { $script:SnapshotBuildTimer.Stop(); $script:SnapshotBuildTimer.Dispose() } catch { } }
     if ($script:SnapshotDetailsTimer) { try { $script:SnapshotDetailsTimer.Stop(); $script:SnapshotDetailsTimer.Dispose() } catch { } }
     if ($script:SnapshotLayoutTimer) { try { $script:SnapshotLayoutTimer.Stop(); $script:SnapshotLayoutTimer.Dispose() } catch { } }
+    if ($script:SnapshotSearchTimer) { try { $script:SnapshotSearchTimer.Stop(); $script:SnapshotSearchTimer.Dispose() } catch { } }
     if ($script:ToastTimer) { try { $script:ToastTimer.Stop(); $script:ToastTimer.Dispose() } catch { } }
     if ($script:CapturePollTimer) { try { $script:CapturePollTimer.Stop(); $script:CapturePollTimer.Dispose() } catch { } }
 })
