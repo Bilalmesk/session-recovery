@@ -1541,6 +1541,9 @@ Describe 'Update supply chain' {
         $helperText | Should -Match ('targetPid = ' + $PID)
         $helperText | Should -Match 'msiexec'
         $helperText | Should -Match 'SessionRecovery'
+        $tokens = $null; $parseErrors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput($helperText, [ref]$tokens, [ref]$parseErrors)
+        $parseErrors.Count | Should -Be 0
     }
 
     It 'shows unsigned status and defaults to No before installing' {
