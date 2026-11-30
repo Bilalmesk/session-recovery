@@ -1517,6 +1517,32 @@ Describe 'Update supply chain' {
         $signature.Status | Should -Not -BeNullOrEmpty
     }
 
+    It 'does not stop the Studio before starting the updater' {
+        $msi = Join-Path $env:SR_TEST_HOME 'SessionRecovery-9.9.9.msi'
+        Set-Content -LiteralPath $msi -Value 'fake msi'
+        $script:updateHelperArgs = $null
+        Mock -ModuleName SessionRecovery Get-CimInstance {
+            @(
+                [pscustomobject]@{ ProcessId = $PID },
+                [pscustomobject]@{ ProcessId = 999999 }
+            )
+        }
+        Mock -ModuleName SessionRecovery Stop-Process { }
+        Mock -ModuleName SessionRecovery Start-Process {
+            param($FilePath, $ArgumentList, $WindowStyle)
+            $script:updateHelperArgs = @($ArgumentList)
+            [pscustomobject]@{ Id = 12345 }
+        }
+        [void](Start-SRUpdateInstall -MsiPath $msi)
+        Should -Invoke -ModuleName SessionRecovery Stop-Process -Times 0
+        Should -Invoke -ModuleName SessionRecovery Start-Process -Times 1
+        $encoded = [string]$script:updateHelperArgs[-1]
+        $helperText = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
+        $helperText | Should -Match ('targetPid = ' + $PID)
+        $helperText | Should -Match 'msiexec'
+        $helperText | Should -Match 'SessionRecovery'
+    }
+
     It 'shows unsigned status and defaults to No before installing' {
         $text = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\Studio-SessionRecovery.ps1') -Raw
         $text | Should -Match 'UpdateUnsignedConfirmTitle'
