@@ -50,6 +50,7 @@ $script:PrivacyScanLoading = $false
 $script:KitBusy = $false
 $script:DiagnosticsDirty = $true
 $script:DiagnosticsLoading = $false
+$script:LastDrill = $null
 $script:DiagLoadingTimer = $null
 $script:DiagPhase = 0
 $script:DiagStartedAt = [datetime]::MinValue
@@ -1267,6 +1268,7 @@ function Refresh-StudioSidebar {
 function Refresh-StudioData {
     $script:Config = Get-SRConfig
     $script:Snapshots = @(Get-SRSnapshots)
+    $script:LastDrill = $null
     $script:SnapshotsDirty = $true
     $script:DashboardDirty = $true
     $script:ExclusionsDirty = $true
@@ -4192,7 +4194,7 @@ $diagFlow.BackColor = $script:P.Bg
 $diagnosticsPage.Controls.Add($diagFlow)
 $script:Ui.DiagFlow = $diagFlow
 
-$diagHealthCard = New-StudioSettingsCard -Title (T 'DiagSystemHealth' 'System health') -Description (T 'DiagSysDesc' 'A local check of snapshots, background protection and browser capture.') -Height 180 -WrapDescription
+$diagHealthCard = New-StudioSettingsCard -Title (T 'DiagConfidenceTitle' 'Recovery confidence') -Description (T 'DiagConfidenceDesc' 'Can your last snapshot actually bring your desktop back? Checked locally, never uploaded.') -Height 180 -WrapDescription
 $diagFlow.Controls.Add($diagHealthCard)
 # Long localized headlines wrap to a second line instead of running under the
 # Run checks button; the detail line follows beneath them.
@@ -4209,7 +4211,7 @@ $diagRing.Size = New-Object System.Drawing.Size(124, 124)
 $diagRing.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagRing.Value = 0
 $diagRing.CenterText = '--'
-$diagRing.Caption = 'HEALTH'
+$diagRing.Caption = (T 'DiagScoreCaption' 'SCORE')
 $diagRing.ProgressColor = $script:P.Green
 $diagRing.ProgressEndColor = $script:P.Accent2
 $diagRing.TrackColor = $script:P.Border
@@ -4223,6 +4225,27 @@ $diagRefresh.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Wind
 $diagRefresh.Add_Click({ Refresh-StudioDiagnostics })
 $diagHealthCard.Controls.Add($diagRefresh)
 $script:Ui.DiagRefresh = $diagRefresh
+
+$diagDrillCard = New-StudioSettingsCard -Title (T 'DiagDrillTitle' 'Recovery drill') -Description (T 'DiagDrillDesc' 'Checks the newest snapshot without launching anything.') -Height 196 -WrapDescription
+$diagFlow.Controls.Add($diagDrillCard)
+$diagDrillSummary = New-StudioLabel -Text (T 'DiagDrillNotRun' 'Run the drill to see what would come back.') -X 20 -Y 78 -Width 700 -Height 38 -Font $script:FontBody -Color $script:P.Text
+$diagDrillSummary.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$diagDrillCard.Controls.Add($diagDrillSummary)
+$script:Ui.DiagDrillSummary = $diagDrillSummary
+$diagDrillDetail = New-StudioLabel -Text '' -X 20 -Y 116 -Width 700 -Height 42 -Font $script:FontBodySmall -Color $script:P.Muted
+$diagDrillDetail.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$diagDrillCard.Controls.Add($diagDrillDetail)
+$script:Ui.DiagDrillDetail = $diagDrillDetail
+$diagDrillRun = New-StudioButton -Text (T 'DiagDrillRun' 'Run recovery drill') -X 360 -Y 154 -Width 200 -Height 32 -Primary -Glyph ''
+$diagDrillRun.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+$diagDrillRun.Add_Click({ Run-StudioRecoveryDrill })
+$diagDrillCard.Controls.Add($diagDrillRun)
+$script:Ui.DiagDrillRun = $diagDrillRun
+$diagDrillVerify = New-StudioButton -Text (T 'DiagDrillVerify' 'Verify snapshots') -X 572 -Y 154 -Width 188 -Height 32 -Glyph ''
+$diagDrillVerify.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+$diagDrillVerify.Add_Click({ Verify-StudioSnapshots })
+$diagDrillCard.Controls.Add($diagDrillVerify)
+$script:Ui.DiagDrillVerify = $diagDrillVerify
 
 $diagChecksCard = New-StudioSettingsCard -Title (T 'DiagChecks' 'Checks') -Description (T 'DiagChecksDesc' 'No cloud services and no account. These checks run against this PC only.') -Height 230
 $diagFlow.Controls.Add($diagChecksCard)
@@ -4328,7 +4351,17 @@ function Update-StudioRestoreHistory {
             $checkpointOk = -not [string]::IsNullOrWhiteSpace([string]$entry.Checkpoint)
             if ($checkpointOk) { try { $checkpointOk = Test-Path -LiteralPath ([string]$entry.Checkpoint) } catch { $checkpointOk = $false } }
             $undoLabel = if ($checkpointOk) { (T 'RestoreHistoryUndo' 'Undo') } else { (T 'RestoreHistoryNoCheckpoint' 'no safety snapshot') }
-            $detailLabel = New-StudioLabel -Text ($snapshotText + '  •  ' + $undoLabel) -X 14 -Y 28 -Width 340 -Height 17 -Font $script:FontBodySmall -Color $script:P.Muted
+            $verificationStatus = ''
+            try { $verificationStatus = [string]$entry.VerificationStatus } catch { }
+            $verificationText = (T 'RestoreHistoryNotChecked' 'Not checked')
+            if ($verificationStatus -eq 'verified' -or $verificationStatus -eq 'partial') {
+                $verificationText = ((T 'RestoreHistoryVerified' 'Verified {0}/{1}') -f [int]$entry.VerifiedCount, [int]$entry.Expected)
+            } elseif ($verificationStatus -eq 'no-targets') {
+                $verificationText = (T 'RestoreHistoryNoProcessTargets' 'No process targets')
+            } elseif ($verificationStatus -eq 'unverified') {
+                $verificationText = (T 'RestoreCheckFailed' 'Restore check could not run.')
+            }
+            $detailLabel = New-StudioLabel -Text ($snapshotText + '  •  ' + $undoLabel + '  •  ' + $verificationText) -X 14 -Y 28 -Width 340 -Height 17 -Font $script:FontBodySmall -Color $script:P.Muted
             $detailLabel.AutoEllipsis = $true
             $row.Controls.Add($headlineLabel)
             $row.Controls.Add($detailLabel)
@@ -4425,6 +4458,71 @@ function Update-StudioStorageHealth {
         $script:Ui.DiagStorageDetail.Text = ($lines -join "`r`n")
     }
     $script:Ui.DiagStorageCleanup.Enabled = $true
+}
+
+function Update-StudioRecoveryDrill {
+    param($Drill)
+    if (-not $script:Ui.DiagDrillSummary) { return }
+    if ($null -eq $Drill) {
+        $script:Ui.DiagDrillSummary.Text = (T 'DiagDrillNotRun' 'Run the drill to see what would come back.')
+        $script:Ui.DiagDrillSummary.ForeColor = $script:P.Muted
+        $script:Ui.DiagDrillDetail.Text = ''
+        return
+    }
+    if ([bool]$Drill.Ready) {
+        $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$Drill.Restorable, [int]$Drill.Total)
+        $script:Ui.DiagDrillSummary.ForeColor = $script:P.Green
+    } else {
+        $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f @($Drill.Blockers).Count, [int]$Drill.Warnings)
+        $script:Ui.DiagDrillSummary.ForeColor = $script:P.Amber
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    if ([bool]$Drill.FoldersOnly) { $lines.Add((T 'DiagDrillFoldersOnly' 'Folders only; no apps or tabs in this snapshot.')) }
+    $missing = @($Drill.Blockers | ForEach-Object { $_.Reason } | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -First 3)
+    if ($missing.Count -gt 0) { $lines.Add(((T 'DiagDrillMissing' 'Missing: {0}') -f ($missing -join '; '))) }
+    $notable = @($Drill.Items | Where-Object { $_.State -ne 'ready' -and $_.State -ne 'already-running' } | ForEach-Object { '{0} ({1})' -f $_.Name, $_.Reason } | Select-Object -First 4)
+    if ($notable.Count -gt 0) { $lines.Add(($notable -join '; ')) }
+    if ([bool]$Drill.NewerUnreadable -and -not [string]::IsNullOrWhiteSpace([string]$Drill.SkippedFile)) {
+        $lines.Add(((T 'DiagDrillMissing' 'Missing: {0}') -f (Split-Path -Leaf ([string]$Drill.SkippedFile))))
+    }
+    $script:Ui.DiagDrillDetail.Text = ($lines -join "`r`n")
+    $script:Ui.DiagDrillDetail.ForeColor = $script:P.Muted
+}
+
+function Run-StudioRecoveryDrill {
+    try {
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::WaitCursor
+        $drill = Get-SRRecoveryDrill
+        $script:LastDrill = $drill
+        Update-StudioRecoveryDrill -Drill $drill
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
+        if ([bool]$drill.Ready) {
+            Show-StudioToast ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$drill.Restorable, [int]$drill.Total) $script:P.Green
+        } else {
+            Show-StudioToast ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f @($drill.Blockers).Count, [int]$drill.Warnings) $script:P.Amber
+        }
+    } catch {
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
+        Show-StudioToast ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f 1, 0) $script:P.Red
+    }
+}
+
+function Verify-StudioSnapshots {
+    try {
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::WaitCursor
+        $store = Get-SRSnapshotStoreVerification
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
+        if ([int]$store.Total -eq 0) {
+            Show-StudioToast (T 'DiagVerifyNone' 'No snapshots to verify.') $script:P.Amber
+            return
+        }
+        $message = (T 'DiagVerifyResult' '{0} verified, {1} warning(s), {2} corrupt.') -f [int]$store.Verified, [int]$store.Warnings, [int]$store.Corrupt
+        $color = if ([int]$store.Corrupt -gt 0) { $script:P.Red } elseif ([int]$store.Warnings -gt 0) { $script:P.Amber } else { $script:P.Green }
+        Show-StudioToast $message $color
+    } catch {
+        [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
+        Show-StudioToast ((T 'DiagVerifyResult' '{0} verified, {1} warning(s), {2} corrupt.') -f 0, 0, 1) $script:P.Red
+    }
 }
 
 $diagTimelineCard = New-StudioSettingsCard -Title (T 'DiagTimeline' 'Recovery timeline') -Description (T 'DiagTimelineDesc' 'Restarts, power loss and blue screens from the Windows event log over the last 30 days. Read locally, never uploaded.') -Height 300 -WrapDescription
@@ -4596,32 +4694,37 @@ function Render-StudioDiagnostics {
         $interval = [Math]::Max(1, [int]$script:Config.snapshotIntervalMinutes)
         $age = $null
         if ($null -ne $diag.LatestSnapshotAgeMinutes) { $age = [double]$diag.LatestSnapshotAgeMinutes }
+        $readiness = $diag.RecoveryReadiness
         $score = 100
-        if (-not $diag.ConfigValid) { $score -= 25 }
-        if ([int]$diag.SnapshotCount -eq 0) { $score -= 30 }
-        if ($null -ne $age -and $age -gt ($interval * 2.5)) { $score -= 20 }
-        if ([string]$diag.ScheduleMode -eq 'Not running') { $score -= 20 }
-        if (@($diag.Browsers).Count -eq 0) { $score -= 5 }
-        $score = [Math]::Max(0, [Math]::Min(100, $score))
+        $grade = 'Fair'
+        $findingText = ''
+        if ($null -ne $readiness) {
+            $score = [int]$readiness.Score
+            $grade = [string]$readiness.Grade
+            $topFinding = Get-StudioReadinessTopFinding -Findings $readiness.Findings
+            $findingText = Get-StudioReadinessFindingText -Finding $topFinding
+        }
+        if ([string]::IsNullOrWhiteSpace($findingText)) {
+            $findingText = (T 'DiagConfidenceNoFindings' 'No problems found.')
+        }
+        $script:Ui.DiagRing.Caption = (T 'DiagScoreCaption' 'SCORE')
         $script:Ui.DiagRing.Value = $score
         $script:Ui.DiagRing.CenterText = [string]$score
-        if ($score -ge 80) {
+        $script:Ui.DiagHealthTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
+        $script:Ui.DiagHealthDetail.Text = $findingText
+        if ($grade -eq 'Excellent' -or $grade -eq 'Good') {
             $script:Ui.DiagRing.ProgressColor = $script:P.Green
             $script:Ui.DiagRing.ProgressEndColor = $script:P.Accent2
-            $script:Ui.DiagHealthTitle.Text = (T 'Healthy' 'Everything looks healthy')
             $script:Ui.DiagHealthTitle.ForeColor = $script:P.Text
-        } elseif ($score -ge 50) {
+        } elseif ($grade -eq 'Fair') {
             $script:Ui.DiagRing.ProgressColor = $script:P.Amber
             $script:Ui.DiagRing.ProgressEndColor = $script:P.Amber
-            $script:Ui.DiagHealthTitle.Text = (T 'AttentionNeeded' 'A little attention is needed')
             $script:Ui.DiagHealthTitle.ForeColor = $script:P.Amber
         } else {
             $script:Ui.DiagRing.ProgressColor = $script:P.Red
             $script:Ui.DiagRing.ProgressEndColor = $script:P.Red
-            $script:Ui.DiagHealthTitle.Text = (T 'ProtectionAttention' 'Protection needs attention')
             $script:Ui.DiagHealthTitle.ForeColor = $script:P.Red
         }
-        $script:Ui.DiagHealthDetail.Text = ((T 'DiagSummary' '{0} snapshot(s)  •  {1}  •  {2} browser(s) detected') -f $diag.SnapshotCount, (Get-StudioModeText ([string]$diag.ScheduleMode)), @($diag.Browsers).Count)
 
         foreach ($row in $script:DiagnosticRows) { $row.Dispose() }
         $script:DiagnosticRows = @()
@@ -4723,7 +4826,12 @@ function Render-StudioDiagnostics {
 
         try { Update-StudioRestoreHistory -Entries @($diag.RestoreHistory) } catch { Update-StudioRestoreHistory -Entries @() }
         try { Update-StudioStorageHealth -Health $diag.StorageHealth } catch { Update-StudioStorageHealth -Health $null }
+        try { Update-StudioRecoveryDrill -Drill $script:LastDrill } catch { }
         Layout-StudioDiagnostics
+        if ($script:PageLoaded.ContainsKey('Dashboard')) {
+            $script:DashboardDirty = $true
+            try { Refresh-StudioDashboard } catch { }
+        }
 
         $logPath = [string]$diag.LogPath
         if (Test-Path -LiteralPath $logPath) {
@@ -4871,7 +4979,7 @@ function Complete-StudioDiagnosticsWorker {
 
 function Layout-StudioDiagnostics {
     if (-not $script:Ui.DiagFlow) { return }
-    $width = Set-StudioVerticalStack -Panel $script:Ui.DiagFlow -Cards @($diagHealthCard, $diagChecksCard, $diagHistoryCard, $diagStorageCard, $diagInsightsCard, $diagTimelineCard, $diagBrowserCard, $diagLogCard) -Padding 24 -BottomPadding 24 -MinWidth 620
+    $width = Set-StudioVerticalStack -Panel $script:Ui.DiagFlow -Cards @($diagHealthCard, $diagDrillCard, $diagChecksCard, $diagHistoryCard, $diagStorageCard, $diagInsightsCard, $diagTimelineCard, $diagBrowserCard, $diagLogCard) -Padding 24 -BottomPadding 24 -MinWidth 620
     # Ring at the right edge, with the Run checks button beneath it. The
     # headline and description may use the full width beside the ring, so
     # every translated headline still fits on one line. The detail summary
@@ -4900,6 +5008,12 @@ function Layout-StudioDiagnostics {
     }
     $diagHealthTitle.Top = 76
     $diagHealthDetail.Top = 140
+    $diagDrillSummary.Width = [Math]::Max(200, $width - 40)
+    $diagDrillDetail.Width = [Math]::Max(200, $width - 40)
+    $diagDrillVerify.Left = $width - $diagDrillVerify.Width - 20
+    $diagDrillRun.Left = $diagDrillVerify.Left - $diagDrillRun.Width - 12
+    $diagDrillRun.Top = 154
+    $diagDrillVerify.Top = 154
     $insightWidth = [Math]::Max(200, $width - 40)
     $halfWidth = [Math]::Max(180, [int](($insightWidth - 16) / 2))
     $diagInsightSummary.Width = $insightWidth

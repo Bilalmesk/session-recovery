@@ -719,6 +719,7 @@ function Get-SRStrings {
         BadgeAtRisk = 'AT RISK'
         DiagConfidenceTitle = 'Recovery confidence'
         DiagConfidenceDesc = 'Can your last snapshot actually bring your desktop back? Checked locally, never uploaded.'
+        DiagScoreCaption = 'SCORE'
         DiagConfidenceExcellent = 'Ready to recover'
         DiagConfidenceGood = 'Mostly ready'
         DiagConfidenceFair = 'Recovery needs attention'
@@ -4536,7 +4537,7 @@ function Get-SRStrings {
     # across restarts, so every place that shows it needs a translated string.
     $confidenceExtra = @{
         ar = @{
-            HeroScoreCaption = 'درجة الاستعادة'; HeroScoreProvisional = 'الدرجة مؤقتة حتى يكتمل فحص التخزين.'; BadgeAtRisk = 'معرضة للخطر'
+            HeroScoreCaption = 'درجة الاستعادة'; HeroScoreProvisional = 'الدرجة مؤقتة حتى يكتمل فحص التخزين.'; BadgeAtRisk = 'معرضة للخطر'; DiagScoreCaption = 'الدرجة'
             DiagConfidenceTitle = 'ثقة الاستعادة'; DiagConfidenceDesc = 'هل يمكن لأحدث لقطة أن تعيد سطح مكتبك فعلًا؟ يُفحص محليًا ولا يُرفع.'
             DiagConfidenceExcellent = 'جاهزة للاستعادة'; DiagConfidenceGood = 'جاهزة غالبًا'; DiagConfidenceFair = 'الاستعادة تحتاج انتباهًا'; DiagConfidencePoor = 'الاستعادة في خطر'; DiagConfidenceCritical = 'الاستعادة غير جاهزة'
             DiagConfidenceNoFindings = 'لم تُعثر على مشاكل.'
@@ -4549,7 +4550,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'لم تُحفظ أي لقطة بعد.'; FindingCorruptLatest = 'تعذر قراءة أحدث لقطة.'; FindingSnapshotWarning = 'أحدث لقطة بها تحذيرات.'; FindingStaleSnapshot = 'أحدث لقطة عمرها {0} دقيقة.'; FindingVeryStaleSnapshot = 'أحدث لقطة عمرها {0} ساعة.'; FindingBeyondRestoreAge = 'أحدث لقطة أقدم من {0} ساعة.'; FindingPaused = 'اللقطات موقوفة مؤقتًا.'; FindingBackgroundStopped = 'الحماية في الخلفية لا تعمل.'; FindingConfigInvalid = 'ملف الإعدادات غير صالح.'; FindingStorageIssues = 'وُجدت {0} مشكلة تخزين.'; FindingLowDisk = 'المساحة الحرة {0} ميجابايت فقط.'; FindingLowDiskCritical = 'مساحة القرص منخفضة جدًا: {0} ميجابايت.'; FindingLastRestoreFailed = 'فشلت آخر استعادة.'; FindingRestoreIncomplete = 'آخر استعادة لم تُعد {0} هدفًا.'; FindingNoRestoreTest = 'لم يُشغّل تمرين الاستعادة بعد.'
         }
         fr = @{
-            HeroScoreCaption = 'SCORE DE RÉCUPÉRATION'; HeroScoreProvisional = 'Score provisoire en attendant le contrôle du stockage.'; BadgeAtRisk = 'À RISQUE'
+            HeroScoreCaption = 'SCORE DE RÉCUPÉRATION'; HeroScoreProvisional = 'Score provisoire en attendant le contrôle du stockage.'; BadgeAtRisk = 'À RISQUE'; DiagScoreCaption = 'SCORE'
             DiagConfidenceTitle = 'Confiance de récupération'; DiagConfidenceDesc = 'Votre dernier instantané peut-il vraiment restaurer votre bureau ? Vérifié localement, jamais envoyé.'
             DiagConfidenceExcellent = 'Prêt à récupérer'; DiagConfidenceGood = 'Presque prêt'; DiagConfidenceFair = 'La récupération demande attention'; DiagConfidencePoor = 'La récupération est à risque'; DiagConfidenceCritical = 'La récupération n''est pas prête'
             DiagConfidenceNoFindings = 'Aucun problème détecté.'
@@ -4562,7 +4563,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'Aucun instantané enregistré.'; FindingCorruptLatest = 'Le dernier instantané est illisible.'; FindingSnapshotWarning = 'Le dernier instantané a des avertissements.'; FindingStaleSnapshot = 'Le dernier instantané a {0} minute(s).'; FindingVeryStaleSnapshot = 'Le dernier instantané a {0} heure(s).'; FindingBeyondRestoreAge = 'Le dernier instantané dépasse {0} heure(s).'; FindingPaused = 'Les instantanés sont en pause.'; FindingBackgroundStopped = 'La protection en arrière-plan est arrêtée.'; FindingConfigInvalid = 'Le fichier de configuration est invalide.'; FindingStorageIssues = '{0} problème(s) de stockage.'; FindingLowDisk = 'Seulement {0} Mo libres.'; FindingLowDiskCritical = 'Espace disque critique : {0} Mo.'; FindingLastRestoreFailed = 'La dernière restauration a échoué.'; FindingRestoreIncomplete = 'La dernière restauration n''a pas ramené {0} cible(s).'; FindingNoRestoreTest = 'Aucun test de récupération n''a encore été lancé.'
         }
         es = @{
-            HeroScoreCaption = 'PUNTUACIÓN DE RECUPERACIÓN'; HeroScoreProvisional = 'Puntuación provisional hasta que termine la comprobación de almacenamiento.'; BadgeAtRisk = 'EN RIESGO'
+            HeroScoreCaption = 'PUNTUACIÓN DE RECUPERACIÓN'; HeroScoreProvisional = 'Puntuación provisional hasta que termine la comprobación de almacenamiento.'; BadgeAtRisk = 'EN RIESGO'; DiagScoreCaption = 'PUNTUACIÓN'
             DiagConfidenceTitle = 'Confianza de recuperación'; DiagConfidenceDesc = '¿Tu última instantánea puede restaurar tu escritorio? Se comprueba localmente y nunca se sube.'
             DiagConfidenceExcellent = 'Listo para recuperar'; DiagConfidenceGood = 'Casi listo'; DiagConfidenceFair = 'La recuperación necesita atención'; DiagConfidencePoor = 'La recuperación está en riesgo'; DiagConfidenceCritical = 'La recuperación no está lista'
             DiagConfidenceNoFindings = 'No se encontraron problemas.'
@@ -4575,7 +4576,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'Aún no se ha guardado ninguna instantánea.'; FindingCorruptLatest = 'La instantánea más reciente no se puede leer.'; FindingSnapshotWarning = 'La instantánea más reciente tiene avisos.'; FindingStaleSnapshot = 'La instantánea más reciente tiene {0} minuto(s).'; FindingVeryStaleSnapshot = 'La instantánea más reciente tiene {0} hora(s).'; FindingBeyondRestoreAge = 'La instantánea más reciente supera {0} hora(s).'; FindingPaused = 'Las instantáneas están en pausa.'; FindingBackgroundStopped = 'La protección en segundo plano no está activa.'; FindingConfigInvalid = 'El archivo de configuración no es válido.'; FindingStorageIssues = '{0} problema(s) de almacenamiento.'; FindingLowDisk = 'Solo {0} MB libres.'; FindingLowDiskCritical = 'Espacio en disco crítico: {0} MB.'; FindingLastRestoreFailed = 'La última restauración falló.'; FindingRestoreIncomplete = 'La última restauración no recuperó {0} objetivo(s).'; FindingNoRestoreTest = 'Aún no se ha ejecutado un simulacro.'
         }
         de = @{
-            HeroScoreCaption = 'WIEDERHERSTELLUNGSWERT'; HeroScoreProvisional = 'Vorläufiger Wert, bis die Speicherprüfung abgeschlossen ist.'; BadgeAtRisk = 'GEFÄHRDET'
+            HeroScoreCaption = 'WIEDERHERSTELLEN'; HeroScoreProvisional = 'Vorläufiger Wert, bis die Speicherprüfung abgeschlossen ist.'; BadgeAtRisk = 'GEFÄHRDET'; DiagScoreCaption = 'WERT'
             DiagConfidenceTitle = 'Wiederherstellungsvertrauen'; DiagConfidenceDesc = 'Kann der neueste Snapshot deinen Desktop wirklich zurückbringen? Lokal geprüft, nie hochgeladen.'
             DiagConfidenceExcellent = 'Bereit zur Wiederherstellung'; DiagConfidenceGood = 'Weitgehend bereit'; DiagConfidenceFair = 'Wiederherstellung braucht Aufmerksamkeit'; DiagConfidencePoor = 'Wiederherstellung ist gefährdet'; DiagConfidenceCritical = 'Wiederherstellung ist nicht bereit'
             DiagConfidenceNoFindings = 'Keine Probleme gefunden.'
@@ -4588,7 +4589,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'Noch kein Snapshot gespeichert.'; FindingCorruptLatest = 'Der neueste Snapshot ist nicht lesbar.'; FindingSnapshotWarning = 'Der neueste Snapshot hat Warnungen.'; FindingStaleSnapshot = 'Der neueste Snapshot ist {0} Minute(n) alt.'; FindingVeryStaleSnapshot = 'Der neueste Snapshot ist {0} Stunde(n) alt.'; FindingBeyondRestoreAge = 'Der neueste Snapshot ist älter als {0} Stunde(n).'; FindingPaused = 'Snapshots sind pausiert.'; FindingBackgroundStopped = 'Der Hintergrundschutz läuft nicht.'; FindingConfigInvalid = 'Die Konfigurationsdatei ist ungültig.'; FindingStorageIssues = '{0} Speicherproblem(e).'; FindingLowDisk = 'Nur {0} MB frei.'; FindingLowDiskCritical = 'Kritisch wenig Speicherplatz: {0} MB.'; FindingLastRestoreFailed = 'Die letzte Wiederherstellung ist fehlgeschlagen.'; FindingRestoreIncomplete = 'Die letzte Wiederherstellung hat {0} Ziel(e) nicht zurückgebracht.'; FindingNoRestoreTest = 'Noch keine Wiederherstellungsprobe ausgeführt.'
         }
         pt = @{
-            HeroScoreCaption = 'PONTUAÇÃO DE RECUPERAÇÃO'; HeroScoreProvisional = 'Pontuação provisória até a verificação de armazenamento terminar.'; BadgeAtRisk = 'EM RISCO'
+            HeroScoreCaption = 'PONTUAÇÃO DE RECUPERAÇÃO'; HeroScoreProvisional = 'Pontuação provisória até a verificação de armazenamento terminar.'; BadgeAtRisk = 'EM RISCO'; DiagScoreCaption = 'PONTUAÇÃO'
             DiagConfidenceTitle = 'Confiança de recuperação'; DiagConfidenceDesc = 'O instantâneo mais recente pode realmente restaurar o ambiente? Verificado localmente, nunca enviado.'
             DiagConfidenceExcellent = 'Pronto para recuperar'; DiagConfidenceGood = 'Quase pronto'; DiagConfidenceFair = 'A recuperação precisa de atenção'; DiagConfidencePoor = 'A recuperação está em risco'; DiagConfidenceCritical = 'A recuperação não está pronta'
             DiagConfidenceNoFindings = 'Nenhum problema encontrado.'
@@ -4601,7 +4602,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'Nenhum instantâneo foi salvo ainda.'; FindingCorruptLatest = 'O instantâneo mais recente não pode ser lido.'; FindingSnapshotWarning = 'O instantâneo mais recente tem avisos.'; FindingStaleSnapshot = 'O instantâneo mais recente tem {0} minuto(s).'; FindingVeryStaleSnapshot = 'O instantâneo mais recente tem {0} hora(s).'; FindingBeyondRestoreAge = 'O instantâneo mais recente excede {0} hora(s).'; FindingPaused = 'Os instantâneos estão pausados.'; FindingBackgroundStopped = 'A proteção em segundo plano não está ativa.'; FindingConfigInvalid = 'O arquivo de configuração é inválido.'; FindingStorageIssues = '{0} problema(s) de armazenamento.'; FindingLowDisk = 'Apenas {0} MB livres.'; FindingLowDiskCritical = 'Espaço em disco crítico: {0} MB.'; FindingLastRestoreFailed = 'A última restauração falhou.'; FindingRestoreIncomplete = 'A última restauração não recuperou {0} destino(s).'; FindingNoRestoreTest = 'Nenhuma simulação de recuperação foi executada ainda.'
         }
         ru = @{
-            HeroScoreCaption = 'ОЦЕНКА ВОССТАНОВЛЕНИЯ'; HeroScoreProvisional = 'Оценка предварительная, пока не завершится проверка хранилища.'; BadgeAtRisk = 'ПОД УГРОЗОЙ'
+            HeroScoreCaption = 'ОЦЕНКА ВОССТАНОВЛЕНИЯ'; HeroScoreProvisional = 'Оценка предварительная, пока не завершится проверка хранилища.'; BadgeAtRisk = 'ПОД УГРОЗОЙ'; DiagScoreCaption = 'ОЦЕНКА'
             DiagConfidenceTitle = 'Надёжность восстановления'; DiagConfidenceDesc = 'Сможет ли последний снимок действительно вернуть рабочий стол? Проверяется локально и никуда не отправляется.'
             DiagConfidenceExcellent = 'Готово к восстановлению'; DiagConfidenceGood = 'Почти готово'; DiagConfidenceFair = 'Восстановление требует внимания'; DiagConfidencePoor = 'Восстановление под угрозой'; DiagConfidenceCritical = 'Восстановление не готово'
             DiagConfidenceNoFindings = 'Проблем не найдено.'
@@ -4614,7 +4615,7 @@ function Get-SRStrings {
             FindingNoSnapshots = 'Снимки ещё не сохранены.'; FindingCorruptLatest = 'Последний снимок не читается.'; FindingSnapshotWarning = 'У последнего снимка есть предупреждения.'; FindingStaleSnapshot = 'Последнему снимку {0} мин.'; FindingVeryStaleSnapshot = 'Последнему снимку {0} ч.'; FindingBeyondRestoreAge = 'Последний снимок старше {0} ч.'; FindingPaused = 'Снимки приостановлены.'; FindingBackgroundStopped = 'Фоновая защита не работает.'; FindingConfigInvalid = 'Файл конфигурации повреждён.'; FindingStorageIssues = 'Проблем хранилища: {0}.'; FindingLowDisk = 'Свободно всего {0} МБ.'; FindingLowDiskCritical = 'Критически мало места: {0} МБ.'; FindingLastRestoreFailed = 'Последнее восстановление не удалось.'; FindingRestoreIncomplete = 'Последнее восстановление не вернуло целей: {0}.'; FindingNoRestoreTest = 'Проверка восстановления ещё не запускалась.'
         }
         zh = @{
-            HeroScoreCaption = '恢复评分'; HeroScoreProvisional = '存储检查完成前，评分为临时值。'; BadgeAtRisk = '有风险'
+            HeroScoreCaption = '恢复评分'; HeroScoreProvisional = '存储检查完成前，评分为临时值。'; BadgeAtRisk = '有风险'; DiagScoreCaption = '评分'
             DiagConfidenceTitle = '恢复可信度'; DiagConfidenceDesc = '最近的快照真的能恢复桌面吗？仅在本机检查，绝不上传。'
             DiagConfidenceExcellent = '可以恢复'; DiagConfidenceGood = '基本就绪'; DiagConfidenceFair = '恢复需要关注'; DiagConfidencePoor = '恢复有风险'; DiagConfidenceCritical = '尚不能恢复'
             DiagConfidenceNoFindings = '未发现问题。'
@@ -4627,7 +4628,7 @@ function Get-SRStrings {
             FindingNoSnapshots = '尚未保存任何快照。'; FindingCorruptLatest = '最新快照无法读取。'; FindingSnapshotWarning = '最新快照有警告。'; FindingStaleSnapshot = '最新快照已有 {0} 分钟。'; FindingVeryStaleSnapshot = '最新快照已有 {0} 小时。'; FindingBeyondRestoreAge = '最新快照超过 {0} 小时。'; FindingPaused = '快照已暂停。'; FindingBackgroundStopped = '后台保护未运行。'; FindingConfigInvalid = '配置文件无效。'; FindingStorageIssues = '发现 {0} 个存储问题。'; FindingLowDisk = '仅剩 {0} MB。'; FindingLowDiskCritical = '磁盘空间严重不足：{0} MB。'; FindingLastRestoreFailed = '上次恢复失败。'; FindingRestoreIncomplete = '上次恢复未找回 {0} 个目标。'; FindingNoRestoreTest = '尚未运行恢复演练。'
         }
         tr = @{
-            HeroScoreCaption = 'KURTARMA PUANI'; HeroScoreProvisional = 'Depolama denetimi bitene kadar puan geçicidir.'; BadgeAtRisk = 'RİSKLİ'
+            HeroScoreCaption = 'KURTARMA PUANI'; HeroScoreProvisional = 'Depolama denetimi bitene kadar puan geçicidir.'; BadgeAtRisk = 'RİSKLİ'; DiagScoreCaption = 'PUAN'
             DiagConfidenceTitle = 'Kurtarma güveni'; DiagConfidenceDesc = 'Son anlık görüntü masaüstünüzü gerçekten geri getirebilir mi? Yerelde denetlenir, asla yüklenmez.'
             DiagConfidenceExcellent = 'Kurtarmaya hazır'; DiagConfidenceGood = 'Çoğunlukla hazır'; DiagConfidenceFair = 'Kurtarma dikkat istiyor'; DiagConfidencePoor = 'Kurtarma risk altında'; DiagConfidenceCritical = 'Kurtarma hazır değil'
             DiagConfidenceNoFindings = 'Sorun bulunamadı.'
