@@ -78,6 +78,14 @@ Describe 'Snapshot verification' {
         (Get-SRSnapshotVerification -Path $bad).Status | Should -Be 'corrupt'
         (Get-SRSnapshotVerification -Path (Join-Path $env:SR_CONFIDENCE_HOME 'session-missing.json')).Status | Should -Be 'corrupt'
     }
+
+    It 'explains a DPAPI snapshot that belongs to another Windows account' {
+        $path = Join-Path $env:SR_CONFIDENCE_HOME 'session-20261129-120006-000.json'
+        [System.IO.File]::WriteAllBytes($path, [byte[]](0x53, 0x52, 0x44, 0x50, 0x31, 0x00, 0x01, 0x02))
+        $verify = Get-SRSnapshotVerification -Path $path
+        $verify.Status | Should -Be 'corrupt'
+        (@($verify.Issues.Detail) -join ' ') | Should -Match 'Windows account'
+    }
 }
 
 Describe 'Recovery readiness' {
