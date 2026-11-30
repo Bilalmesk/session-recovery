@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '3.1.0',
+    [string]$Version = '4.0.0',
     [switch]$NoRestore
 )
 
@@ -88,8 +88,20 @@ Session Recovery {0}
 Reopen the apps, File Explorer folders and browser tabs that were open before
 a crash, power cut or unexpected restart.
 
-What's new in 3.1.0
+What's new in 4.0.0
 -------------------
+- Recovery confidence: a 0-100 score with named findings, verified snapshot
+  files, a no-launch recovery drill, crash recovery-point context and
+  restore receipts that record what actually came back.
+- The Dashboard ring now shows the recovery score, and Diagnostics has a
+  confidence card plus Run recovery drill and Verify snapshots actions.
+- Notepad++ and Sublime Text reopen their open documents, not just the app.
+  Document paths obey excludeFolders; document contents are never read.
+- Control-SessionRecovery.ps1 adds confidence, drill and verify commands.
+- Version 4.0.0.
+
+Also in 3.1.0
+--------------
 - Recovery Kits can now be password-protected. The whole .srkit is sealed
   with PBKDF2-SHA256, AES-256-CBC and HMAC-SHA256; a wrong password or a
   modified kit is rejected before import.
