@@ -6204,7 +6204,7 @@ function Get-SRRecoveryDrill {
                     if ($missingDocuments -gt 0) {
                         # The editor can still return bare; do not block it just
                         # because every captured document disappeared.
-                        $warnings++
+                        $reason = $(if ([string]::IsNullOrWhiteSpace($reason)) { 'SomeDocumentsMissing' } else { $reason })
                     } else {
                         $state = 'blocked'
                         $reason = [string]$argumentCheck.Reason
