@@ -144,10 +144,9 @@ function Save-RSRestoreHistory {
     param($Entry, $Checkpoint, [object[]]$Results, [string]$Source, [string]$Status = 'completed', $Verification = $null)
     $started = 0
     $failed = 0
-    foreach ($result in @($Results)) {
-        if ($null -eq $result) { continue }
-        if ([bool]$result.Started) { $started++ } else { $failed++ }
-    }
+    $counts = Get-SRRestoreResultCounts -Results @($Results)
+    $started = [int]$counts.Started
+    $failed = [int]$counts.Failed
     $checkpointPath = ''
     if ($null -ne $Checkpoint) { $checkpointPath = [string]$Checkpoint.Path }
     $snapshotAt = ''
@@ -1868,7 +1867,8 @@ $restoreButton.Add_Click({
         } else {
             ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f [int]$verification.Verified, [int]$verification.Expected)
         }
-        $results += [pscustomobject]@{ Target = ''; Started = $true; Message = $receiptMessage }
+        $receiptOk = ([string]$verification.Status -eq 'verified' -or [string]$verification.Status -eq 'no-targets')
+        $results += [pscustomobject]@{ Target = ''; Started = [bool]$receiptOk; Message = $receiptMessage }
     }
 
     # The unsaved-work radar's payoff: tell the user exactly which restored

@@ -51,6 +51,8 @@ $script:KitBusy = $false
 $script:DiagnosticsDirty = $true
 $script:DiagnosticsLoading = $false
 $script:LastDrill = $null
+$script:ShutdownCache = $null
+$script:ShutdownCacheAt = [datetime]::MinValue
 $script:DiagLoadingTimer = $null
 $script:DiagPhase = 0
 $script:DiagStartedAt = [datetime]::MinValue
@@ -1710,6 +1712,19 @@ function Get-StudioPauseDetail {
     return ((T 'HeroPausedLine' 'Paused since {0}  •  stays paused until you choose Resume') -f $since)
 }
 
+function Get-StudioShutdownReason {
+    param([switch]$Force)
+    $now = Get-Date
+    if (-not $Force -and $null -ne $script:ShutdownCache -and ($now - $script:ShutdownCacheAt).TotalSeconds -lt 60) {
+        return $script:ShutdownCache
+    }
+    $shutdown = [pscustomobject]@{ Kind = 'unknown'; At = $null; Reason = ''; ReasonKey = ''; ReasonArg = '' }
+    try { $shutdown = Get-SRLastShutdownReason } catch { }
+    $script:ShutdownCache = $shutdown
+    $script:ShutdownCacheAt = $now
+    return $shutdown
+}
+
 function Get-StudioReadinessGradeText {
     param([string]$Grade)
     switch ($Grade) {
@@ -1746,6 +1761,30 @@ function Get-StudioReadinessFindingText {
         'RestoreIncomplete' { return ((T 'FindingRestoreIncomplete' 'The last restore did not bring back {0} target(s).') -f $arg) }
         'NoRestoreTest' { return (T 'FindingNoRestoreTest' 'No recovery drill has been run yet.') }
         default { return $code }
+    }
+}
+
+function Get-StudioDrillReasonText {
+    param([string]$Code, [string]$Fallback = '')
+    switch ($Code) {
+        'MissingExecutable' { return (T 'DrillReasonMissingExecutable' 'Missing executable') }
+        'UnsafePath' { return (T 'DrillReasonUnsafePath' 'Unsafe or network path') }
+        'UnsafeExecutable' { return (T 'DrillReasonUnsafeExecutable' 'Unsafe executable') }
+        'UnsafeArguments' { return (T 'DrillReasonUnsafeArguments' 'Unsafe arguments') }
+        'SomeDocumentsMissing' { return (T 'DrillReasonSomeDocumentsMissing' 'Some documents are missing') }
+        'MissingFolder' { return (T 'DrillReasonMissingFolder' 'Missing folder') }
+        'MissingBrowserExecutable' { return (T 'DrillReasonMissingBrowserExecutable' 'Missing browser') }
+        'NoTabsCaptured' { return (T 'DrillReasonNoTabsCaptured' 'No tabs captured') }
+        'MissingWorkspaceFolder' { return (T 'DrillReasonMissingWorkspaceFolder' 'Missing workspace folder') }
+        'TerminalMissing' { return (T 'DrillReasonTerminalMissing' 'Windows Terminal is not installed') }
+        'RemoteClientMissing' { return (T 'DrillReasonRemoteClientMissing' 'Remote client is not installed') }
+        'SnapshotTooOld' { return (T 'DrillReasonSnapshotTooOld' 'Snapshot is too old') }
+        'AllApplicationsMissing' { return (T 'DrillReasonAllApplicationsMissing' 'Every captured app is missing') }
+        'NoRestorableTargets' { return (T 'DrillReasonNoRestorableTargets' 'No restorable targets') }
+        'NoReadableSnapshot' { return (T 'DrillReasonNoReadableSnapshot' 'No readable snapshot') }
+        'SnapshotStructureProblem' { return (T 'DrillReasonSnapshotStructureProblem' 'Snapshot structure is not readable') }
+        'ImportedSnapshotNeedsConfirmation' { return (T 'DrillReasonImportedSnapshot' 'Imported snapshot needs confirmation') }
+        default { return $Fallback }
     }
 }
 
@@ -1788,30 +1827,26 @@ function Refresh-StudioDashboard {
     if ($null -ne $script:Diagnostics) {
         try { $storageHealth = $script:Diagnostics.StorageHealth } catch { }
     }
+    $configValid = $true
+    try {
+        $configPath = Get-SRConfigPath
+        if (Test-Path -LiteralPath $configPath) {
+            Get-Content -LiteralPath $configPath -Raw -ErrorAction Stop | ConvertFrom-Json | Out-Null
+        }
+    } catch { $configValid = $false }
     $lastRestoreEntry = $null
     try {
         $history = @(Get-SRRestoreHistory -Limit 1)
         if ($history.Count -gt 0) { $lastRestoreEntry = $history[0] }
     } catch { }
-    $shutdownForContext = [pscustomobject]@{ Kind = 'unknown'; At = $null; Reason = ''; ReasonKey = ''; ReasonArg = '' }
-    if ($null -ne $script:Diagnostics) {
-        try {
-            $shutdownForContext = [pscustomobject]@{
-                Kind = [string]$script:Diagnostics.ShutdownKind
-                At = $script:Diagnostics.ShutdownAt
-                Reason = [string]$script:Diagnostics.ShutdownReason
-                ReasonKey = [string]$script:Diagnostics.ShutdownReasonKey
-                ReasonArg = [string]$script:Diagnostics.ShutdownReasonArg
-            }
-        } catch { }
-    }
+    $shutdownForContext = Get-StudioShutdownReason
     $latestForScore = if ($null -ne $inventory -and $null -ne $inventory.NewestReadableAt) { $inventory.NewestReadableAt } elseif ($latest) { $latest.CapturedAt } else { $null }
     $fileCount = if ($null -ne $inventory) { [int]$inventory.FileCount } else { $script:Snapshots.Count }
     $newestUnreadable = if ($null -ne $inventory) { [bool]$inventory.NewerUnreadable } else { $false }
     $latestVerification = if ($null -ne $inventory) { $inventory.NewestVerification } else { $null }
     $readinessContext = Get-SRRecoveryReadinessContext -SnapshotFileCount $fileCount -LatestSnapshotAt $latestForScore `
         -NewestSnapshotUnreadable $newestUnreadable -Config $script:Config -Paused $pauseNow `
-        -ScheduleMode ([string]$trayState.Mode) -ConfigValid $true -StorageHealth $storageHealth `
+        -ScheduleMode ([string]$trayState.Mode) -ConfigValid $configValid -StorageHealth $storageHealth `
         -LastRestore $lastRestoreEntry -Shutdown $shutdownForContext -LatestVerification $latestVerification
     $readiness = $readinessContext.Readiness
     $score = [int]$readiness.Score
@@ -1841,6 +1876,8 @@ function Refresh-StudioDashboard {
         $script:Ui.HeroSub.AutoEllipsis = $true
         if ($latest) {
             $script:Ui.HeroLast.Text = ((T 'HeroLastLine' 'Last snapshot {0}  •  {1}  •  {2} app(s), {3} tab(s)') -f (Format-StudioAge -CapturedAt $latest.CapturedAt), (Format-StudioDate -Date $latest.CapturedAt -Format 'HH:mm:ss'), $stats.Apps, $stats.Tabs)
+        } elseif ($fileCount -gt 0) {
+            $script:Ui.HeroLast.Text = (T 'HeroNoReadableSnapshot' 'No readable snapshot is available.')
         } else {
             $script:Ui.HeroLast.Text = (T 'NoSnapshotSaved' 'No snapshot has been saved yet.')
         }
@@ -4470,17 +4507,30 @@ function Update-StudioRecoveryDrill {
         return
     }
     if ([bool]$Drill.Ready) {
-        $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$Drill.Restorable, [int]$Drill.Total)
-        $script:Ui.DiagDrillSummary.ForeColor = $script:P.Green
+        if ([int]$Drill.Warnings -gt 0) {
+            $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillReadyWarnings' 'Ready with {0} warning(s): {1} of {2} item(s) can be restored.') -f [int]$Drill.Warnings, [int]$Drill.Restorable, [int]$Drill.Total)
+            $script:Ui.DiagDrillSummary.ForeColor = $script:P.Amber
+        } else {
+            $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$Drill.Restorable, [int]$Drill.Total)
+            $script:Ui.DiagDrillSummary.ForeColor = $script:P.Green
+        }
     } else {
         $script:Ui.DiagDrillSummary.Text = ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f @($Drill.Blockers).Count, [int]$Drill.Warnings)
         $script:Ui.DiagDrillSummary.ForeColor = $script:P.Amber
     }
     $lines = New-Object System.Collections.Generic.List[string]
     if ([bool]$Drill.FoldersOnly) { $lines.Add((T 'DiagDrillFoldersOnly' 'Folders only; no apps or tabs in this snapshot.')) }
-    $missing = @($Drill.Blockers | ForEach-Object { $_.Reason } | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -First 3)
+    if ([bool]$Drill.ImportedNeedsConfirmation) { $lines.Add((T 'DiagDrillImported' 'Imported snapshot: confirm it before an unattended restore.')) }
+    $missing = @($Drill.Blockers | ForEach-Object { Get-StudioDrillReasonText -Code ([string]$_.Code) -Fallback ([string]$_.Reason) } | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -First 3)
     if ($missing.Count -gt 0) { $lines.Add(((T 'DiagDrillMissing' 'Missing: {0}') -f ($missing -join '; '))) }
-    $notable = @($Drill.Items | Where-Object { $_.State -ne 'ready' -and $_.State -ne 'already-running' } | ForEach-Object { '{0} ({1})' -f $_.Name, $_.Reason } | Select-Object -First 4)
+    $notable = @($Drill.Items | Where-Object { ($_.State -ne 'ready' -and $_.State -ne 'already-running') -or [int]$_.MissingDocuments -gt 0 } | ForEach-Object {
+        $reasonText = Get-StudioDrillReasonText -Code ([string]$_.Reason) -Fallback ([string]$_.Reason)
+        if ([int]$_.MissingDocuments -gt 0) {
+            $docText = ((T 'DiagDrillDocumentsMissing' '{0} document(s) missing') -f [int]$_.MissingDocuments)
+            if ([string]::IsNullOrWhiteSpace($reasonText)) { $reasonText = $docText } else { $reasonText = $reasonText + '; ' + $docText }
+        }
+        '{0} ({1})' -f $_.Name, $reasonText
+    } | Select-Object -First 4)
     if ($notable.Count -gt 0) { $lines.Add(($notable -join '; ')) }
     if ([bool]$Drill.NewerUnreadable -and -not [string]::IsNullOrWhiteSpace([string]$Drill.SkippedFile)) {
         $lines.Add(((T 'DiagDrillMissing' 'Missing: {0}') -f (Split-Path -Leaf ([string]$Drill.SkippedFile))))
@@ -4497,13 +4547,19 @@ function Run-StudioRecoveryDrill {
         Update-StudioRecoveryDrill -Drill $drill
         [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
         if ([bool]$drill.Ready) {
-            Show-StudioToast ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$drill.Restorable, [int]$drill.Total) $script:P.Green
+            $toast = if ([int]$drill.Warnings -gt 0) {
+                ((T 'DiagDrillReadyWarnings' 'Ready with {0} warning(s): {1} of {2} item(s) can be restored.') -f [int]$drill.Warnings, [int]$drill.Restorable, [int]$drill.Total)
+            } else {
+                ((T 'DiagDrillReady' 'Ready: {0} of {1} item(s) can be restored.') -f [int]$drill.Restorable, [int]$drill.Total)
+            }
+            Show-StudioToast $toast $script:P.Green
         } else {
             Show-StudioToast ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f @($drill.Blockers).Count, [int]$drill.Warnings) $script:P.Amber
         }
     } catch {
         [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
-        Show-StudioToast ((T 'DiagDrillNotReady' 'Not ready: {0} blocker(s), {1} warning(s).') -f 1, 0) $script:P.Red
+        try { Write-SRLog -Level ERROR -Message ("Recovery drill failed: {0}" -f $_.Exception.Message) } catch { }
+        Show-StudioToast (T 'DiagDrillFailed' 'The recovery drill could not run.') $script:P.Red
     }
 }
 
@@ -4519,9 +4575,16 @@ function Verify-StudioSnapshots {
         $message = (T 'DiagVerifyResult' '{0} verified, {1} warning(s), {2} corrupt.') -f [int]$store.Verified, [int]$store.Warnings, [int]$store.Corrupt
         $color = if ([int]$store.Corrupt -gt 0) { $script:P.Red } elseif ([int]$store.Warnings -gt 0) { $script:P.Amber } else { $script:P.Green }
         Show-StudioToast $message $color
+        try {
+            $health = Get-SRStorageHealth
+            Update-StudioStorageHealth -Health $health
+            if ($null -ne $script:Diagnostics) { $script:Diagnostics.StorageHealth = $health }
+            if ($script:PageLoaded.ContainsKey('Dashboard')) { Refresh-StudioDashboard }
+        } catch { }
     } catch {
         [System.Windows.Forms.Cursor]::Current = [System.Windows.Forms.Cursors]::Default
-        Show-StudioToast ((T 'DiagVerifyResult' '{0} verified, {1} warning(s), {2} corrupt.') -f 0, 0, 1) $script:P.Red
+        try { Write-SRLog -Level ERROR -Message ("Snapshot verification failed: {0}" -f $_.Exception.Message) } catch { }
+        Show-StudioToast (T 'DiagVerifyFailed' 'Snapshot verification could not run.') $script:P.Red
     }
 }
 
@@ -4559,7 +4622,20 @@ function Update-StudioTimeline {
     if (-not $script:Ui.DiagTimeline) { return }
     try {
         $entries = @(Get-SRRecoveryTimeline -Days 30 -MaxEvents 40)
-        $script:Ui.DiagTimeline.Text = Format-StudioTimelineText -Entries $entries
+        $text = Format-StudioTimelineText -Entries $entries
+        $prefix = @()
+        if ($null -ne $script:Diagnostics -and $null -ne $script:Diagnostics.CrashInsight) {
+            $crash = $script:Diagnostics.CrashInsight
+            if ([bool]$crash.IsRecent) {
+                if ([bool]$crash.Available) {
+                    $prefix += ((T 'CrashRecoveryPoint' 'Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).') -f [int][Math]::Round([double]$crash.LossMinutes))
+                } elseif ([string]$crash.Reason -eq 'NoSnapshotBeforeCrash') {
+                    $prefix += (T 'CrashNoRecoveryPoint' 'Last crash: no snapshot before it (event time written at next boot).')
+                }
+            }
+        }
+        if ($prefix.Count -gt 0) { $text = ($prefix -join "`r`n") + "`r`n`r`n" + $text }
+        $script:Ui.DiagTimeline.Text = $text
         $script:Ui.DiagTimeline.ForeColor = $script:P.Text
     } catch {
         $script:Ui.DiagTimeline.Text = (T 'TimelineUnavailable' 'The Windows event log could not be read. Restart history is unavailable.')
