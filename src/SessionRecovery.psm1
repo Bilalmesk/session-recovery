@@ -1926,7 +1926,13 @@ function Start-SRApplication {
     if (-not $hasDocuments) {
         $argumentCheck = Test-SRRestoreArgumentList -Arguments $savedArguments
         if (-not $argumentCheck.Ok) {
-            return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App; Disposition = 'skipped' }
+            if ([bool]$documentLaunch.Supported -and [int]$documentLaunch.MissingCount -gt 0) {
+                # Documents were captured but none still exist. The editor can
+                # still return bare rather than being dropped entirely.
+                $argumentCheck = [pscustomobject]@{ Ok = $true; Arguments = @(); Reason = '' }
+            } else {
+                return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App; Disposition = 'skipped' }
+            }
         }
     }
 
@@ -6195,8 +6201,14 @@ function Get-SRRecoveryDrill {
                 # No valid document remains; fall back to the captured arguments.
                 $argumentCheck = Test-SRRestoreArgumentList -Arguments @($app.args)
                 if (-not $argumentCheck.Ok) {
-                    $state = 'blocked'
-                    $reason = [string]$argumentCheck.Reason
+                    if ($missingDocuments -gt 0) {
+                        # The editor can still return bare; do not block it just
+                        # because every captured document disappeared.
+                        $warnings++
+                    } else {
+                        $state = 'blocked'
+                        $reason = [string]$argumentCheck.Reason
+                    }
                 }
             }
         } else {
