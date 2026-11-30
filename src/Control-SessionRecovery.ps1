@@ -127,8 +127,12 @@ switch ($Command) {
             if ($null -eq $finding) { continue }
             Write-Output ('  {0}: {1}' -f $finding.Severity, $finding.Code)
         }
-        if ($null -ne $diag.CrashInsight -and [bool]$diag.CrashInsight.Available) {
-            Write-Output ('  Last crash: recovery point about {0} minute(s) before it (upper bound).' -f $diag.CrashInsight.LossMinutes)
+        if ($null -ne $diag.CrashInsight -and [bool]$diag.CrashInsight.IsRecent) {
+            if ([bool]$diag.CrashInsight.Available) {
+                Write-Output ('  Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).' -f [double]$diag.CrashInsight.LossMinutes)
+            } elseif ([string]$diag.CrashInsight.Reason -eq 'NoSnapshotBeforeCrash') {
+                Write-Output '  Last crash: no snapshot before it (event time written at next boot).'
+            }
         }
     }
     'drill' {
@@ -144,14 +148,20 @@ switch ($Command) {
             Write-Output '  Ready.'
         }
         Write-Output ('  Restorable: {0} of {1} item(s); {2} blocked; {3} warning(s)' -f [int]$drill.Restorable, [int]$drill.Total, [int]$drill.Blocked, [int]$drill.Warnings)
+        Write-Output ('  Data-loss exposure: about {0} minute(s) since the snapshot.' -f [double]$drill.DataLossMinutes)
         if ([bool]$drill.NewerUnreadable -and -not [string]::IsNullOrWhiteSpace([string]$drill.SkippedFile)) {
             Write-Output ('  The newest snapshot file is unreadable; using the newest readable one instead ({0}).' -f (Split-Path -Leaf ([string]$drill.SkippedFile)))
+        }
+        if ([bool]$drill.ImportedNeedsConfirmation) {
+            Write-Output '  Imported snapshot: confirm it before an unattended restore.'
         }
         foreach ($blocker in @($drill.Blockers)) {
             if ($null -ne $blocker) { Write-Output ('  blocker: {0}' -f $blocker.Reason) }
         }
-        foreach ($item in @($drill.Items | Where-Object { $_.State -ne 'ready' -and $_.State -ne 'already-running' } | Select-Object -First 8)) {
-            Write-Output ('  {0}: {1} ({2})' -f $item.State, $item.Name, $item.Reason)
+        foreach ($item in @($drill.Items | Where-Object { ($_.State -ne 'ready' -and $_.State -ne 'already-running') -or [int]$_.MissingDocuments -gt 0 } | Select-Object -First 8)) {
+            $detail = [string]$item.Reason
+            if ([int]$item.MissingDocuments -gt 0) { $detail = ('{0}; {1} document(s) missing' -f $detail, [int]$item.MissingDocuments) }
+            Write-Output ('  {0}: {1} ({2})' -f $item.State, $item.Name, $detail)
         }
     }
     'verify' {

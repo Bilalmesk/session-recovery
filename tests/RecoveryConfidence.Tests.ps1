@@ -128,6 +128,18 @@ Describe 'Recovery readiness' {
         @($r.Findings.Code) | Should -Contain 'BeyondRestoreAge'
     }
 
+    It 'deducts an invalid config and keeps the finding visible' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddMinutes(-1) -IntervalMinutes 3 -ScheduleMode 'Background tray' -LatestVerificationStatus 'verified' -ConfigValid $false
+        $r.Score | Should -Be 80
+        @($r.Findings.Code) | Should -Contain 'ConfigInvalid'
+    }
+
+    It 'does not score staleness when the schedule mode is unknown' {
+        $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddHours(-2) -IntervalMinutes 3 -ScheduleMode 'Unknown' -LatestVerificationStatus 'verified'
+        @($r.Findings.Code) | Should -Not -Contain 'StaleSnapshot'
+        $r.Score | Should -Be 100
+    }
+
     It 'keeps crash findings informational' {
         $r = Get-SRRecoveryReadiness -SnapshotFileCount 8 -LatestSnapshotAt (Get-Date).AddMinutes(-1) -IntervalMinutes 3 -ScheduleMode 'Background tray' -LatestVerificationStatus 'verified'
         $r.Score | Should -Be 100
@@ -260,10 +272,89 @@ Describe 'Recovery drill' {
         $good = Join-Path $env:SR_CONFIDENCE_HOME 'doc.txt'
         Set-Content -LiteralPath $good -Value 'text' -Encoding UTF8
         $missing = Join-Path $env:SR_CONFIDENCE_HOME 'missing.txt'
-        $docs = Test-SRDocumentPaths -Documents @($good, $missing, '\\server\share\doc.txt')
+        $docs = Test-SRDocumentPaths -Documents @($good, $missing, '\\server\share\doc.txt', ("C:\bad`n.txt"))
         $docs.Valid.Count | Should -Be 1
         $docs.Missing.Count | Should -Be 1
-        $docs.Blocked.Count | Should -Be 1
+        $docs.Blocked.Count | Should -Be 2
+    }
+
+    It 'classifies UNC apps and folders as unsafe without probing them' {
+        $entry = New-DrillEntry -Apps @([pscustomobject]@{ name = 'Remote'; exe = '\\server\share\app.exe'; args = @() }) -Folders @('\\server\share\folder')
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $appItem = @($drill.Items | Where-Object { $_.Kind -eq 'app' })[0]
+        $folderItem = @($drill.Items | Where-Object { $_.Kind -eq 'folder' })[0]
+        $appItem.State | Should -Be 'blocked'
+        $appItem.Reason | Should -Be 'UnsafePath'
+        $folderItem.State | Should -Be 'warning'
+        $folderItem.Reason | Should -Be 'UnsafePath'
+    }
+
+    It 'does not throw on a warning snapshot with a missing explorer array' {
+        $exe = New-DrillExe
+        $entry = [pscustomobject]@{
+            Path = Join-Path $env:SR_CONFIDENCE_HOME 'session-drill-warning.json'
+            CapturedAt = Get-Date
+            Snapshot = [pscustomobject]@{
+                capturedAt = (Get-Date).ToString('o')
+                apps = @([pscustomobject]@{ name = 'TestApp'; exe = $exe; args = @() })
+                browsers = @()
+                provenance = [pscustomobject]@{ installationId = 'drill-test' }
+            }
+        }
+        { Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false } } | Should -Not -Throw
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Items.Count | Should -BeGreaterThan 0
+    }
+
+    It 'does not count a terminal workspace when Windows Terminal is missing' {
+        $folder = Join-Path $env:SR_CONFIDENCE_HOME ('folder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $entry = [pscustomobject]@{
+            Path = Join-Path $env:SR_CONFIDENCE_HOME 'session-terminal.json'
+            CapturedAt = Get-Date
+            Snapshot = [pscustomobject]@{
+                capturedAt = (Get-Date).ToString('o')
+                apps = @(); explorer = @(); browsers = @()
+                devWorkspaces = @([pscustomobject]@{ kind = 'terminal'; tool = 'Windows Terminal'; folders = @($folder); tabs = @() })
+                remote = @()
+                provenance = [pscustomobject]@{ installationId = 'drill-test' }
+            }
+        }
+        Mock -ModuleName SessionRecovery Test-Path { $true }
+        Mock -ModuleName SessionRecovery Test-Path { $false } -ParameterFilter { $LiteralPath -like '*wt.exe' }
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $devItem = @($drill.Items | Where-Object { $_.Kind -eq 'dev' })[0]
+        $devItem.State | Should -Be 'warning'
+        $devItem.Reason | Should -Be 'TerminalMissing'
+        $drill.Restorable | Should -Be 0
+    }
+    It 'never launches a target during a drill' {
+        $exe = New-DrillExe
+        $folder = Join-Path $env:SR_CONFIDENCE_HOME ('folder-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Mock -ModuleName SessionRecovery Start-SRDetached { throw 'must not launch' }
+        Mock -ModuleName SessionRecovery Start-Process { throw 'must not launch' }
+        Mock -ModuleName SessionRecovery Open-SRFolder { throw 'must not launch' }
+        Mock -ModuleName SessionRecovery Restore-SRBrowser { throw 'must not launch' }
+        $entry = New-DrillEntry -Apps @([pscustomobject]@{ name = 'TestApp'; exe = $exe; args = @() }) -Folders @($folder)
+        { Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false } } | Should -Not -Throw
+        Should -Invoke -ModuleName SessionRecovery Start-SRDetached -Times 0
+        Should -Invoke -ModuleName SessionRecovery Start-Process -Times 0
+        Should -Invoke -ModuleName SessionRecovery Open-SRFolder -Times 0
+        Should -Invoke -ModuleName SessionRecovery Restore-SRBrowser -Times 0
+    }
+
+    It 'surfaces missing documents and imported-snapshot confirmation as warnings' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'notepad++.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $missing = Join-Path $env:SR_CONFIDENCE_HOME 'gone-doc.txt'
+        $entry = New-DrillEntry -Apps @([pscustomobject]@{ name = 'Notepad++'; exe = $exe; args = @('--switch'); documents = @($missing) })
+        $drill = Get-SRRecoveryDrill -Entry $entry -Config $script:DrillConfig -RunningCheck { param($exe) $false }
+        $drill.Warnings | Should -BeGreaterThan 0
+        $drill.ImportedNeedsConfirmation | Should -BeTrue
+        $appItem = @($drill.Items | Where-Object { $_.Kind -eq 'app' })[0]
+        $appItem.MissingDocuments | Should -Be 1
+        $appItem.Reason | Should -Be 'SomeDocumentsMissing'
     }
 }
 
@@ -387,6 +478,7 @@ Describe 'Document launch arguments' {
         $result = Start-SRApplication -App $app
         $result.Started | Should -BeTrue
         $result.Disposition | Should -Be 'started'
+        $result.Message | Should -Match 'missing'
         Should -Invoke -ModuleName SessionRecovery Start-SRDetached -Times 1
     }
 
@@ -397,6 +489,18 @@ Describe 'Document launch arguments' {
         $apps = @(Remove-SRExcludedDocuments -Apps @($app) -ExcludeFolders @('D:\Taxes'))
         @($apps[0].documents) | Should -Contain $keep
         @($apps[0].documents) | Should -Not -Contain $drop
+    }
+
+    It 'changes the state hash when only open documents change' {
+        $base = [pscustomobject]@{
+            apps = @([pscustomobject]@{ exe = 'C:\Apps\notepad++.exe'; windows = @(); documents = @('C:\Work\a.txt') })
+            explorer = @(); browsers = @(); devWorkspaces = @(); monitors = @()
+        }
+        $changed = [pscustomobject]@{
+            apps = @([pscustomobject]@{ exe = 'C:\Apps\notepad++.exe'; windows = @(); documents = @('C:\Work\b.txt') })
+            explorer = @(); browsers = @(); devWorkspaces = @(); monitors = @()
+        }
+        (Get-SRSnapshotStateHash -Snapshot $base) | Should -Not -Be (Get-SRSnapshotStateHash -Snapshot $changed)
     }
 }
 
@@ -437,6 +541,16 @@ Describe 'Restore receipts' {
         $results = @([pscustomobject]@{ Target = 'A'; Started = $true; Disposition = 'started' })
         $receipt = Wait-SRRestoreVerification -Plan $plan -Results $results -TimeoutSeconds 0 -RunningCheck { param($exe) throw 'probe failed' }
         $receipt.Status | Should -Be 'unverified'
+    }
+
+    It 'counts an already-running app as restored, not failed' {
+        $counts = Get-SRRestoreResultCounts -Results @(
+            [pscustomobject]@{ Started = $true; Disposition = 'started' },
+            [pscustomobject]@{ Started = $false; Disposition = 'already-running' },
+            [pscustomobject]@{ Started = $false; Disposition = 'failed' }
+        )
+        $counts.Started | Should -Be 2
+        $counts.Failed | Should -Be 1
     }
 
     It 'round-trips receipt fields through restore history' {

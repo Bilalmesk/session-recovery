@@ -737,8 +737,8 @@ function Get-SRStrings {
         DiagDrillFoldersOnly = 'Folders only; no apps or tabs in this snapshot.'
         DiagVerifyResult = '{0} verified, {1} warning(s), {2} corrupt.'
         DiagVerifyNone = 'No snapshots to verify.'
-        CrashRecoveryPoint = 'Last crash: recovery point {0} before it (upper bound).'
-        CrashNoRecoveryPoint = 'Last crash: no snapshot before it.'
+        CrashRecoveryPoint = 'Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).'
+        CrashNoRecoveryPoint = 'Last crash: no snapshot before it (event time written at next boot).'
         RestoreVerified = 'Verified {0} of {1} target(s).'
         RestoreNoTargets = 'No process targets to verify.'
         RestoreNotChecked = 'Not checked'
@@ -761,6 +761,29 @@ function Get-SRStrings {
         FindingLastRestoreFailed = 'The last restore failed.'
         FindingRestoreIncomplete = 'The last restore did not bring back {0} target(s).'
         FindingNoRestoreTest = 'No recovery drill has been run yet.'
+        DiagDrillReadyWarnings = 'Ready with {0} warning(s): {1} of {2} item(s) can be restored.'
+        DiagDrillDocumentsMissing = '{0} document(s) missing'
+        DiagDrillImported = 'Imported snapshot: confirm it before an unattended restore.'
+        DiagDrillFailed = 'The recovery drill could not run.'
+        DiagVerifyFailed = 'Snapshot verification could not run.'
+        HeroNoReadableSnapshot = 'No readable snapshot is available.'
+        DrillReasonMissingExecutable = 'Missing executable'
+        DrillReasonUnsafePath = 'Unsafe or network path'
+        DrillReasonUnsafeExecutable = 'Unsafe executable'
+        DrillReasonUnsafeArguments = 'Unsafe arguments'
+        DrillReasonSomeDocumentsMissing = 'Some documents are missing'
+        DrillReasonMissingFolder = 'Missing folder'
+        DrillReasonMissingBrowserExecutable = 'Missing browser'
+        DrillReasonNoTabsCaptured = 'No tabs captured'
+        DrillReasonMissingWorkspaceFolder = 'Missing workspace folder'
+        DrillReasonTerminalMissing = 'Windows Terminal is not installed'
+        DrillReasonRemoteClientMissing = 'Remote client is not installed'
+        DrillReasonSnapshotTooOld = 'Snapshot is too old'
+        DrillReasonAllApplicationsMissing = 'Every captured app is missing'
+        DrillReasonNoRestorableTargets = 'No restorable targets'
+        DrillReasonNoReadableSnapshot = 'No readable snapshot'
+        DrillReasonSnapshotStructureProblem = 'Snapshot structure is not readable'
+        DrillReasonImportedSnapshot = 'Imported snapshot needs confirmation'
     }
 
     $lang = ([string]$Language).ToLowerInvariant().Trim()
@@ -4645,6 +4668,63 @@ function Get-SRStrings {
         if ($null -eq $overlays[$confidenceLang]) { $overlays[$confidenceLang] = @{} }
         foreach ($confidenceKey in @($confidenceExtra[$confidenceLang].Keys)) {
             $overlays[$confidenceLang][$confidenceKey] = $confidenceExtra[$confidenceLang][$confidenceKey]
+        }
+    }
+
+    $drillExtra = @{
+        ar = @{
+            DiagDrillReadyWarnings = 'جاهزة مع {0} تحذير: {1} من {2} عنصرًا قابلة للاستعادة.'; DiagDrillDocumentsMissing = '{0} مستند مفقود'; DiagDrillImported = 'لقطة مستوردة: أكدها قبل الاستعادة غير التفاعلية.'
+            DiagDrillFailed = 'تعذر تشغيل تمرين الاستعادة.'; DiagVerifyFailed = 'تعذر تشغيل التحقق من اللقطات.'; HeroNoReadableSnapshot = 'لا توجد لقطة قابلة للقراءة.'
+            DrillReasonMissingExecutable = 'البرنامج مفقود'; DrillReasonUnsafePath = 'مسار غير آمن أو شبكي'; DrillReasonUnsafeExecutable = 'برنامج غير آمن'; DrillReasonUnsafeArguments = 'وسائط غير آمنة'; DrillReasonSomeDocumentsMissing = 'بعض المستندات مفقودة'; DrillReasonMissingFolder = 'مجلد مفقود'; DrillReasonMissingBrowserExecutable = 'متصفح مفقود'; DrillReasonNoTabsCaptured = 'لم تُلتقط تبويبات'; DrillReasonMissingWorkspaceFolder = 'مجلد مساحة العمل مفقود'; DrillReasonTerminalMissing = 'Windows Terminal غير مثبت'; DrillReasonRemoteClientMissing = 'عميل الاتصال البعيد غير مثبت'; DrillReasonSnapshotTooOld = 'اللقطة قديمة جدًا'; DrillReasonAllApplicationsMissing = 'كل التطبيقات الملتقطة مفقودة'; DrillReasonNoRestorableTargets = 'لا توجد أهداف قابلة للاستعادة'; DrillReasonNoReadableSnapshot = 'لا توجد لقطة قابلة للقراءة'; DrillReasonSnapshotStructureProblem = 'بنية اللقطة غير قابلة للقراءة'; DrillReasonImportedSnapshot = 'اللقطة المستوردة تحتاج تأكيدًا'
+            CrashRecoveryPoint = 'آخر تعطل: نقطة استعادة تصل إلى {0} دقيقة قبله (وقت الحدث يُكتب عند الإقلاع التالي).'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله (وقت الحدث يُكتب عند الإقلاع التالي).'
+        }
+        fr = @{
+            DiagDrillReadyWarnings = 'Prêt avec {0} avertissement(s) : {1} élément(s) sur {2} récupérables.'; DiagDrillDocumentsMissing = '{0} document(s) manquant(s)'; DiagDrillImported = 'Instantané importé : confirmez-le avant une restauration non interactive.'
+            DiagDrillFailed = 'Le test de récupération n''a pas pu s''exécuter.'; DiagVerifyFailed = 'La vérification des instantanés n''a pas pu s''exécuter.'; HeroNoReadableSnapshot = 'Aucun instantané lisible disponible.'
+            DrillReasonMissingExecutable = 'Exécutable manquant'; DrillReasonUnsafePath = 'Chemin réseau ou non sûr'; DrillReasonUnsafeExecutable = 'Exécutable non sûr'; DrillReasonUnsafeArguments = 'Arguments non sûrs'; DrillReasonSomeDocumentsMissing = 'Des documents manquent'; DrillReasonMissingFolder = 'Dossier manquant'; DrillReasonMissingBrowserExecutable = 'Navigateur manquant'; DrillReasonNoTabsCaptured = 'Aucun onglet capturé'; DrillReasonMissingWorkspaceFolder = 'Dossier d''espace de travail manquant'; DrillReasonTerminalMissing = 'Windows Terminal n''est pas installé'; DrillReasonRemoteClientMissing = 'Le client distant n''est pas installé'; DrillReasonSnapshotTooOld = 'Instantané trop ancien'; DrillReasonAllApplicationsMissing = 'Toutes les applications capturées manquent'; DrillReasonNoRestorableTargets = 'Aucune cible récupérable'; DrillReasonNoReadableSnapshot = 'Aucun instantané lisible'; DrillReasonSnapshotStructureProblem = 'Structure d''instantané illisible'; DrillReasonImportedSnapshot = 'Instantané importé à confirmer'
+            CrashRecoveryPoint = 'Dernier plantage : point de récupération jusqu''à {0} minute(s) avant (heure de l''événement écrite au prochain démarrage).'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant (heure de l''événement écrite au prochain démarrage).'
+        }
+        es = @{
+            DiagDrillReadyWarnings = 'Listo con {0} aviso(s): {1} de {2} elemento(s) recuperables.'; DiagDrillDocumentsMissing = '{0} documento(s) faltante(s)'; DiagDrillImported = 'Instantánea importada: confírmala antes de una restauración no interactiva.'
+            DiagDrillFailed = 'No se pudo ejecutar el simulacro.'; DiagVerifyFailed = 'No se pudo verificar las instantáneas.'; HeroNoReadableSnapshot = 'No hay una instantánea legible.'
+            DrillReasonMissingExecutable = 'Falta el ejecutable'; DrillReasonUnsafePath = 'Ruta no segura o de red'; DrillReasonUnsafeExecutable = 'Ejecutable no seguro'; DrillReasonUnsafeArguments = 'Argumentos no seguros'; DrillReasonSomeDocumentsMissing = 'Faltan algunos documentos'; DrillReasonMissingFolder = 'Falta la carpeta'; DrillReasonMissingBrowserExecutable = 'Falta el navegador'; DrillReasonNoTabsCaptured = 'No se capturaron pestañas'; DrillReasonMissingWorkspaceFolder = 'Falta la carpeta del espacio de trabajo'; DrillReasonTerminalMissing = 'Windows Terminal no está instalado'; DrillReasonRemoteClientMissing = 'El cliente remoto no está instalado'; DrillReasonSnapshotTooOld = 'La instantánea es demasiado antigua'; DrillReasonAllApplicationsMissing = 'Faltan todas las aplicaciones capturadas'; DrillReasonNoRestorableTargets = 'No hay destinos recuperables'; DrillReasonNoReadableSnapshot = 'No hay instantánea legible'; DrillReasonSnapshotStructureProblem = 'La estructura de la instantánea no es legible'; DrillReasonImportedSnapshot = 'La instantánea importada necesita confirmación'
+            CrashRecoveryPoint = 'Último fallo: punto de recuperación hasta {0} minuto(s) antes (hora del evento escrita al siguiente arranque).'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior (hora del evento escrita al siguiente arranque).'
+        }
+        de = @{
+            DiagDrillReadyWarnings = 'Bereit mit {0} Warnung(en): {1} von {2} Element(en) wiederherstellbar.'; DiagDrillDocumentsMissing = '{0} Dokument(e) fehlen'; DiagDrillImported = 'Importierter Snapshot: vor einer unbeaufsichtigten Wiederherstellung bestätigen.'
+            DiagDrillFailed = 'Die Wiederherstellungsprobe konnte nicht laufen.'; DiagVerifyFailed = 'Die Snapshot-Prüfung konnte nicht laufen.'; HeroNoReadableSnapshot = 'Kein lesbarer Snapshot verfügbar.'
+            DrillReasonMissingExecutable = 'Programm fehlt'; DrillReasonUnsafePath = 'Unsicherer oder Netzwerkpfad'; DrillReasonUnsafeExecutable = 'Unsicheres Programm'; DrillReasonUnsafeArguments = 'Unsichere Argumente'; DrillReasonSomeDocumentsMissing = 'Einige Dokumente fehlen'; DrillReasonMissingFolder = 'Ordner fehlt'; DrillReasonMissingBrowserExecutable = 'Browser fehlt'; DrillReasonNoTabsCaptured = 'Keine Tabs erfasst'; DrillReasonMissingWorkspaceFolder = 'Arbeitsbereichsordner fehlt'; DrillReasonTerminalMissing = 'Windows Terminal ist nicht installiert'; DrillReasonRemoteClientMissing = 'Der Remote-Client ist nicht installiert'; DrillReasonSnapshotTooOld = 'Snapshot ist zu alt'; DrillReasonAllApplicationsMissing = 'Alle erfassten Apps fehlen'; DrillReasonNoRestorableTargets = 'Keine wiederherstellbaren Ziele'; DrillReasonNoReadableSnapshot = 'Kein lesbarer Snapshot'; DrillReasonSnapshotStructureProblem = 'Snapshot-Struktur ist nicht lesbar'; DrillReasonImportedSnapshot = 'Importierter Snapshot braucht Bestätigung'
+            CrashRecoveryPoint = 'Letzter Absturz: Wiederherstellungspunkt bis zu {0} Minute(n) davor (Ereigniszeit wird beim nächsten Start geschrieben).'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor (Ereigniszeit wird beim nächsten Start geschrieben).'
+        }
+        pt = @{
+            DiagDrillReadyWarnings = 'Pronto com {0} aviso(s): {1} de {2} item(ns) recuperáveis.'; DiagDrillDocumentsMissing = '{0} documento(s) em falta'; DiagDrillImported = 'Instantâneo importado: confirme antes de uma restauração não interativa.'
+            DiagDrillFailed = 'Não foi possível executar a simulação.'; DiagVerifyFailed = 'Não foi possível verificar os instantâneos.'; HeroNoReadableSnapshot = 'Nenhum instantâneo legível disponível.'
+            DrillReasonMissingExecutable = 'Executável em falta'; DrillReasonUnsafePath = 'Caminho inseguro ou de rede'; DrillReasonUnsafeExecutable = 'Executável inseguro'; DrillReasonUnsafeArguments = 'Argumentos inseguros'; DrillReasonSomeDocumentsMissing = 'Faltam alguns documentos'; DrillReasonMissingFolder = 'Pasta em falta'; DrillReasonMissingBrowserExecutable = 'Navegador em falta'; DrillReasonNoTabsCaptured = 'Nenhum separador capturado'; DrillReasonMissingWorkspaceFolder = 'Pasta do espaço de trabalho em falta'; DrillReasonTerminalMissing = 'O Windows Terminal não está instalado'; DrillReasonRemoteClientMissing = 'O cliente remoto não está instalado'; DrillReasonSnapshotTooOld = 'O instantâneo é demasiado antigo'; DrillReasonAllApplicationsMissing = 'Faltam todas as aplicações capturadas'; DrillReasonNoRestorableTargets = 'Nenhum destino recuperável'; DrillReasonNoReadableSnapshot = 'Nenhum instantâneo legível'; DrillReasonSnapshotStructureProblem = 'A estrutura do instantâneo não é legível'; DrillReasonImportedSnapshot = 'O instantâneo importado precisa de confirmação'
+            CrashRecoveryPoint = 'Última falha: ponto de recuperação até {0} minuto(s) antes (hora do evento escrita no próximo arranque).'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior (hora do evento escrita no próximo arranque).'
+        }
+        ru = @{
+            DiagDrillReadyWarnings = 'Готово с предупреждениями ({0}): можно восстановить {1} из {2} элементов.'; DiagDrillDocumentsMissing = 'Не хватает документов: {0}'; DiagDrillImported = 'Импортированный снимок: подтвердите его перед автоматическим восстановлением.'
+            DiagDrillFailed = 'Не удалось выполнить проверку восстановления.'; DiagVerifyFailed = 'Не удалось проверить снимки.'; HeroNoReadableSnapshot = 'Нет читаемого снимка.'
+            DrillReasonMissingExecutable = 'Программа отсутствует'; DrillReasonUnsafePath = 'Небезопасный или сетевой путь'; DrillReasonUnsafeExecutable = 'Небезопасная программа'; DrillReasonUnsafeArguments = 'Небезопасные аргументы'; DrillReasonSomeDocumentsMissing = 'Часть документов отсутствует'; DrillReasonMissingFolder = 'Папка отсутствует'; DrillReasonMissingBrowserExecutable = 'Браузер отсутствует'; DrillReasonNoTabsCaptured = 'Вкладки не захвачены'; DrillReasonMissingWorkspaceFolder = 'Папка рабочей области отсутствует'; DrillReasonTerminalMissing = 'Windows Terminal не установлен'; DrillReasonRemoteClientMissing = 'Клиент удалённого доступа не установлен'; DrillReasonSnapshotTooOld = 'Снимок слишком старый'; DrillReasonAllApplicationsMissing = 'Все захваченные приложения отсутствуют'; DrillReasonNoRestorableTargets = 'Нет целей для восстановления'; DrillReasonNoReadableSnapshot = 'Нет читаемого снимка'; DrillReasonSnapshotStructureProblem = 'Структура снимка не читается'; DrillReasonImportedSnapshot = 'Импортированный снимок требует подтверждения'
+            CrashRecoveryPoint = 'Последний сбой: точка восстановления не более {0} мин. до него (время события записывается при следующей загрузке).'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет (время события записывается при следующей загрузке).'
+        }
+        zh = @{
+            DiagDrillReadyWarnings = '就绪，有 {0} 个警告：{2} 项中有 {1} 项可恢复。'; DiagDrillDocumentsMissing = '缺少 {0} 个文档'; DiagDrillImported = '导入的快照：无人值守恢复前需要确认。'
+            DiagDrillFailed = '无法运行恢复演练。'; DiagVerifyFailed = '无法校验快照。'; HeroNoReadableSnapshot = '没有可读取的快照。'
+            DrillReasonMissingExecutable = '缺少程序'; DrillReasonUnsafePath = '不安全或网络路径'; DrillReasonUnsafeExecutable = '不安全的程序'; DrillReasonUnsafeArguments = '不安全的参数'; DrillReasonSomeDocumentsMissing = '部分文档缺失'; DrillReasonMissingFolder = '缺少文件夹'; DrillReasonMissingBrowserExecutable = '缺少浏览器'; DrillReasonNoTabsCaptured = '未捕获标签页'; DrillReasonMissingWorkspaceFolder = '缺少工作区文件夹'; DrillReasonTerminalMissing = '未安装 Windows Terminal'; DrillReasonRemoteClientMissing = '未安装远程客户端'; DrillReasonSnapshotTooOld = '快照太旧'; DrillReasonAllApplicationsMissing = '所有捕获的应用都缺失'; DrillReasonNoRestorableTargets = '没有可恢复的目标'; DrillReasonNoReadableSnapshot = '没有可读取的快照'; DrillReasonSnapshotStructureProblem = '快照结构不可读'; DrillReasonImportedSnapshot = '导入的快照需要确认'
+            CrashRecoveryPoint = '上次崩溃：恢复点在崩溃前最多 {0} 分钟（事件时间在下次启动时写入）。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照（事件时间在下次启动时写入）。'
+        }
+        tr = @{
+            DiagDrillReadyWarnings = 'Hazır, {0} uyarı var: {2} öğeden {1} tanesi kurtarılabilir.'; DiagDrillDocumentsMissing = '{0} belge eksik'; DiagDrillImported = 'İçe aktarılan anlık görüntü: gözetimsiz geri yüklemeden önce onaylayın.'
+            DiagDrillFailed = 'Kurtarma denemesi çalıştırılamadı.'; DiagVerifyFailed = 'Anlık görüntüler doğrulanamadı.'; HeroNoReadableSnapshot = 'Okunabilir anlık görüntü yok.'
+            DrillReasonMissingExecutable = 'Program eksik'; DrillReasonUnsafePath = 'Güvensiz veya ağ yolu'; DrillReasonUnsafeExecutable = 'Güvensiz program'; DrillReasonUnsafeArguments = 'Güvensiz bağımsız değişkenler'; DrillReasonSomeDocumentsMissing = 'Bazı belgeler eksik'; DrillReasonMissingFolder = 'Klasör eksik'; DrillReasonMissingBrowserExecutable = 'Tarayıcı eksik'; DrillReasonNoTabsCaptured = 'Sekme yakalanmadı'; DrillReasonMissingWorkspaceFolder = 'Çalışma alanı klasörü eksik'; DrillReasonTerminalMissing = 'Windows Terminal yüklü değil'; DrillReasonRemoteClientMissing = 'Uzak istemci yüklü değil'; DrillReasonSnapshotTooOld = 'Anlık görüntü çok eski'; DrillReasonAllApplicationsMissing = 'Yakalanan tüm uygulamalar eksik'; DrillReasonNoRestorableTargets = 'Kurtarılabilir hedef yok'; DrillReasonNoReadableSnapshot = 'Okunabilir anlık görüntü yok'; DrillReasonSnapshotStructureProblem = 'Anlık görüntü yapısı okunamıyor'; DrillReasonImportedSnapshot = 'İçe aktarılan anlık görüntü onay bekliyor'
+            CrashRecoveryPoint = 'Son çökme: kurtarma noktası en fazla {0} dakika önce (olay zamanı sonraki açılışta yazılır).'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok (olay zamanı sonraki açılışta yazılır).'
+        }
+    }
+    foreach ($drillLang in @($drillExtra.Keys)) {
+        if ($null -eq $overlays[$drillLang]) { $overlays[$drillLang] = @{} }
+        foreach ($drillKey in @($drillExtra[$drillLang].Keys)) {
+            $overlays[$drillLang][$drillKey] = $drillExtra[$drillLang][$drillKey]
         }
     }
 
