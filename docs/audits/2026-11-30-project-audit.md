@@ -17,10 +17,10 @@ The highest-value findings were implemented after the audit pass:
 | H1 screen-reader metadata | **Fixed.** `StudioStatCard`, `StudioRing`, `StudioBadge`, `StudioSparkline` and `StudioProgress` now set `AccessibleRole`/`AccessibleName`, and the names track value changes. |
 | H2 invisible toggle focus | **Fixed.** `StudioToggle` draws a theme-aware focus rectangle and repaints on focus. Tab order still follows creation order; an explicit per-page order is still recommended. |
 | H3 contrast | **Fixed.** `Subtle`, primary-button gradients and light-theme status colors were retuned; all 14 themes now pass 4.5:1 for the audited pairs. |
-| H4 visual audit | **Partly fixed.** Captures are now cropped to the client area (no titlebar offset, no bottom loss) and a card-fill check runs on every page. `DrawToBitmap` still omits some custom-painted children on scrolled pages, so PNGs remain a partial view; use the live window for pixel review. |
+| H4 visual audit | **Partly fixed.** Captures are now cropped to the client area (no titlebar offset, no bottom loss) and a card-fill check runs on every top-view page. `DrawToBitmap` still omits some custom-painted children on scrolled pages, so PNGs remain a partial view; use the live window for pixel review. |
 | M1 first-run Dashboard | **Fixed.** One primary CTA, an amber `ATTENTION`/setup hero instead of `AT RISK`, no provisional/crash line on an empty profile, and an inline capture button in the empty timeline. |
 
-Verification: **460/460 Pester tests pass** (including the design-system and smoothness guards). The full 9-language UI audit passes: **18/18 render passes** (top and bottom) at 1024×661, 0 failures.
+Verification: **466/466 Pester tests pass under Pester 6.2.0** (including the design-system and smoothness guards). The full 9-language UI audit passes: **18/18 render passes** (top and bottom) at 1024×661, 0 failures.
 
 ---
 
@@ -76,7 +76,7 @@ There is no explicit `TabIndex` anywhere in the Studio or restore window (grep f
 
 - **WCAG:** 2.4.7 (focus visible), 2.4.3 (focus order)
 - **Evidence:** toggles are used for "Reopen captured browser tabs", "Save a safety snapshot before every restore", "Capture window thumbnails", "Gzip snapshot files", "Encrypt snapshot files", "Remember virtual desktops" (`Studio-SessionRecovery.ps1:3743, 3755, 3890-3905`).
-- **Fix:** draw a 2 px focus ring (or a dashed rectangle) in `OnPaint` when `Focused`, and call `Invalidate()` in `OnGotFocus`/`OnLostFocus`. Assign `TabIndex` per page in reading order.
+- **Fix:** draw the focus rectangle inside the control's client area in `OnPaint` when `Focused`, and call `Invalidate()` in `OnGotFocus`/`OnLostFocus`. Assign `TabIndex` per page in reading order.
 
 #### H3. Secondary text fails AA contrast in all 14 themes
 
@@ -110,7 +110,7 @@ Computed with the WCAG 2.x relative-luminance formula from `StudioTheme.ps1`:
 
 #### H4. The visual audit cannot detect paint defects and its screenshots are cropped
 
-**Status:** client cropping fixed and a card-fill check added; `DrawToBitmap` omissions remain.
+**Status:** client cropping fixed and a top-view card-fill check added; `DrawToBitmap` omissions remain.
 
 Two separate problems:
 
@@ -186,14 +186,14 @@ The module mixes capture, restore, browser handling, storage, readiness scoring,
 
 **Status:** contrast, accessibility metadata, toggle focus and the render capture path now have guards in `tests/DesignSystem.Tests.ps1`. Pixel/visual regression and tab order are still open.
 
-Strong: 443 Pester tests, updater regression test, installer smoke test, layout audit in CI at the minimum size (`ci.yml:70, 140`).
+Strong: 443 Pester tests at audit time (the suite has since grown), updater regression test, installer smoke test, layout audit in CI at both supported sizes.
 
 Missing:
 - No contrast assertions over the 14 palettes (would have caught H3).
 - No accessibility metadata assertions (H1/H2).
 - No keyboard-order test.
 - No pixel/visual test; the layout audit cannot see blank paint (H4).
-- The CI UI audit runs only at `1024x661`; the 1160×680 and bottom-scroll passes are manual.
+- The CI UI audit runs both `1024x661` and `1160x680`, each with top and bottom passes (`ci.yml:139-143`).
 
 - **Fix:** add `tests/ThemeContrast.Tests.ps1` (the script in the appendix is a starting point), extend `Test-StudioLayout` to assert `AccessibleName`/`AccessibleRole` on custom controls, and add the pixel-density check from H4.
 
@@ -243,7 +243,7 @@ Items 1–5 below were completed in the remediation pass. The remaining items ar
 ### Now (small, high value)
 
 1. ~~Add `AccessibleName`/`AccessibleRole` to the five custom controls, plus a per-page accessible summary (H1).~~ **Done.**
-2. ~~Draw a focus ring in `StudioToggle` and invalidate on focus; set explicit `TabIndex` (H2).~~ **Focus ring done; explicit tab order still open.**
+2. ~~Draw a focus ring in `StudioToggle` and invalidate on focus; set explicit `TabIndex` (H2).~~ **Focus cue fixed and pixel-tested; explicit tab order still open.**
 3. ~~Raise `Subtle` and the failing accent/badge pairs; add the contrast test (H3).~~ **Done.**
 4. ~~Fix the screenshot capture path and add a blank-page pixel assertion (H4).~~ **Client crop and card-fill check done; per-control paint omissions remain.**
 5. ~~Dashboard copy pass: one primary CTA, one empty-state sentence, separate the two statuses, suppress the provisional clause with zero snapshots (M1).~~ **Done.**
@@ -339,6 +339,20 @@ The goal was perceived smoothness, not decorative motion: no freezes, no dead sc
 ### Verification
 
 - `tests/UiSmoothness.Tests.ps1` guards the structure (wheel over rows, debounce, weak guards, no forced probe, toggle motion).
-- **460/460 Pester tests pass** on the final code.
+- **466/466 Pester tests pass under Pester 6.2.0** on the final code. Pester 5.9.1 discovers six fewer cases (454 vs 460 on the previous commit) because of version-specific `-ForEach` discovery; both runs were green.
 - **9-language UI audit: 18/18 render passes** at 1024×661, 0 failures.
-- Toggle trace, sampled every 15 ms: `0 → 0.58 → 0.73 → 0.82 → … → 1` (~135 ms).
+- Toggle trace, sampled every 15 ms: `0 → 0.35 → 0.58 → … → 1` (~150 ms).
+
+### Final review fixes
+
+A whole-branch review found merge-blocking problems in the first pass; all were fixed and covered by runtime tests:
+
+- **Theme-switch corruption.** Daylight `AccentText` was pure white, colliding with `Card` and `White` in `Apply-StudioTheme`'s color map, so switching away from Daylight turned cards into dark accent text. Light-theme white roles are now unique and `tests/DesignSystem.Tests.ps1` renders Daylight→Sakura and Daylight→Aurora through the real `Apply-StudioTheme`.
+- **Invisible toggle focus.** The focus rectangle was inflated outside the 46×26 control. It is now drawn inside the client area, with a pixel test that counts visible cue pixels.
+- **Wheel no-op on FlowLayoutPanel.** The old math used `AutoScrollMinSize`, which is `(0,0)` on the snapshot list. It moved to `StudioScroll.GetWheelTargetY`, which reads `DisplayRectangle`/`VerticalScroll`; a populated-flow test asserts 0→90→917 and no target at the bottom.
+- **Unnamed toggles.** All 20 settings switches now set a localized `AccessibleName`, translated on language changes; the layout audit fails any visible toggle without one.
+- **Nav focus.** `StudioNavButton` now draws a focus cue and repaints on focus.
+- **First-run copy.** `FirstRunCaptureHint` was added to all nine string tables; the empty Dashboard no longer tells users to select a snapshot that does not exist.
+- **Contrast scope.** The test now covers sidebar subtle text, hover/pressed primary states, pinned-badge ink (`AccentInk`), and status text on cards; all 14 themes pass.
+- **Dynamic wheel/focus.** The handler pass now runs after the page builds its dynamic content, and again after diagnostics finishes; dashboard recent rows are guarded in the refresh.
+- **Search focus churn.** Clearing the placeholder now happens before the tag changes, so focusing the search box no longer rebuilds the list.

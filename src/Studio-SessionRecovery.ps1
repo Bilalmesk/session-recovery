@@ -251,6 +251,29 @@ function Localize-StudioTexts {
             }
         }
     }
+    # StudioToggle paints its own switch and takes its accessible name from the
+    # adjacent label. Translate that name with the same reverse lookup so a
+    # language switch does not leave the switch speaking the old language.
+    if ($typeName -eq 'SessionRecovery.Studio.StudioToggle') {
+        $name = [string]$Control.AccessibleName
+        $originProperty = $Control.PSObject.Properties['SROriginalAccessibleName']
+        if ($null -eq $originProperty) {
+            if (-not [string]::IsNullOrWhiteSpace($name)) {
+                $Control | Add-Member -NotePropertyName 'SROriginalAccessibleName' -NotePropertyValue $name -Force
+            }
+            $originalName = $name
+        } else {
+            $originalName = [string]$originProperty.Value
+        }
+        if (-not [string]::IsNullOrWhiteSpace($originalName)) {
+            if ($script:Lang -eq 'en') {
+                if ($name -ne $originalName) { $Control.AccessibleName = $originalName }
+            } elseif ($script:L.ReverseLookup.ContainsKey($originalName)) {
+                $translatedName = [string]$script:L.ReverseLookup[$originalName]
+                if ($name -ne $translatedName) { $Control.AccessibleName = $translatedName }
+            }
+        }
+    }
     foreach ($child in @($Control.Controls)) { Localize-StudioTexts -Control $child }
 }
 
@@ -744,13 +767,12 @@ function Add-StudioWheelForwarding {
 
 function Get-StudioWheelTarget {
     # One wheel notch moves 90 px, so the page glides instead of jumping a
-    # whole card per notch.
+    # whole card per notch. The C# helper reads DisplayRectangle/VerticalScroll
+    # because a FlowLayoutPanel keeps AutoScrollMinSize at zero.
     param($Page, [int]$Delta)
-    $current = [Math]::Abs([int]$Page.AutoScrollPosition.Y)
-    $maximum = [Math]::Max(0, [int]$Page.AutoScrollMinSize.Height - [int]$Page.ClientSize.Height)
-    $step = if ($Delta -gt 0) { -90 } else { 90 }
-    $target = [Math]::Min($maximum, [Math]::Max(0, $current + $step))
-    if ($target -eq $current) { return $null }
+    if ($null -eq $Page) { return $null }
+    $target = [SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($Page, $Delta)
+    if ($target -eq [SessionRecovery.Studio.StudioScroll]::NoTarget) { return $null }
     return New-Object System.Drawing.Point(0, $target)
 }
 
@@ -1875,7 +1897,7 @@ function Refresh-StudioDashboard {
     if ($fileCount -eq 0) {
         # A brand-new profile is not "at risk"; it is waiting for its first
         # snapshot. Point at the action instead of reporting a crash score.
-        $findingText = (T 'CaptureMomentHint' 'Use Capture now to make the first one.')
+        $findingText = (T 'FirstRunCaptureHint' 'Capture now to create your first recovery point.')
     }
     if ($null -eq $storageHealth -and $fileCount -gt 0) {
         $findingText = $findingText + '  ' + (T 'HeroScoreProvisional' 'Score is provisional until storage checks finish.')
@@ -1982,6 +2004,8 @@ function Refresh-StudioDashboard {
             }
             $script:Ui.RecentEmpty.Visible = ($script:Snapshots.Count -eq 0)
             if ($script:Ui.RecentEmptyCapture) { $script:Ui.RecentEmptyCapture.Visible = ($script:Snapshots.Count -eq 0) }
+            Add-StudioFocusKeepScroll -Root $script:Ui.RecentFlow
+            Add-StudioWheelForwardingToPages -Root $script:Ui.RecentFlow
         } finally {
             $script:Ui.RecentFlow.ResumeLayout()
         }
@@ -2012,9 +2036,11 @@ $snapSearch.ForeColor = $script:P.Subtle
 $snapSearch.Tag = 'placeholder'
 $snapSearch.Add_GotFocus({
     if ($script:Ui.SnapSearch.Tag -eq 'placeholder') {
+        # Clear the text while the placeholder tag is still set so TextChanged
+        # does not schedule a full row rebuild just from focusing the box.
+        $script:Ui.SnapSearch.Text = ''
         $script:Ui.SnapSearch.Tag = ''
         $script:Ui.SnapSearch.ForeColor = $script:P.Text
-        $script:Ui.SnapSearch.Text = ''
     }
 })
 $snapSearch.Add_LostFocus({
@@ -2031,6 +2057,7 @@ $script:SnapshotSearchTimer.Interval = 180
 $script:SnapshotSearchTimer.Add_Tick({
     if ($null -ne $script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
     if (-not $script:UiReady) { return }
+    if ($script:CurrentPage -ne 'Snapshots') { return }
     if ($script:Ui.SnapSearch.Tag -eq 'placeholder') { return }
     Refresh-StudioSnapshotRows
 })
@@ -2599,7 +2626,7 @@ function Update-StudioSnapshotDetails {
     $isPinned = ($script:SnapshotPinnedNames -and $script:SnapshotPinnedNames.Contains((Split-Path -Leaf $entry.Path)))
     $script:Ui.DetailBadge.Text = if ($isPinned) { (T 'BadgePinned' 'PINNED') } else { (T 'BadgeReady' 'READY TO RESTORE') }
     $script:Ui.DetailBadge.FillColor = if ($isPinned) { $script:P.AccentSoft } else { $script:P.GreenSoft }
-    $script:Ui.DetailBadge.TextColor = if ($isPinned) { $script:P.Accent } else { $script:P.Green }
+    $script:Ui.DetailBadge.TextColor = if ($isPinned) { $script:P.AccentInk } else { $script:P.Green }
     $script:Ui.DetailTitle.Text = Format-StudioDate -Date $entry.CapturedAt -Format 'dddd, MMM d  •  HH:mm:ss'
     $pinnedText = if ($isPinned) { (T 'DetailPinnedSuffix' '  •  pinned') } else { '' }
     try {
@@ -2863,7 +2890,7 @@ function New-StudioSnapshotRowControl {
     $row.TextColor = $script:P.Text
     $row.MutedColor = $script:P.Muted
     $row.SubtleColor = $script:P.Subtle
-    $row.AccentColor = $script:P.Accent
+    $row.AccentColor = $script:P.AccentInk
     $row.AmberColor = $script:P.Amber
     $row.AmberSoft = $script:P.AmberSoft
     $row.PinnedSoft = $script:P.AccentSoft
@@ -3302,7 +3329,7 @@ function Start-StudioPrivacyScan {
     if ($script:Ui.PrivacyExcludeAll) { $script:Ui.PrivacyExcludeAll.Enabled = $false }
     if ($script:Ui.PrivacyStatus) {
         $script:Ui.PrivacyStatus.Text = (T 'BtnScanning' 'Scanning...')
-        $script:Ui.PrivacyStatus.ForeColor = $script:P.Accent
+        $script:Ui.PrivacyStatus.ForeColor = $script:P.Muted
     }
     if ($script:Ui.PrivacyList) {
         $script:Ui.PrivacyList.Items.Clear()
@@ -3784,6 +3811,7 @@ $maxAgeUnit = New-StudioLabel -Text 'hours' -X 388 -Y 94 -Width 80 -Height 20 -F
 $restoreCard.Controls.Add($maxAgeUnit)
 
 $toggleRestoreBrowsers = New-StudioToggle -X 20 -Y 146 -Checked $true
+$toggleRestoreBrowsers.AccessibleName = 'Reopen captured browser tabs'
 $restoreCard.Controls.Add($toggleRestoreBrowsers)
 $restoreBrowserLabel = New-StudioLabel -Text 'Reopen captured browser tabs' -X 76 -Y 150 -Width 320 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $restoreCard.Controls.Add($restoreBrowserLabel)
@@ -3796,6 +3824,7 @@ $comboTabMode.SelectedIndex = 0
 $restoreCard.Controls.Add($comboTabMode)
 
 $togglePreRestore = New-StudioToggle -X 20 -Y 200 -Checked $true
+$togglePreRestore.AccessibleName = 'Save a safety snapshot before every restore'
 $restoreCard.Controls.Add($togglePreRestore)
 $preRestoreLabel = New-StudioLabel -Text (T 'SetPreRestore' 'Save a safety snapshot before every restore') -X 76 -Y 204 -Width 620 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $restoreCard.Controls.Add($preRestoreLabel)
@@ -3808,11 +3837,13 @@ $settingsFlow.Controls.Add($browserCard)
 $settingsCards.Add($browserCard)
 
 $toggleCaptureBrowsers = New-StudioToggle -X 20 -Y 76 -Checked $true
+$toggleCaptureBrowsers.AccessibleName = 'Capture browser tabs'
 $browserCard.Controls.Add($toggleCaptureBrowsers)
 $captureBrowserLabel = New-StudioLabel -Text 'Capture browser tabs' -X 76 -Y 80 -Width 300 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($captureBrowserLabel)
 
 $toggleApprox = New-StudioToggle -X 20 -Y 116 -Checked $true
+$toggleApprox.AccessibleName = 'Use recent history when session files are empty'
 $browserCard.Controls.Add($toggleApprox)
 $approxLabel = New-StudioLabel -Text 'Use recent history when session files are empty' -X 76 -Y 120 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($approxLabel)
@@ -3820,6 +3851,7 @@ $approxHint = New-StudioLabel -Text 'This can include a few recently visited pag
 $browserCard.Controls.Add($approxHint)
 
 $toggleRedact = New-StudioToggle -X 20 -Y 198 -Checked $true
+$toggleRedact.AccessibleName = 'Strip query strings from captured URLs'
 $browserCard.Controls.Add($toggleRedact)
 $redactLabel = New-StudioLabel -Text 'Strip query strings from captured URLs' -X 76 -Y 202 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($redactLabel)
@@ -3827,6 +3859,7 @@ $redactHint = New-StudioLabel -Text 'Tokens and search terms in ?query strings n
 $browserCard.Controls.Add($redactHint)
 
 $toggleRedactSafe = New-StudioToggle -X 20 -Y 250 -Checked $false
+$toggleRedactSafe.AccessibleName = 'Keep the rest of the address bar'
 $browserCard.Controls.Add($toggleRedactSafe)
 $redactSafeLabel = New-StudioLabel -Text 'Keep the rest of the address bar' -X 76 -Y 254 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($redactSafeLabel)
@@ -3849,6 +3882,7 @@ $settingsFlow.Controls.Add($mediaCard)
 $settingsCards.Add($mediaCard)
 
 $toggleMedia = New-StudioToggle -X 20 -Y 76 -Checked $true
+$toggleMedia.AccessibleName = 'Capture the playing video and its position'
 $mediaCard.Controls.Add($toggleMedia)
 $mediaLabel = New-StudioLabel -Text 'Capture the playing video and its position' -X 76 -Y 80 -Width 380 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $mediaCard.Controls.Add($mediaLabel)
@@ -3861,6 +3895,7 @@ $settingsFlow.Controls.Add($backgroundCard)
 $settingsCards.Add($backgroundCard)
 
 $toggleStartup = New-StudioToggle -X 20 -Y 76 -Checked $true
+$toggleStartup.AccessibleName = 'Start the background app with Windows'
 $backgroundCard.Controls.Add($toggleStartup)
 $startupLabel = New-StudioLabel -Text 'Start the background app with Windows' -X 76 -Y 80 -Width 360 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($startupLabel)
@@ -3868,11 +3903,13 @@ $startupHint = New-StudioLabel -Text 'Creates a shortcut in your Startup folder.
 $backgroundCard.Controls.Add($startupHint)
 
 $toggleDesktop = New-StudioToggle -X 20 -Y 132 -Checked $true
+$toggleDesktop.AccessibleName = 'Show a Session Recovery icon on the desktop'
 $backgroundCard.Controls.Add($toggleDesktop)
 $desktopLabel = New-StudioLabel -Text 'Show a Session Recovery icon on the desktop' -X 76 -Y 136 -Width 360 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($desktopLabel)
 
 $toggleNotifications = New-StudioToggle -X 20 -Y 188 -Checked $true
+$toggleNotifications.AccessibleName = 'Show tray notifications'
 $backgroundCard.Controls.Add($toggleNotifications)
 $notificationsLabel = New-StudioLabel -Text 'Show tray notifications' -X 76 -Y 192 -Width 300 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($notificationsLabel)
@@ -3932,6 +3969,7 @@ $settingsFlow.Controls.Add($smartCard)
 $settingsCards.Add($smartCard)
 
 $toggleIdle = New-StudioToggle -X 20 -Y 76 -Checked $true
+$toggleIdle.AccessibleName = 'Pause while the PC is idle'
 $smartCard.Controls.Add($toggleIdle)
 $idleLabel = New-StudioLabel -Text 'Pause while the PC is idle' -X 76 -Y 80 -Width 380 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($idleLabel)
@@ -3939,11 +3977,13 @@ $idleHint = New-StudioLabel -Text 'No snapshot runs after 15 minutes without key
 $smartCard.Controls.Add($idleHint)
 
 $toggleFullscreen = New-StudioToggle -X 20 -Y 132 -Checked $true
+$toggleFullscreen.AccessibleName = 'Pause during fullscreen apps and games'
 $smartCard.Controls.Add($toggleFullscreen)
 $fullscreenLabel = New-StudioLabel -Text 'Pause during fullscreen apps and games' -X 76 -Y 136 -Width 380 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($fullscreenLabel)
 
 $toggleHotkey = New-StudioToggle -X 20 -Y 188 -Checked $true
+$toggleHotkey.AccessibleName = 'Ctrl+Alt+S captures a snapshot anywhere'
 $smartCard.Controls.Add($toggleHotkey)
 $hotkeyLabel = New-StudioLabel -Text 'Ctrl+Alt+S captures a snapshot anywhere' -X 76 -Y 192 -Width 380 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($hotkeyLabel)
@@ -3951,6 +3991,7 @@ $hotkeyHint = New-StudioLabel -Text 'Works while the background app is running. 
 $smartCard.Controls.Add($hotkeyHint)
 
 $toggleEvents = New-StudioToggle -X 20 -Y 260 -Checked $true
+$toggleEvents.AccessibleName = 'Capture workspace and system events'
 $smartCard.Controls.Add($toggleEvents)
 $eventsLabel = New-StudioLabel -Text 'Capture workspace and system events' -X 76 -Y 264 -Width 660 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($eventsLabel)
@@ -3958,6 +3999,7 @@ $eventsHint = New-StudioLabel -Text 'Window changes, lock, sleep and low battery
 $smartCard.Controls.Add($eventsHint)
 
 $toggleHibernate = New-StudioToggle -X 20 -Y 348 -Checked $true
+$toggleHibernate.AccessibleName = 'Checkpoint before sleep or hibernate'
 $smartCard.Controls.Add($toggleHibernate)
 $hibernateLabel = New-StudioLabel -Text 'Checkpoint before sleep or hibernate' -X 76 -Y 352 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($hibernateLabel)
@@ -3965,6 +4007,7 @@ $hibernateHint = New-StudioLabel -Text 'Saves and pins a snapshot before Windows
 $smartCard.Controls.Add($hibernateHint)
 
 $toggleDev = New-StudioToggle -X 20 -Y 404 -Checked $true
+$toggleDev.AccessibleName = 'Capture dev workspaces (VS Code, Cursor, JetBrains, Windows Terminal)'
 $smartCard.Controls.Add($toggleDev)
 $devLabel = New-StudioLabel -Text 'Capture dev workspaces (VS Code, Cursor, JetBrains, Windows Terminal)' -X 76 -Y 408 -Width 660 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $smartCard.Controls.Add($devLabel)
@@ -4018,6 +4061,7 @@ $openLogs.Add_Click({ Open-StudioPath (Get-SRLogDirectory) })
 $storageCard.Controls.Add($openLogs)
 
 $toggleThumbs = New-StudioToggle -X 20 -Y 358 -Checked $false
+$toggleThumbs.AccessibleName = 'Capture window thumbnails'
 $storageCard.Controls.Add($toggleThumbs)
 $thumbsLabel = New-StudioLabel -Text 'Capture window thumbnails' -X 76 -Y 362 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $storageCard.Controls.Add($thumbsLabel)
@@ -4025,6 +4069,7 @@ $thumbsHint = New-StudioLabel -Text 'Stores a small JPEG of each window next to 
 $storageCard.Controls.Add($thumbsHint)
 
 $toggleCompress = New-StudioToggle -X 20 -Y 432 -Checked $false
+$toggleCompress.AccessibleName = 'Gzip snapshot files (smaller disk use)'
 $storageCard.Controls.Add($toggleCompress)
 $compressLabel = New-StudioLabel -Text 'Gzip snapshot files (smaller disk use)' -X 76 -Y 436 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $storageCard.Controls.Add($compressLabel)
@@ -4032,6 +4077,7 @@ $compressHint = New-StudioLabel -Text 'Unchanged moments are skipped automatical
 $storageCard.Controls.Add($compressHint)
 
 $toggleEncrypt = New-StudioToggle -X 20 -Y 506 -Checked $false
+$toggleEncrypt.AccessibleName = 'Encrypt snapshot files (DPAPI)'
 $storageCard.Controls.Add($toggleEncrypt)
 $encryptLabel = New-StudioLabel -Text 'Encrypt snapshot files (DPAPI)' -X 76 -Y 510 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $storageCard.Controls.Add($encryptLabel)
@@ -4039,6 +4085,7 @@ $encryptHint = New-StudioLabel -Text 'Snapshots are sealed with your Windows use
 $storageCard.Controls.Add($encryptHint)
 
 $toggleVDesk = New-StudioToggle -X 20 -Y 588 -Checked $true
+$toggleVDesk.AccessibleName = 'Remember virtual desktops'
 $storageCard.Controls.Add($toggleVDesk)
 $vdeskLabel = New-StudioLabel -Text 'Remember virtual desktops' -X 76 -Y 592 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $storageCard.Controls.Add($vdeskLabel)
@@ -5086,6 +5133,8 @@ function Complete-StudioDiagnosticsWorker {
         if ([string]::IsNullOrWhiteSpace($json)) { throw 'Diagnostics returned no data.' }
         $diag = $json | ConvertFrom-Json
         Render-StudioDiagnostics -Diag $diag
+        Add-StudioFocusKeepScroll -Root $script:Ui.DiagFlow
+        Add-StudioWheelForwardingToPages -Root $script:Ui.DiagFlow
     } catch {
         $script:DiagnosticsDirty = $true
         $script:Ui.DiagHealthTitle.Text = (T 'DiagFailed' 'Diagnostics could not run')
@@ -6031,8 +6080,6 @@ function Show-StudioPage {
             $target.Size = $script:PageHost.ClientSize
         }
         $target.Visible = $true
-        Add-StudioFocusKeepScroll -Root $target
-        Add-StudioWheelForwardingToPages -Root $target
         Layout-StudioPage -Name $Name
         $target.BringToFront()
     } finally {
@@ -6051,6 +6098,10 @@ function Show-StudioPage {
         'Diagnostics' { if ($firstShow -or $script:DiagnosticsDirty) { Start-StudioDiagnosticsRefresh } }
         'About' { Update-StudioAboutData; if ($firstShow) { Reset-StudioAboutFromCache } }
     }
+    # Run the handler pass after the page has built its rows. Dynamic lists
+    # (workspaces, recent snapshots) did not exist when the page was shown.
+    Add-StudioFocusKeepScroll -Root $target
+    Add-StudioWheelForwardingToPages -Root $target
     if ($firstShow) {
         # WinForms can scroll a fresh AutoScroll panel to the last control
         # that was added or focused. Reset after the page's own loading code so
@@ -6091,6 +6142,12 @@ function Test-StudioLayout {
             if ($child.Visible) { $stack.Push($child) }
         }
         $typeName = $current.GetType().FullName
+        if ($typeName -eq 'SessionRecovery.Studio.StudioToggle' -and [string]::IsNullOrWhiteSpace([string]$current.AccessibleName)) {
+            $issues.Add('A11Y      [StudioToggle] has no accessible name')
+        }
+        if (($typeName -eq 'SessionRecovery.Studio.StudioRing' -or $typeName -eq 'SessionRecovery.Studio.StudioStatCard' -or $typeName -eq 'SessionRecovery.Studio.StudioBadge') -and [string]::IsNullOrWhiteSpace([string]$current.AccessibleName)) {
+            $issues.Add(('A11Y      [{0}] has no accessible name' -f $current.GetType().Name))
+        }
         if ($textTypeNames -contains $typeName) {
             $text = ''
             try { $text = [string]$current.Text } catch { }

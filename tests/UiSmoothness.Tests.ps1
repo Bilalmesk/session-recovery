@@ -8,9 +8,14 @@
     one layout pass per snapshot build, and no forced process probes on refresh.
 #>
 BeforeAll {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
     $script:srcRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
     $script:studioText = [System.IO.File]::ReadAllText((Join-Path $script:srcRoot 'Studio-SessionRecovery.ps1'))
     $script:controlsText = [System.IO.File]::ReadAllText((Join-Path $script:srcRoot 'StudioControls.cs'))
+    if (-not ('SessionRecovery.Studio.StudioToggle' -as [type])) {
+        Add-Type -Path (Join-Path $script:srcRoot 'StudioControls.cs') -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing'
+    }
 }
 
 Describe 'Snapshot list smoothness' {
@@ -55,5 +60,42 @@ Describe 'Toggle motion' {
         [bool]($toggle.Value -match '_thumbPosition') | Should -BeTrue
         [bool]($toggle.Value -match 'System\.Windows\.Forms\.Timer') | Should -BeTrue
         [bool]($toggle.Value -match 'StartThumbAnimation') | Should -BeTrue
+    }
+}
+
+Describe 'Wheel target math' {
+    It 'returns a real target for a populated FlowLayoutPanel' {
+        $form = New-Object System.Windows.Forms.Form
+        $form.ShowInTaskbar = $false
+        $form.StartPosition = 'Manual'
+        $form.Location = New-Object System.Drawing.Point(-4000, -4000)
+        $form.Size = New-Object System.Drawing.Size(420, 360)
+        $flow = New-Object System.Windows.Forms.FlowLayoutPanel
+        $flow.AutoScroll = $true
+        $flow.FlowDirection = 'TopDown'
+        $flow.WrapContents = $false
+        $flow.Size = New-Object System.Drawing.Size(400, 300)
+        1..20 | ForEach-Object {
+            $label = New-Object System.Windows.Forms.Label
+            $label.Size = New-Object System.Drawing.Size(380, 60)
+            $label.Text = "Row $_"
+            [void]$flow.Controls.Add($label)
+        }
+        [void]$form.Controls.Add($flow)
+        try {
+            $form.Show()
+            [System.Windows.Forms.Application]::DoEvents()
+            [System.Windows.Forms.Application]::DoEvents()
+            ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, -120)) | Should -Be 90
+            $flow.AutoScrollPosition = New-Object System.Drawing.Point(0, 900)
+            [System.Windows.Forms.Application]::DoEvents()
+            ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, -120)) | Should -Be 917
+            $flow.AutoScrollPosition = New-Object System.Drawing.Point(0, 100000)
+            [System.Windows.Forms.Application]::DoEvents()
+            ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, -120)) | Should -Be ([SessionRecovery.Studio.StudioScroll]::NoTarget)
+        } finally {
+            $form.Close()
+            $form.Dispose()
+        }
     }
 }

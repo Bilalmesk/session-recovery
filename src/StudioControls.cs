@@ -359,7 +359,14 @@ namespace SessionRecovery.Studio
             }
             Rectangle textRect = new Rectangle(46, 0, Width - 52, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textRect, textColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            if (Focused)
+            {
+                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3), textColor, canvas);
+            }
         }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -381,6 +388,21 @@ namespace SessionRecovery.Studio
         public Color OffColor { get { return _offColor; } set { _offColor = value; Invalidate(); } }
         public Color ThumbColor { get { return _thumbColor; } set { _thumbColor = value; Invalidate(); } }
         public Color FocusColor { get { return _focusColor; } set { _focusColor = value; Invalidate(); } }
+
+        // Keep the focus cue inside the client area. Inflating the track pushed
+        // it outside the 46x26 control, so nothing was visible.
+        public Rectangle FocusCueBounds
+        {
+            get { return new Rectangle(0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1)); }
+        }
+
+        // Kept separate so the audit can prove the cue actually paints pixels
+        // inside the control instead of trusting a source string.
+        public void DrawFocusCue(Graphics graphics, Color canvas)
+        {
+            if (graphics == null) return;
+            ControlPaint.DrawFocusRectangle(graphics, FocusCueBounds, _focusColor, canvas);
+        }
 
         public StudioToggle()
         {
@@ -416,8 +438,7 @@ namespace SessionRecovery.Studio
             // keyboard user can see which switch will toggle with Space.
             if (Focused)
             {
-                Rectangle focus = Rectangle.Inflate(track, 3, 3);
-                ControlPaint.DrawFocusRectangle(e.Graphics, focus, _focusColor, canvas);
+                DrawFocusCue(e.Graphics, canvas);
             }
         }
 
@@ -947,6 +968,30 @@ namespace SessionRecovery.Studio
             if (state.Wheel) return false;
             state.Wheel = true;
             return true;
+        }
+    }
+
+    public static class StudioScroll
+    {
+        public const int NoTarget = int.MinValue;
+
+        public static int GetWheelTargetY(ScrollableControl page, int delta)
+        {
+            if (page == null) return NoTarget;
+            int current = Math.Abs(page.AutoScrollPosition.Y);
+            // FlowLayoutPanel keeps AutoScrollMinSize at zero and reports its
+            // real content height in DisplayRectangle, so the old maximum was
+            // always zero and every wheel notch was a no-op there.
+            int content = Math.Max(page.AutoScrollMinSize.Height, page.DisplayRectangle.Height);
+            ScrollProperties vertical = page.VerticalScroll;
+            if (vertical != null && vertical.Maximum > 0)
+            {
+                content = Math.Max(content, vertical.Maximum + 1);
+            }
+            int maximum = Math.Max(0, content - page.ClientSize.Height);
+            int step = delta > 0 ? -90 : 90;
+            int next = Math.Max(0, Math.Min(maximum, current + step));
+            return next == current ? NoTarget : next;
         }
     }
 }
