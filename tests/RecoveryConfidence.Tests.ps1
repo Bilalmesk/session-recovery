@@ -467,6 +467,19 @@ Describe 'Diagnostics confidence' {
         $diag.RecoveryReadiness.Grade | Should -Be 'Critical'
     }
 
+    It 'uses the newest readable snapshot and flags a corrupt newest file' {
+        $dir = Get-SRSnapshotDirectory
+        $old = Join-Path $dir 'session-20261129-150000-000.json'
+        [pscustomobject]@{ schemaVersion = 1; capturedAt = (Get-Date).AddHours(-1).ToString('o'); apps = @(); explorer = @(); browsers = @(); stats = [pscustomobject]@{ apps = 0; folders = 0; browsers = 0; tabs = 0 }; stateHash = 'old' } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $old -Encoding UTF8
+        (Get-Item $old).LastWriteTime = (Get-Date).AddHours(-1)
+        $new = Join-Path $dir 'session-20261129-160000-000.json'
+        Set-Content -LiteralPath $new -Value '{ broken' -Encoding UTF8
+        (Get-Item $new).LastWriteTime = (Get-Date)
+        $diag = Get-SRDiagnostics
+        $diag.LatestSnapshot | Should -Be $old
+        $diag.LatestVerification.Status | Should -Be 'corrupt'
+        @($diag.RecoveryReadiness.Findings.Code) | Should -Contain 'CorruptLatest'
+    }
     It 'includes the latest verification and a readiness object' {
         $path = Join-Path (Get-SRSnapshotDirectory) 'session-20261129-140000-000.json'
         [pscustomobject]@{ schemaVersion = 1; capturedAt = (Get-Date).ToString('o'); apps = @(); explorer = @(); browsers = @(); stats = [pscustomobject]@{ apps = 0; folders = 0; browsers = 0; tabs = 0 }; stateHash = 'x' } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8

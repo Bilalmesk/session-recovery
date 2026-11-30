@@ -6219,8 +6219,11 @@ function Get-SRRecoveryDrill {
             }
         }
 
-        if ($state -eq 'ready' -and $null -ne $RunningCheck) {
-            try { if (& $RunningCheck $exe) { $state = 'already-running' } } catch { }
+        if ($state -eq 'ready') {
+            try {
+                $isRunning = if ($null -ne $RunningCheck) { [bool](& $RunningCheck $exe) } else { [bool](Test-SRExeRunning -ExePath $exe) }
+                if ($isRunning) { $state = 'already-running' }
+            } catch { }
         }
 
         $items.Add([pscustomobject]@{
@@ -11181,6 +11184,15 @@ function Get-SRDiagnostics {
         -Config $config -Paused $pauseState -ScheduleMode $scheduleMode -ConfigValid $configValid `
         -StorageHealth $storageHealth -LastRestore $lastRestoreEntry -Shutdown $shutdown `
         -FreeDiskMB $freeDiskMB -LatestVerification $latestVerification
+
+    if ($null -ne $inventory.NewestReadable) {
+        $latestPath = [string]$inventory.NewestReadable.Path
+        $latestAt = ([datetime]$inventory.NewestReadable.CapturedAt).ToString('o')
+        $latestAgeMinutes = [Math]::Round(((Get-Date) - [datetime]$inventory.NewestReadable.CapturedAt).TotalMinutes, 1)
+    } elseif ($snapshotCount -gt 0) {
+        $latestAt = $null
+        $latestAgeMinutes = $null
+    }
 
     return [pscustomobject]@{
         GeneratedAt              = (Get-Date).ToString('o')
