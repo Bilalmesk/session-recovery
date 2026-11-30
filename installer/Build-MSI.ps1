@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
     Build-MSI.ps1
     Builds the per-user Session Recovery MSI with WiX.
@@ -13,7 +13,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '4.0.0',
+    [string]$Version = '4.0.1',
     [switch]$NoRestore
 )
 
@@ -88,8 +88,15 @@ Session Recovery {0}
 Reopen the apps, File Explorer folders and browser tabs that were open before
 a crash, power cut or unexpected restart.
 
-What's new in 4.0.0
+What's new in 4.0.1
 -------------------
+- Fixed the in-app updater: the Studio no longer terminates itself before
+  msiexec starts. A detached helper waits for the Studio to exit, stops any
+  remaining app instances, and then runs the MSI.
+- Version 4.0.1.
+
+Also in 4.0.0
+--------------
 - Recovery confidence: a 0-100 score with named findings, verified snapshot
   files, a no-launch recovery drill, crash recovery-point context and
   restore receipts that record what actually came back.
