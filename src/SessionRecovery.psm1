@@ -6220,16 +6220,36 @@ function Get-SRRecoveryDrill {
         $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'SnapshotTooOld'; Reason = ('The snapshot is older than the {0}-hour restore limit.' -f $maxAgeHours) })
     }
 
-    $importedNeedsConfirmation = Test-SRImportedSnapshot -Snapshot $snapshot
+    $importedNeedsConfirmation = $false
+    try { $importedNeedsConfirmation = [bool](Test-SRImportedSnapshot -Snapshot $snapshot) } catch { }
     if ($importedNeedsConfirmation) { $warnings++ }
 
-    $plan = New-SRRestorePlan -Snapshot $planSnapshot -All -TabMode $tabMode
+    $plan = $null
+    try {
+        $plan = New-SRRestorePlan -Snapshot $planSnapshot -All -TabMode $tabMode
+    } catch {
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'SnapshotStructureProblem'; Reason = 'The snapshot structure is not readable.'; Detail = $_.Exception.Message })
+        return [pscustomobject]@{
+            Ready = $false; Total = 0; Restorable = 0; Blocked = 0; Warnings = [int]$warnings
+            Items = @(); Blockers = $blockers.ToArray(); DataLossMinutes = 0
+            SnapshotAt = $snapshotAt; Source = $source; NewerUnreadable = $newerUnreadable
+            SkippedFile = $skippedFile; FoldersOnly = $false; ImportedNeedsConfirmation = [bool]$importedNeedsConfirmation
+            GeneratedAt = $Now.ToString('o')
+        }
+    }
     if (-not $restoreBrowsers -or $tabMode -eq 'None') { $plan.browsers = @() }
 
     $apps = @($plan.apps)
     $appBlockedCount = 0
     foreach ($app in $apps) {
         if ($null -eq $app) { continue }
+        if ($null -eq $app.PSObject.Properties['exe']) {
+            $warnings++
+            $blocked++
+            $appBlockedCount++
+            $items.Add([pscustomobject]@{ Kind = 'app'; Name = ''; State = 'blocked'; Reason = 'SnapshotStructureProblem'; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+            continue
+        }
         $exe = [string]$app.exe
         $name = [string]$app.name
         if ([string]::IsNullOrWhiteSpace($name)) { $name = Split-Path -Leaf $exe }
@@ -6380,7 +6400,9 @@ function Get-SRRecoveryDrill {
             }
         }
         if ($state -eq 'ready') { $restorable++ }
-        $items.Add([pscustomobject]@{ Kind = 'dev'; Name = [string]$workspace.tool; State = $state; Reason = $reason; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+        $toolName = ''
+        try { $toolName = [string]$workspace.tool } catch { }
+        $items.Add([pscustomobject]@{ Kind = 'dev'; Name = $toolName; State = $state; Reason = $reason; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
     }
 
     foreach ($session in @($plan.remote)) {
