@@ -8362,15 +8362,19 @@ function Save-SRSnapshot {
             throw
         }
         # Read-back verification: a truncated or unreadable file must be visible
-        # in the log instead of silently becoming the newest snapshot.
-        try {
-            $readBack = Get-SRSnapshotVerification -Path $path
-            if ([string]$readBack.Status -ne 'verified') {
-                $reason = (@($readBack.Issues) | ForEach-Object { $_.Code + ': ' + $_.Detail }) -join '; '
-                Write-SRLog -Level ERROR -Message ("Snapshot read-back verification failed: {0} ({1})" -f $path, $reason)
+        # in the log instead of silently becoming the newest snapshot. Shutdown
+        # captures skip it: Windows may terminate the worker at any moment, and
+        # the marker must be completed before anything optional runs.
+        if (-not $Shutdown) {
+            try {
+                $readBack = Get-SRSnapshotVerification -Path $path
+                if ([string]$readBack.Status -ne 'verified') {
+                    $reason = (@($readBack.Issues) | ForEach-Object { $_.Code + ': ' + $_.Detail }) -join '; '
+                    Write-SRLog -Level ERROR -Message ("Snapshot read-back verification failed: {0} ({1})" -f $path, $reason)
+                }
+            } catch {
+                Write-SRLog -Level WARN -Message ("Snapshot read-back verification could not run: {0}" -f $_.Exception.Message)
             }
-        } catch {
-            Write-SRLog -Level WARN -Message ("Snapshot read-back verification could not run: {0}" -f $_.Exception.Message)
         }
         # Same policy as the cleanup button. Passing the settings here is what
         # actually builds hourly and daily history; before this the automatic
