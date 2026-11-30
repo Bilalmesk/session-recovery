@@ -5684,7 +5684,9 @@ function Get-SRSnapshotVerification {
         try {
             $snapshot = Read-SRSnapshotFile -Path $file.FullName
         } catch {
-            $issues.Add([pscustomobject]@{ Code = 'InvalidJson'; Severity = 'corrupt'; Detail = $_.Exception.Message })
+            $isDpapi = ($bytes.Length -ge 5 -and $bytes[0] -eq 0x53 -and $bytes[1] -eq 0x52 -and $bytes[2] -eq 0x44 -and $bytes[3] -eq 0x50 -and $bytes[4] -eq 0x31)
+            $detail = if ($isDpapi) { 'The DPAPI-encrypted snapshot cannot be read by this Windows account.' } else { $_.Exception.Message }
+            $issues.Add([pscustomobject]@{ Code = 'InvalidJson'; Severity = 'corrupt'; Detail = $detail })
         }
     }
 
