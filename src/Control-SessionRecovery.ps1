@@ -19,11 +19,14 @@
       powershell ... -Command undo-restore
       powershell ... -Command storage-health
       powershell ... -Command storage-cleanup
+      powershell ... -Command confidence
+      powershell ... -Command drill
+      powershell ... -Command verify
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('snapshot', 'pause', 'resume', 'status', 'restore-latest', 'undo-restore', 'workspace-save', 'workspace-restore', 'workspace-delete', 'workspaces', 'storage-health', 'storage-cleanup')]
+    [ValidateSet('snapshot', 'pause', 'resume', 'status', 'restore-latest', 'undo-restore', 'workspace-save', 'workspace-restore', 'workspace-delete', 'workspaces', 'storage-health', 'storage-cleanup', 'confidence', 'drill', 'verify')]
     [string]$Command,
     [string]$Name = ''
 )
@@ -113,6 +116,63 @@ switch ($Command) {
     'storage-cleanup' {
         $result = Invoke-SRStorageCleanup
         Write-Output ('Cleanup finished: {0} removed, {1} quarantined, {2} old snapshot(s) retired by retention, {3:N1} KB freed.' -f $result.RemovedCount, $result.QuarantinedCount, $result.RetentionRemoved, ($result.BytesFreed / 1KB))
+    }
+    'confidence' {
+        $diag = Get-SRDiagnostics
+        $readiness = $diag.RecoveryReadiness
+        Write-Output 'Session Recovery confidence'
+        Write-Output ('  Score: {0}' -f [int]$readiness.Score)
+        Write-Output ('  Grade: {0}' -f [string]$readiness.Grade)
+        foreach ($finding in @($readiness.Findings)) {
+            if ($null -eq $finding) { continue }
+            Write-Output ('  {0}: {1}' -f $finding.Severity, $finding.Code)
+        }
+        if ($null -ne $diag.CrashInsight -and [bool]$diag.CrashInsight.IsRecent) {
+            if ([bool]$diag.CrashInsight.Available) {
+                Write-Output ('  Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).' -f [double]$diag.CrashInsight.LossMinutes)
+            } elseif ([string]$diag.CrashInsight.Reason -eq 'NoSnapshotBeforeCrash') {
+                Write-Output '  Last crash: no snapshot before it (event time written at next boot).'
+            }
+        }
+    }
+    'drill' {
+        $drill = Get-SRRecoveryDrill
+        Write-Output 'Session Recovery recovery drill'
+        if (-not $drill.Ready) {
+            if (@($drill.Blockers | Where-Object { $_.Code -eq 'NoReadableSnapshot' }).Count -gt 0) {
+                Write-Output '  No readable snapshot is available to check.'
+            } else {
+                Write-Output '  Not ready.'
+            }
+        } else {
+            Write-Output '  Ready.'
+        }
+        Write-Output ('  Restorable: {0} of {1} item(s); {2} blocked; {3} warning(s)' -f [int]$drill.Restorable, [int]$drill.Total, [int]$drill.Blocked, [int]$drill.Warnings)
+        Write-Output ('  Data-loss exposure: about {0} minute(s) since the snapshot.' -f [double]$drill.DataLossMinutes)
+        if ([bool]$drill.NewerUnreadable -and -not [string]::IsNullOrWhiteSpace([string]$drill.SkippedFile)) {
+            Write-Output ('  The newest snapshot file is unreadable; using the newest readable one instead ({0}).' -f (Split-Path -Leaf ([string]$drill.SkippedFile)))
+        }
+        if ([bool]$drill.ImportedNeedsConfirmation) {
+            Write-Output '  Imported snapshot: confirm it before an unattended restore.'
+        }
+        foreach ($blocker in @($drill.Blockers)) {
+            if ($null -ne $blocker) { Write-Output ('  blocker: {0}' -f $blocker.Reason) }
+        }
+        foreach ($item in @($drill.Items | Where-Object { ($_.State -ne 'ready' -and $_.State -ne 'already-running') -or [int]$_.MissingDocuments -gt 0 } | Select-Object -First 8)) {
+            $detail = [string]$item.Reason
+            if ([int]$item.MissingDocuments -gt 0) { $detail = ('{0}; {1} document(s) missing' -f $detail, [int]$item.MissingDocuments) }
+            Write-Output ('  {0}: {1} ({2})' -f $item.State, $item.Name, $detail)
+        }
+    }
+    'verify' {
+        $store = Get-SRSnapshotStoreVerification
+        Write-Output 'Session Recovery snapshot verification'
+        Write-Output ('  Snapshots: {0}' -f [int]$store.Total)
+        Write-Output ('  {0} verified, {1} warning(s), {2} corrupt' -f [int]$store.Verified, [int]$store.Warnings, [int]$store.Corrupt)
+        foreach ($item in @($store.Items | Where-Object { $_.Status -ne 'verified' })) {
+            if ($null -eq $item) { continue }
+            Write-Output ('  {0}: {1}' -f $item.Status, $item.Name)
+        }
     }
 }
 

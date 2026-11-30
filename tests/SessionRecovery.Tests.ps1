@@ -170,6 +170,43 @@ Describe 'String tables' {
         }
     }
 
+    It 'exposes the 4.0 confidence keys in every language' {
+        $english = Get-SRStrings -Language 'en'
+        $keys = @('HeroScoreCaption', 'HeroScoreProvisional', 'BadgeAtRisk', 'DiagConfidenceTitle',
+            'DiagConfidenceDesc', 'DiagScoreCaption', 'DiagConfidenceExcellent', 'DiagConfidenceGood', 'DiagConfidenceFair',
+            'DiagConfidencePoor', 'DiagConfidenceCritical', 'DiagConfidenceNoFindings', 'DiagDrillTitle',
+            'DiagDrillDesc', 'DiagDrillRun', 'DiagDrillVerify', 'DiagDrillNotRun', 'DiagDrillReady',
+            'DiagDrillNotReady', 'DiagDrillMissing', 'DiagDrillFoldersOnly', 'DiagVerifyResult',
+            'DiagVerifyNone', 'CrashRecoveryPoint', 'CrashNoRecoveryPoint', 'RestoreVerified',
+            'RestoreNoTargets', 'RestoreNotChecked', 'RestoreCheckFailed', 'RestoreHistoryVerified',
+            'RestoreHistoryNoProcessTargets', 'RestoreHistoryNotChecked', 'FindingNoSnapshots',
+            'FindingCorruptLatest', 'FindingSnapshotWarning', 'FindingStaleSnapshot',
+            'FindingVeryStaleSnapshot', 'FindingBeyondRestoreAge', 'FindingPaused',
+            'FindingBackgroundStopped', 'FindingConfigInvalid', 'FindingStorageIssues',
+            'FindingLowDisk', 'FindingLowDiskCritical', 'FindingLastRestoreFailed',
+            'FindingRestoreIncomplete', 'FindingNoRestoreTest', 'DiagDrillReadyWarnings',
+            'DiagDrillDocumentsMissing', 'DiagDrillImported', 'DiagDrillFailed', 'DiagVerifyFailed',
+            'HeroNoReadableSnapshot', 'DrillReasonMissingExecutable', 'DrillReasonUnsafePath',
+            'DrillReasonUnsafeExecutable', 'DrillReasonUnsafeArguments', 'DrillReasonSomeDocumentsMissing',
+            'DrillReasonMissingFolder', 'DrillReasonMissingBrowserExecutable', 'DrillReasonNoTabsCaptured',
+            'DrillReasonMissingWorkspaceFolder', 'DrillReasonTerminalMissing', 'DrillReasonRemoteClientMissing',
+            'DrillReasonSnapshotTooOld', 'DrillReasonAllApplicationsMissing', 'DrillReasonNoRestorableTargets',
+            'DrillReasonNoReadableSnapshot', 'DrillReasonSnapshotStructureProblem', 'DrillReasonImportedSnapshot')
+        foreach ($language in @('en', 'ar', 'fr', 'es', 'de', 'pt', 'ru', 'zh', 'tr')) {
+            $strings = Get-SRStrings -Language $language
+            foreach ($key in $keys) {
+                $strings[$key] | Should -Not -BeNullOrEmpty -Because "$language should translate '$key'"
+            }
+            foreach ($key in @('DiagDrillReady', 'DiagDrillNotReady', 'DiagDrillMissing', 'DiagVerifyResult',
+                    'CrashRecoveryPoint', 'RestoreVerified', 'RestoreHistoryVerified', 'FindingStaleSnapshot',
+                    'FindingVeryStaleSnapshot', 'FindingBeyondRestoreAge', 'FindingStorageIssues',
+                    'FindingLowDisk', 'FindingLowDiskCritical', 'FindingRestoreIncomplete',
+                    'DiagDrillReadyWarnings', 'DiagDrillDocumentsMissing')) {
+                $strings[$key] | Should -Match '\{0\}' -Because "$language must keep the '$key' placeholder"
+            }
+        }
+    }
+
     It 'falls back to English for unknown languages' {        $strings = Get-SRStrings -Language 'xx'
         $strings.NavDashboard | Should -Be 'Dashboard'
     }

@@ -141,18 +141,33 @@ function Get-RSRestoreSource {
 }
 
 function Save-RSRestoreHistory {
-    param($Entry, $Checkpoint, [object[]]$Results, [string]$Source, [string]$Status = 'completed')
+    param($Entry, $Checkpoint, [object[]]$Results, [string]$Source, [string]$Status = 'completed', $Verification = $null)
     $started = 0
     $failed = 0
-    foreach ($result in @($Results)) {
-        if ($null -eq $result) { continue }
-        if ([bool]$result.Started) { $started++ } else { $failed++ }
-    }
+    $counts = Get-SRRestoreResultCounts -Results @($Results)
+    $started = [int]$counts.Started
+    $failed = [int]$counts.Failed
     $checkpointPath = ''
     if ($null -ne $Checkpoint) { $checkpointPath = [string]$Checkpoint.Path }
     $snapshotAt = ''
     try { $snapshotAt = ([datetime]$Entry.CapturedAt).ToString('o') } catch { }
-    [void](Add-SRRestoreHistory -SnapshotPath ([string]$Entry.Path) -SnapshotAt $snapshotAt -Source $Source -Started $started -Failed $failed -CheckpointPath $checkpointPath -Status $Status)
+
+    $verified = $false
+    $verificationStatus = ''
+    $expected = 0
+    $verifiedCount = 0
+    $missingTargets = @()
+    $verifiedAt = ''
+    if ($null -ne $Verification) {
+        try { $verified = ([string]$Verification.Status -eq 'verified') } catch { }
+        try { $verificationStatus = [string]$Verification.Status } catch { }
+        try { $expected = [int]$Verification.Expected } catch { }
+        try { $verifiedCount = [int]$Verification.Verified } catch { }
+        try { $missingTargets = @($Verification.Missing) } catch { }
+        try { $verifiedAt = [string]$Verification.VerifiedAt } catch { }
+    }
+
+    [void](Add-SRRestoreHistory -SnapshotPath ([string]$Entry.Path) -SnapshotAt $snapshotAt -Source $Source -Started $started -Failed $failed -CheckpointPath $checkpointPath -Status $Status -Verified $verified -VerificationStatus $verificationStatus -Expected $expected -VerifiedCount $verifiedCount -MissingTargets $missingTargets -VerifiedAt $verifiedAt)
 }
 
 function Get-RSPlanStats {
@@ -666,7 +681,20 @@ if ($NoUI -or -not [Environment]::UserInteractive) {
             Write-SRLog -Level $level -Message ([string]$result.Message)
             Write-Output ([string]$result.Message)
         }
-        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @($results) -Source $restoreSource
+        $verification = $null
+        try { $verification = Wait-SRRestoreVerification -Plan $planAll -Results @($results) -TimeoutSeconds 12 } catch { }
+        if ($null -ne $verification) {
+            $receipt = if ([string]$verification.Status -eq 'no-targets') {
+                (T 'RestoreNoTargets' 'No process targets to verify.')
+            } elseif ([string]$verification.Status -eq 'unverified') {
+                (T 'RestoreCheckFailed' 'Restore check could not run.')
+            } else {
+                ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f [int]$verification.Verified, [int]$verification.Expected)
+            }
+            Write-Output $receipt
+            Write-SRLog -Message $receipt
+        }
+        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @($results) -Source $restoreSource -Verification $verification
     } catch {
         Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @() -Source $restoreSource -Status 'failed'
         Write-SRLog -Level ERROR -Message "Non-interactive restore failed: $($_.Exception.Message)"
@@ -738,7 +766,7 @@ $script:FontTitle = New-Object System.Drawing.Font('Segoe UI Semibold', 19)
 $script:FontMono = New-Object System.Drawing.Font('Consolas', 8.25)
 $script:FontMonoSmall = New-Object System.Drawing.Font('Consolas', 7.5)
 
-$script:AppVersion = '3.1.0'
+$script:AppVersion = '4.0.0'
 $hostCandidates = @()
 if ($env:SESSIONRECOVERY_HOST_EXE) { $hostCandidates += $env:SESSIONRECOVERY_HOST_EXE }
 $hostCandidates += (Join-Path $PSScriptRoot 'SessionRecovery.exe')
@@ -1808,6 +1836,7 @@ $restoreButton.Add_Click({
 
     $results = @()
     $failure = $null
+    $verification = $null
     try {
         Write-SRLog -Message ('Interactive restore started from {0} (tab mode {1}).' -f $entry.Path, $mode)
         $results = @(Invoke-SRRestore -Plan $plan -Force:$forceCheck.Checked -Progress $progressCallback)
@@ -1815,13 +1844,31 @@ $restoreButton.Add_Click({
             $level = if ($result.Started) { 'INFO' } else { 'WARN' }
             Write-SRLog -Level $level -Message ([string]$result.Message)
         }
-        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource
+        $verificationProgress = {
+            param([int]$Verified, [int]$Expected)
+            $statusLabel.Text = ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f $Verified, $Expected)
+            [System.Windows.Forms.Application]::DoEvents()
+        }
+        try { $verification = Wait-SRRestoreVerification -Plan $plan -Results @($results) -TimeoutSeconds 12 -Progress $verificationProgress } catch { }
+        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource -Verification $verification
     } catch {
         $failure = $_.Exception.Message
         Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource -Status 'failed'
         Write-SRLog -Level ERROR -Message "Interactive restore failed: $failure"
     } finally {
         $script:rsRestoring = $false
+    }
+
+    if ($null -ne $verification) {
+        $receiptMessage = if ([string]$verification.Status -eq 'no-targets') {
+            (T 'RestoreNoTargets' 'No process targets to verify.')
+        } elseif ([string]$verification.Status -eq 'unverified') {
+            (T 'RestoreCheckFailed' 'Restore check could not run.')
+        } else {
+            ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f [int]$verification.Verified, [int]$verification.Expected)
+        }
+        $receiptOk = ([string]$verification.Status -eq 'verified' -or [string]$verification.Status -eq 'no-targets')
+        $results += [pscustomobject]@{ Target = ''; Started = [bool]$receiptOk; Message = $receiptMessage }
     }
 
     # The unsaved-work radar's payoff: tell the user exactly which restored

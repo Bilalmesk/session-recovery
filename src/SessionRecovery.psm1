@@ -1903,10 +1903,10 @@ function Start-SRApplication {
     # the network just to discover that it is blocked.
     $executableCheck = Test-SRRestoreExecutable -Path $exePath
     if (-not $executableCheck.Ok) {
-        return [pscustomobject]@{ Started = $false; Message = ("Blocked unsafe program {0}: {1}" -f $appName, $executableCheck.Reason); App = $App }
+        return [pscustomobject]@{ Started = $false; Message = ("Blocked unsafe program {0}: {1}" -f $appName, $executableCheck.Reason); App = $App; Disposition = 'skipped' }
     }
     if (-not $exePath -or -not (Test-Path -LiteralPath $exePath)) {
-        return [pscustomobject]@{ Started = $false; Message = "Missing executable: $exePath"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Missing executable: $exePath"; App = $App; Disposition = 'skipped' }
     }
 
     # Never replay terminal/shell windows. A saved cmd.exe or PowerShell
@@ -1915,18 +1915,29 @@ function Start-SRApplication {
     $leaf = [System.IO.Path]::GetFileNameWithoutExtension($exePath).ToLowerInvariant()
     $appNameLower = $appName.ToLowerInvariant()
     if ($consoleHosts -contains $leaf -or $consoleHosts -contains $appNameLower) {
-        return [pscustomobject]@{ Started = $false; Message = "Skipped console window: $appName"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Skipped console window: $appName"; App = $App; Disposition = 'skipped' }
     }
 
     $argumentsProperty = $App.PSObject.Properties['args']
     $savedArguments = if ($null -ne $argumentsProperty -and $null -ne $argumentsProperty.Value) { @($argumentsProperty.Value) } else { @() }
-    $argumentCheck = Test-SRRestoreArgumentList -Arguments $savedArguments
-    if (-not $argumentCheck.Ok) {
-        return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App }
+    $documentLaunch = Get-SRDocumentLaunchArguments -App $App -BaseArguments $savedArguments
+    $hasDocuments = [bool]$documentLaunch.HasDocuments
+    $argumentCheck = $null
+    if (-not $hasDocuments) {
+        $argumentCheck = Test-SRRestoreArgumentList -Arguments $savedArguments
+        if (-not $argumentCheck.Ok) {
+            if ([bool]$documentLaunch.Supported -and [int]$documentLaunch.MissingCount -gt 0) {
+                # Documents were captured but none still exist. The editor can
+                # still return bare rather than being dropped entirely.
+                $argumentCheck = [pscustomobject]@{ Ok = $true; Arguments = @(); Reason = '' }
+            } else {
+                return [pscustomobject]@{ Started = $false; Message = ("Skipped unsafe arguments for {0}: {1}" -f $appName, $argumentCheck.Reason); App = $App; Disposition = 'skipped' }
+            }
+        }
     }
 
-    if (-not $Force -and (Test-SRExeRunning -ExePath $exePath)) {
-        return [pscustomobject]@{ Started = $false; Message = "Already running: $appName"; App = $App }
+    if (-not $Force -and -not $hasDocuments -and (Test-SRExeRunning -ExePath $exePath)) {
+        return [pscustomobject]@{ Started = $false; Message = "Already running: $appName"; App = $App; Disposition = 'already-running' }
     }
 
     # Snapshots can predate startMinimized; a bare read throws under
@@ -1938,9 +1949,10 @@ function Start-SRApplication {
     try {
         # A captured media entry (playing video) replaces the plain command
         # line so the player reopens the same file at the saved position.
-        $launchArguments = @($argumentCheck.Arguments)
+        # Captured documents are the stronger signal for the two editors.
+        $launchArguments = if ($hasDocuments) { @($documentLaunch.Arguments) } else { @($argumentCheck.Arguments) }
         $mediaProperty = $App.PSObject.Properties['media']
-        if ($null -ne $mediaProperty -and $null -ne $mediaProperty.Value) {
+        if (-not $hasDocuments -and $null -ne $mediaProperty -and $null -ne $mediaProperty.Value) {
             $mediaArguments = Get-SRMediaLaunchArguments -ExePath $exePath -Media $mediaProperty.Value
             if ($null -ne $mediaArguments) { $launchArguments = $mediaArguments }
         }
@@ -1979,24 +1991,27 @@ function Start-SRApplication {
                 }
             }
         }
-        return [pscustomobject]@{ Started = $true; Message = "Started: $appName"; App = $App }
+        $message = "Started: $appName"
+        if ($hasDocuments) { $message = ('{0} ({1} document(s))' -f $message, [int]$documentLaunch.DocumentCount) }
+        if ([int]$documentLaunch.MissingCount -gt 0) { $message = ('{0} ({1} document(s) missing)' -f $message, [int]$documentLaunch.MissingCount) }
+        return [pscustomobject]@{ Started = $true; Message = $message; App = $App; Disposition = 'started' }
     } catch {
-        return [pscustomobject]@{ Started = $false; Message = "Failed to start ${appName}: $($_.Exception.Message)"; App = $App }
+        return [pscustomobject]@{ Started = $false; Message = "Failed to start ${appName}: $($_.Exception.Message)"; App = $App; Disposition = 'failed' }
     }
 }
 
 function Open-SRFolder {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
-        return [pscustomobject]@{ Started = $false; Message = "Missing folder: $Path" }
+        return [pscustomobject]@{ Started = $false; Message = "Missing folder: $Path"; Disposition = 'no-process' }
     }
     try {
         # The returned Process is only needed by Start-SRApplication; every
         # other caller must discard it or it leaks into the pipeline output.
         [void](Start-SRDetached -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments @($Path))
-        return [pscustomobject]@{ Started = $true; Message = "Opened: $Path" }
+        return [pscustomobject]@{ Started = $true; Message = "Opened: $Path"; Disposition = 'no-process' }
     } catch {
-        return [pscustomobject]@{ Started = $false; Message = "Failed to open ${Path}: $($_.Exception.Message)" }
+        return [pscustomobject]@{ Started = $false; Message = "Failed to open ${Path}: $($_.Exception.Message)"; Disposition = 'no-process' }
     }
 }
 
@@ -2156,6 +2171,181 @@ function Get-SRLaunchOrder {
     )
 }
 
+function Get-SRNotepadPlusDocuments {
+    # Reads the open-file list from Notepad++'s own session.xml. Only called
+    # while Notepad++ is running, because a stale session file would otherwise
+    # reopen documents the user already closed.
+    param(
+        [string]$Path = '',
+        [scriptblock]$ProcessCheck = $null
+    )
+    if ([string]::IsNullOrWhiteSpace($Path)) { $Path = Join-Path $env:APPDATA 'Notepad++\session.xml' }
+    if ($null -ne $ProcessCheck) {
+        try { if (-not (& $ProcessCheck)) { return @() } } catch { return @() }
+    } else {
+        if (-not (Get-Process -Name 'notepad++' -ErrorAction SilentlyContinue)) { return @() }
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+
+    $documents = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    try {
+        [xml]$session = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        foreach ($node in @($session.SelectNodes('//File[@filename]'))) {
+            $file = [string]$node.filename
+            if ([string]::IsNullOrWhiteSpace($file)) { continue }
+            try { $file = [System.IO.Path]::GetFullPath($file) } catch { continue }
+            $local = Test-SRLocalFixedPath -Path $file
+            if (-not $local.Ok) { continue }
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            if ($seen.Add($file)) {
+                $documents.Add($file)
+                if ($documents.Count -ge 50) { break }
+            }
+        }
+    } catch {
+        Write-SRLog -Level DEBUG -Message ("Could not read the Notepad++ session: {0}" -f $_.Exception.Message)
+    }
+    return $documents.ToArray()
+}
+
+function Get-SRSublimeDocuments {
+    # Reads the open-file list from Sublime Text's session JSON. The file is
+    # parsed with a narrow regex because Sublime sessions are JSON-like and
+    # can be large; only file paths are needed.
+    param(
+        [string[]]$Paths = @(),
+        [scriptblock]$ProcessCheck = $null
+    )
+    if ($null -ne $ProcessCheck) {
+        try { if (-not (& $ProcessCheck)) { return @() } } catch { return @() }
+    } else {
+        if (-not (Get-Process -Name 'sublime_text' -ErrorAction SilentlyContinue)) { return @() }
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $Paths -and @($Paths).Count -gt 0) {
+        foreach ($path in @($Paths)) { if (-not [string]::IsNullOrWhiteSpace([string]$path)) { $candidates.Add([string]$path) } }
+    } else {
+        $roots = @(Get-ChildItem -LiteralPath $env:APPDATA -Directory -Filter 'Sublime Text*' -ErrorAction SilentlyContinue)
+        foreach ($root in $roots) {
+            foreach ($name in @('Auto Save Session.sublime_session', 'Session.sublime_session')) {
+                $candidate = Join-Path $root.FullName ('Local\' + $name)
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidates.Add($candidate) }
+            }
+        }
+    }
+
+    $documents = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $candidates) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        try {
+            $text = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+            foreach ($match in [regex]::Matches($text, '"file"\s*:\s*"((?:[^"\\]|\\.)*)"')) {
+                $file = [regex]::Unescape($match.Groups[1].Value)
+                if ([string]::IsNullOrWhiteSpace($file)) { continue }
+                try { $file = [System.IO.Path]::GetFullPath($file) } catch { continue }
+                $local = Test-SRLocalFixedPath -Path $file
+                if (-not $local.Ok) { continue }
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+                if ($seen.Add($file)) {
+                    $documents.Add($file)
+                    if ($documents.Count -ge 50) { break }
+                }
+            }
+        } catch {
+            Write-SRLog -Level DEBUG -Message ("Could not read a Sublime session: {0}" -f $_.Exception.Message)
+        }
+        if ($documents.Count -ge 50) { break }
+    }
+    return $documents.ToArray()
+}
+
+function Get-SRDocumentLaunchArguments {
+    # The document set is the restore payload for the two supported editors.
+    # Every path is validated as a local file before it can become an argument;
+    # the total command line stays below the Windows budget.
+    param(
+        [Parameter(Mandatory = $true)]$App,
+        [string[]]$BaseArguments = @(),
+        [scriptblock]$PathTest = $null
+    )
+    $base = @($BaseArguments)
+    $exe = ''
+    try { $exe = [string]$App.exe } catch { }
+    $leaf = ''
+    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+        try { $leaf = [System.IO.Path]::GetFileNameWithoutExtension($exe).ToLowerInvariant() } catch { }
+    }
+    $supported = ($leaf -eq 'notepad++' -or $leaf -eq 'sublime_text')
+    if (-not $supported) {
+        return [pscustomobject]@{ Supported = $false; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = 0 }
+    }
+
+    $documentsProperty = $App.PSObject.Properties['documents']
+    if ($null -eq $documentsProperty -or $null -eq $documentsProperty.Value) {
+        return [pscustomobject]@{ Supported = $true; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = 0 }
+    }
+
+    $check = Test-SRDocumentPaths -Documents @($documentsProperty.Value) -PathTest $PathTest
+    $arguments = New-Object System.Collections.Generic.List[string]
+    $totalChars = 0
+    $dropped = 0
+    foreach ($document in @($check.Valid)) {
+        $length = ([string]$document).Length + 3
+        if (($totalChars + $length) -gt 7000) { $dropped++; continue }
+        $arguments.Add([string]$document)
+        $totalChars += $length
+        if ($arguments.Count -ge 50) { break }
+    }
+
+    $missing = @($check.Missing).Count + @($check.Blocked).Count + $dropped
+    if ($arguments.Count -eq 0) {
+        return [pscustomobject]@{ Supported = $true; HasDocuments = $false; Arguments = $base; DocumentCount = 0; MissingCount = [int]$missing }
+    }
+    return [pscustomobject]@{
+        Supported = $true
+        HasDocuments = $true
+        Arguments = $arguments.ToArray()
+        DocumentCount = [int]$arguments.Count
+        MissingCount = [int]$missing
+    }
+}
+
+function Remove-SRExcludedDocuments {
+    # Prunes document paths that match the user's excludeFolders rules before a
+    # snapshot is written. This is the privacy boundary for the new field.
+    param(
+        [object[]]$Apps = @(),
+        [string[]]$ExcludeFolders = @()
+    )
+    $patterns = @($ExcludeFolders | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ($patterns.Count -eq 0) { return @($Apps) }
+    foreach ($app in @($Apps)) {
+        if ($null -eq $app) { continue }
+        $property = $app.PSObject.Properties['documents']
+        if ($null -eq $property -or $null -eq $property.Value) { continue }
+        $kept = @($property.Value | Where-Object {
+            $document = [string]$_
+            if (Test-SRPatternMatch -Patterns $patterns -Values @($document)) { return $false }
+            foreach ($pattern in $patterns) {
+                $folder = ([string]$pattern).Trim()
+                if ($folder -match '[\*\?]') { continue }
+                $folder = $folder.TrimEnd('\')
+                if ([string]::IsNullOrWhiteSpace($folder)) { continue }
+                if ($document.StartsWith(($folder + '\'), [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $document.Equals($folder, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    return $false
+                }
+            }
+            return $true
+        })
+        $app | Add-Member -NotePropertyName documents -NotePropertyValue $kept -Force
+    }
+    return @($Apps)
+}
+
 function Get-SRApplications {
     param(
         [Parameter(Mandatory = $true)]$Windows,
@@ -2267,6 +2457,32 @@ function Get-SRApplications {
                 height    = [int]$source.height
                 maximized = [bool]$source.maximized
             })
+        }
+    }
+
+    $notepadLoaded = $false
+    $notepadDocuments = @()
+    $sublimeLoaded = $false
+    $sublimeDocuments = @()
+    foreach ($entry in $groups.Values) {
+        $entryLeaf = ''
+        try { $entryLeaf = [System.IO.Path]::GetFileNameWithoutExtension([string]$entry.exe).ToLowerInvariant() } catch { }
+        if ($entryLeaf -eq 'notepad++') {
+            if (-not $notepadLoaded) {
+                $notepadDocuments = @(Get-SRNotepadPlusDocuments)
+                $notepadLoaded = $true
+            }
+            if (@($notepadDocuments).Count -gt 0) {
+                $entry | Add-Member -NotePropertyName documents -NotePropertyValue @($notepadDocuments) -Force
+            }
+        } elseif ($entryLeaf -eq 'sublime_text') {
+            if (-not $sublimeLoaded) {
+                $sublimeDocuments = @(Get-SRSublimeDocuments)
+                $sublimeLoaded = $true
+            }
+            if (@($sublimeDocuments).Count -gt 0) {
+                $entry | Add-Member -NotePropertyName documents -NotePropertyValue @($sublimeDocuments) -Force
+            }
         }
     }
 
@@ -5159,6 +5375,16 @@ function Get-SRSnapshotStateHash {
             if ($null -ne $unsavedProperty) { $unsaved = [int]$unsavedProperty.Value }
         } catch { }
         $parts.Add('a:' + [string]$app.exe + ':' + @($app.windows).Count + ':' + $unsaved)
+        # Open documents are part of the work context. Without them, opening a
+        # file in an already-running editor leaves every other fingerprint
+        # component unchanged and periodic capture skips the new document set.
+        try {
+            $documentsProperty = $app.PSObject.Properties['documents']
+            if ($null -ne $documentsProperty -and $null -ne $documentsProperty.Value) {
+                $documents = @($documentsProperty.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Sort-Object)
+                if ($documents.Count -gt 0) { $parts.Add('o:' + ($documents -join '|')) }
+            }
+        } catch { }
         # The restore block is what actually places the main window. Without
         # it, moving, resizing or maximizing the only changed window produced
         # the same fingerprint and periodic capture skipped the new position.
@@ -5292,6 +5518,935 @@ function Get-SRSnapshotFiles {
     # Both plain and gzip snapshots, newest first.
     return @(Get-ChildItem -LiteralPath $script:SRSnapshotDir -Filter 'session-*.json*' -File -ErrorAction SilentlyContinue |
         Sort-Object -Property LastWriteTime -Descending)
+}
+
+$script:SRVerificationCache = @{}
+
+function Reset-SRVerificationCache {
+    $script:SRVerificationCache = @{}
+}
+
+function Test-SRSnapshotShape {
+    # Structural validation only: this function never reads or writes files.
+    # A missing or unparseable capturedAt is corrupt because the rest of the
+    # product cannot order or display the snapshot; everything else is a
+    # warning so a mostly usable snapshot is still recoverable.
+    param([AllowNull()]$Snapshot)
+    $issues = New-Object System.Collections.Generic.List[object]
+    if ($null -eq $Snapshot) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingSnapshot'; Severity = 'corrupt'; Detail = 'The snapshot is empty.' })
+        return [pscustomobject]@{
+            Status = 'corrupt'
+            Issues = $issues.ToArray()
+            Counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+        }
+    }
+
+    $capturedAtProperty = $Snapshot.PSObject.Properties['capturedAt']
+    if ($null -eq $capturedAtProperty -or [string]::IsNullOrWhiteSpace([string]$capturedAtProperty.Value)) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingCapturedAt'; Severity = 'corrupt'; Detail = 'The snapshot has no capturedAt timestamp.' })
+    } else {
+        $captured = [datetime]::MinValue
+        if (-not [datetime]::TryParse([string]$capturedAtProperty.Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$captured)) {
+            $issues.Add([pscustomobject]@{ Code = 'InvalidCapturedAt'; Severity = 'corrupt'; Detail = 'capturedAt is not a valid date and time.' })
+        } elseif ($captured -gt (Get-Date).AddMinutes(5)) {
+            $issues.Add([pscustomobject]@{ Code = 'FutureCapturedAt'; Severity = 'warning'; Detail = 'capturedAt is in the future.' })
+        }
+    }
+
+    $schemaProperty = $Snapshot.PSObject.Properties['schemaVersion']
+    if ($null -eq $schemaProperty) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingSchemaVersion'; Severity = 'warning'; Detail = 'The snapshot has no schemaVersion.' })
+    }
+
+    $stateHashProperty = $Snapshot.PSObject.Properties['stateHash']
+    if ($null -eq $stateHashProperty -or [string]::IsNullOrWhiteSpace([string]$stateHashProperty.Value)) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingStateHash'; Severity = 'warning'; Detail = 'The snapshot has no stateHash.' })
+    }
+
+    $apps = @()
+    $appsProperty = $Snapshot.PSObject.Properties['apps']
+    if ($null -eq $appsProperty -or $null -eq $appsProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingApps'; Severity = 'warning'; Detail = 'The snapshot has no apps array.' })
+    } else {
+        $apps = @($appsProperty.Value)
+    }
+
+    $folders = @()
+    $explorerProperty = $Snapshot.PSObject.Properties['explorer']
+    if ($null -eq $explorerProperty -or $null -eq $explorerProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingExplorer'; Severity = 'warning'; Detail = 'The snapshot has no explorer array.' })
+    } else {
+        $folders = @($explorerProperty.Value)
+    }
+
+    $browsers = @()
+    $browsersProperty = $Snapshot.PSObject.Properties['browsers']
+    if ($null -eq $browsersProperty -or $null -eq $browsersProperty.Value) {
+        $issues.Add([pscustomobject]@{ Code = 'MissingBrowsers'; Severity = 'warning'; Detail = 'The snapshot has no browsers array.' })
+    } else {
+        $browsers = @($browsersProperty.Value)
+    }
+
+    $tabCount = 0
+    $documentCount = 0
+    foreach ($app in $apps) {
+        if ($null -eq $app) { continue }
+        $exeProperty = $app.PSObject.Properties['exe']
+        if ($null -eq $exeProperty -or [string]::IsNullOrWhiteSpace([string]$exeProperty.Value)) {
+            $issues.Add([pscustomobject]@{ Code = 'AppWithoutExe'; Severity = 'warning'; Detail = 'An app entry has no executable path.' })
+        }
+        $documentsProperty = $app.PSObject.Properties['documents']
+        if ($null -ne $documentsProperty -and $null -ne $documentsProperty.Value) {
+            if ($documentsProperty.Value -is [string]) {
+                $issues.Add([pscustomobject]@{ Code = 'InvalidDocuments'; Severity = 'warning'; Detail = 'An app documents value is not an array.' })
+            } else {
+                $documentCount += @($documentsProperty.Value).Count
+            }
+        }
+    }
+    foreach ($browser in $browsers) {
+        if ($null -eq $browser) { continue }
+        $profilesProperty = $browser.PSObject.Properties['profiles']
+        if ($null -eq $profilesProperty -or $null -eq $profilesProperty.Value) {
+            $issues.Add([pscustomobject]@{ Code = 'ProfileWithoutTabs'; Severity = 'warning'; Detail = 'A browser entry has no profiles.' })
+            continue
+        }
+        foreach ($profile in @($profilesProperty.Value)) {
+            if ($null -eq $profile) { continue }
+            $tabsProperty = $profile.PSObject.Properties['tabs']
+            if ($null -eq $tabsProperty -or $null -eq $tabsProperty.Value) {
+                $issues.Add([pscustomobject]@{ Code = 'ProfileWithoutTabs'; Severity = 'warning'; Detail = 'A browser profile has no tabs array.' })
+            } else {
+                $tabCount += @($tabsProperty.Value).Count
+            }
+        }
+    }
+
+    $statsProperty = $Snapshot.PSObject.Properties['stats']
+    if ($null -ne $statsProperty -and $null -ne $statsProperty.Value) {
+        $stats = $statsProperty.Value
+        $expected = [pscustomobject]@{ apps = $apps.Count; folders = $folders.Count; browsers = $browsers.Count; tabs = $tabCount }
+        foreach ($name in @('apps', 'folders', 'browsers', 'tabs')) {
+            $statProperty = $stats.PSObject.Properties[$name]
+            if ($null -eq $statProperty) { continue }
+            if ([int]$statProperty.Value -ne [int]$expected.$name) {
+                $issues.Add([pscustomobject]@{ Code = 'StatsMismatch'; Severity = 'warning'; Detail = ("stats.{0} is {1}, actual {2}." -f $name, [int]$statProperty.Value, [int]$expected.$name) })
+            }
+        }
+    }
+
+    $status = 'verified'
+    if (@($issues | Where-Object { $_.Severity -eq 'corrupt' }).Count -gt 0) {
+        $status = 'corrupt'
+    } elseif ($issues.Count -gt 0) {
+        $status = 'warning'
+    }
+    return [pscustomobject]@{
+        Status = $status
+        Issues = $issues.ToArray()
+        Counts = [pscustomobject]@{ Apps = $apps.Count; Folders = $folders.Count; Browsers = $browsers.Count; Tabs = $tabCount; Documents = $documentCount }
+    }
+}
+
+function Get-SRSnapshotVerification {
+    # Reads one snapshot file once, hashes its stored bytes, parses it through
+    # the normal reader (plain, gzip or DPAPI) and merges the shape audit.
+    # Results are cached by path, write time and length; the cache is memory
+    # only and is invalidated when the file changes.
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $file = $null
+    try { $file = Get-Item -LiteralPath $Path -ErrorAction Stop } catch { }
+    if ($null -eq $file) {
+        return [pscustomobject]@{
+            Path = $Path
+            Name = Split-Path -Leaf $Path
+            Bytes = [int64]0
+            Sha256 = ''
+            CapturedAt = $null
+            Status = 'corrupt'
+            Issues = @([pscustomobject]@{ Code = 'MissingFile'; Severity = 'corrupt'; Detail = 'The snapshot file does not exist.' })
+            Counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+            VerifiedAt = (Get-Date).ToString('o')
+        }
+    }
+
+    $key = ('{0}|{1}|{2}' -f $file.FullName, $file.LastWriteTimeUtc.Ticks, $file.Length)
+    if ($script:SRVerificationCache.ContainsKey($key)) { return $script:SRVerificationCache[$key] }
+
+    $bytes = @()
+    $sha256 = ''
+    $issues = New-Object System.Collections.Generic.List[object]
+    $snapshot = $null
+    try {
+        $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+        $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hashBytes = $hashAlgorithm.ComputeHash($bytes)
+            $sha256 = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+        } finally {
+            $hashAlgorithm.Dispose()
+        }
+    } catch {
+        $issues.Add([pscustomobject]@{ Code = 'UnreadableFile'; Severity = 'corrupt'; Detail = $_.Exception.Message })
+    }
+
+    if ($issues.Count -eq 0) {
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+        } catch {
+            $isDpapi = ($bytes.Length -ge 5 -and $bytes[0] -eq 0x53 -and $bytes[1] -eq 0x52 -and $bytes[2] -eq 0x44 -and $bytes[3] -eq 0x50 -and $bytes[4] -eq 0x31)
+            $detail = if ($isDpapi) { 'The DPAPI-encrypted snapshot cannot be read by this Windows account.' } else { $_.Exception.Message }
+            $issues.Add([pscustomobject]@{ Code = 'InvalidJson'; Severity = 'corrupt'; Detail = $detail })
+        }
+    }
+
+    $shape = $null
+    if ($null -ne $snapshot) {
+        $shape = Test-SRSnapshotShape -Snapshot $snapshot
+        foreach ($issue in @($shape.Issues)) { $issues.Add($issue) }
+    }
+
+    $counts = [pscustomobject]@{ Apps = 0; Folders = 0; Browsers = 0; Tabs = 0; Documents = 0 }
+    if ($null -ne $shape) { $counts = $shape.Counts }
+    $capturedAt = $null
+    if ($null -ne $snapshot) {
+        $capturedProperty = $snapshot.PSObject.Properties['capturedAt']
+        if ($null -ne $capturedProperty -and -not [string]::IsNullOrWhiteSpace([string]$capturedProperty.Value)) {
+            $capturedAt = [string]$capturedProperty.Value
+        }
+    }
+
+    $status = 'verified'
+    if (@($issues | Where-Object { $_.Severity -eq 'corrupt' }).Count -gt 0) {
+        $status = 'corrupt'
+    } elseif ($issues.Count -gt 0) {
+        $status = 'warning'
+    }
+
+    $result = [pscustomobject]@{
+        Path = $file.FullName
+        Name = $file.Name
+        Bytes = [int64]$file.Length
+        Sha256 = $sha256
+        CapturedAt = $capturedAt
+        Status = $status
+        Issues = $issues.ToArray()
+        Counts = $counts
+        VerifiedAt = (Get-Date).ToString('o')
+    }
+    $script:SRVerificationCache[$key] = $result
+    if ($script:SRVerificationCache.Count -gt 256) { $script:SRVerificationCache = @{ $key = $result } }
+    return $result
+}
+
+function Get-SRSnapshotStoreVerification {
+    param([int]$MaxFiles = 0)
+    $files = @(Get-SRSnapshotFiles)
+    if ($MaxFiles -gt 0) { $files = @($files | Select-Object -First $MaxFiles) }
+    $items = New-Object System.Collections.Generic.List[object]
+    $verified = 0
+    $warnings = 0
+    $corrupt = 0
+    $bytes = [int64]0
+    foreach ($file in $files) {
+        $verification = Get-SRSnapshotVerification -Path $file.FullName
+        $items.Add($verification)
+        $bytes += [int64]$verification.Bytes
+        switch ([string]$verification.Status) {
+            'verified' { $verified++ }
+            'warning' { $warnings++ }
+            default { $corrupt++ }
+        }
+    }
+    return [pscustomobject]@{
+        Total = $items.Count
+        Verified = $verified
+        Warnings = $warnings
+        Corrupt = $corrupt
+        Bytes = $bytes
+        Items = $items.ToArray()
+        VerifiedAt = (Get-Date).ToString('o')
+    }
+}
+
+function Get-SRSnapshotInventory {
+    # Cheap file-level inventory for the confidence path. It parses the newest
+    # file and keeps walking only if that file is broken, so a Dashboard
+    # refresh never parses the whole store.
+    param([object[]]$Files = $null)
+    $list = @()
+    if ($PSBoundParameters.ContainsKey('Files') -and $null -ne $Files) {
+        $list = @($Files | Sort-Object -Property LastWriteTime -Descending)
+    } else {
+        $list = @(Get-SRSnapshotFiles)
+    }
+    if ($list.Count -eq 0) {
+        return [pscustomobject]@{
+            FileCount = 0
+            NewestFile = $null
+            NewestVerification = $null
+            NewestReadable = $null
+            NewestReadableAt = $null
+            NewerUnreadable = $false
+            SkippedFile = ''
+        }
+    }
+
+    $newest = $list[0]
+    $newestVerification = Get-SRSnapshotVerification -Path $newest.FullName
+    $newerUnreadable = ([string]$newestVerification.Status -eq 'corrupt')
+    $skippedFile = if ($newerUnreadable) { [string]$newest.FullName } else { '' }
+
+    $readable = $null
+    $start = if ($newerUnreadable) { 1 } else { 0 }
+    for ($i = $start; $i -lt $list.Count; $i++) {
+        $file = $list[$i]
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+            $captured = [DateTimeOffset]::Parse([string]$snapshot.capturedAt, [System.Globalization.CultureInfo]::InvariantCulture)
+            $readable = [pscustomobject]@{
+                Path = $file.FullName
+                CapturedAt = $captured.LocalDateTime
+                Snapshot = $snapshot
+            }
+            break
+        } catch { }
+    }
+
+    return [pscustomobject]@{
+        FileCount = $list.Count
+        NewestFile = $newest
+        NewestVerification = $newestVerification
+        NewestReadable = $readable
+        NewestReadableAt = if ($null -ne $readable) { $readable.CapturedAt } else { $null }
+        NewerUnreadable = $newerUnreadable
+        SkippedFile = $skippedFile
+    }
+}
+
+function Get-SRRecoveryReadiness {
+    # Pure score. Every input is explicit so the grades are testable without a
+    # desktop, a task scheduler or an event log.
+    param(
+        [int]$SnapshotFileCount = 0,
+        [bool]$NewestSnapshotUnreadable = $false,
+        [AllowNull()]$LatestSnapshotAt = $null,
+        [int]$IntervalMinutes = 3,
+        [int]$MaxRestoreAgeHours = 72,
+        [bool]$Paused = $false,
+        [string]$ScheduleMode = 'Unknown',
+        [bool]$ConfigValid = $true,
+        [string]$LatestVerificationStatus = 'unknown',
+        [int]$StorageIssues = -1,
+        [int]$FreeDiskMB = -1,
+        [AllowNull()]$LastRestore = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $findings = New-Object System.Collections.Generic.List[object]
+    $addFinding = {
+        param($code, $severity, $points, $arg)
+        $findings.Add([pscustomobject]@{ Code = [string]$code; Severity = [string]$severity; Points = [int]$points; Arg = [string]$arg })
+    }
+
+    $latest = $null
+    if ($LatestSnapshotAt -is [datetime]) {
+        $latest = [datetime]$LatestSnapshotAt
+    } elseif (-not [string]::IsNullOrWhiteSpace([string]$LatestSnapshotAt)) {
+        try { $latest = [datetime]::Parse([string]$LatestSnapshotAt, [System.Globalization.CultureInfo]::InvariantCulture) } catch { $latest = $null }
+    }
+
+    if ($SnapshotFileCount -le 0) {
+        & $addFinding 'NoSnapshots' 'critical' 100 '0'
+        return [pscustomobject]@{
+            Score = 0
+            Grade = 'Critical'
+            Findings = $findings.ToArray()
+            EvaluatedAt = $Now.ToString('o')
+        }
+    }
+
+    if ($null -eq $latest) {
+        # Files exist but none could be read. This is not "no snapshots"; it is
+        # the worst possible confidence state.
+        & $addFinding 'CorruptLatest' 'critical' 100 'no readable snapshot'
+        return [pscustomobject]@{
+            Score = 0
+            Grade = 'Critical'
+            Findings = $findings.ToArray()
+            EvaluatedAt = $Now.ToString('o')
+        }
+    }
+
+    $score = 100
+    $cap = 100
+
+    $isCorrupt = ($NewestSnapshotUnreadable -or ([string]$LatestVerificationStatus -eq 'corrupt'))
+    if ($isCorrupt) {
+        & $addFinding 'CorruptLatest' 'critical' 60 'newest file'
+        $score -= 60
+        $cap = 40
+    } elseif ([string]$LatestVerificationStatus -eq 'warning') {
+        & $addFinding 'SnapshotWarning' 'warning' 15 'newest file'
+        $score -= 15
+    }
+
+    $ageMinutes = [Math]::Max(0, ($Now - $latest).TotalMinutes)
+    $interval = [Math]::Max(1, [int]$IntervalMinutes)
+
+    if ($Paused) {
+        & $addFinding 'Paused' 'critical' 35 ''
+        $score -= 35
+    } elseif ([string]$ScheduleMode -eq 'Not running') {
+        & $addFinding 'BackgroundStopped' 'warning' 25 ''
+        $score -= 25
+    } elseif (@('Scheduled tasks + tray', 'Scheduled tasks', 'Background tray', 'Startup watcher') -contains [string]$ScheduleMode) {
+        if ($ageMinutes -gt ($interval * 2.5)) {
+            & $addFinding 'StaleSnapshot' 'warning' 20 ([string][int][Math]::Round($ageMinutes))
+            $score -= 20
+        }
+        if ($ageMinutes -gt (24 * 60)) {
+            & $addFinding 'VeryStaleSnapshot' 'critical' 20 ([string][int][Math]::Round($ageMinutes / 60))
+            $score -= 20
+        }
+        if ($MaxRestoreAgeHours -gt 0 -and $ageMinutes -gt ($MaxRestoreAgeHours * 60)) {
+            & $addFinding 'BeyondRestoreAge' 'critical' 20 ([string][int]$MaxRestoreAgeHours)
+            $score -= 20
+        }
+    }
+
+    if (-not $ConfigValid) {
+        & $addFinding 'ConfigInvalid' 'warning' 20 ''
+        $score -= 20
+    }
+    if ($StorageIssues -gt 0) {
+        & $addFinding 'StorageIssues' 'warning' 10 ([string][int]$StorageIssues)
+        $score -= 10
+    }
+    if ($FreeDiskMB -ge 0 -and $FreeDiskMB -lt 200) {
+        & $addFinding 'LowDisk' 'warning' 15 ([string][int]$FreeDiskMB)
+        $score -= 15
+        if ($FreeDiskMB -lt 50) {
+            & $addFinding 'LowDiskCritical' 'critical' 15 ([string][int]$FreeDiskMB)
+            $score -= 15
+        }
+    }
+
+    if ($null -eq $LastRestore) {
+        & $addFinding 'NoRestoreTest' 'info' 0 ''
+    } else {
+        $status = ''
+        $verificationStatus = ''
+        $expected = 0
+        $verifiedCount = 0
+        try { $status = [string]$LastRestore.Status } catch { }
+        try { $verificationStatus = [string]$LastRestore.VerificationStatus } catch { }
+        try { $expected = [int]$LastRestore.Expected } catch { }
+        try { $verifiedCount = [int]$LastRestore.VerifiedCount } catch { }
+        if ($status -eq 'failed') {
+            & $addFinding 'LastRestoreFailed' 'warning' 15 ''
+            $score -= 15
+        } elseif ($verificationStatus -eq 'partial' -or ($expected -gt 0 -and $verifiedCount -lt $expected)) {
+            $missing = [Math]::Max(0, $expected - $verifiedCount)
+            & $addFinding 'RestoreIncomplete' 'warning' 10 ([string]$missing)
+            $score -= 10
+        }
+    }
+
+    $score = [Math]::Max(0, [Math]::Min($cap, $score))
+    $grade = if ($score -ge 90) { 'Excellent' } elseif ($score -ge 75) { 'Good' } elseif ($score -ge 55) { 'Fair' } elseif ($score -ge 30) { 'Poor' } else { 'Critical' }
+
+    return [pscustomobject]@{
+        Score = [int]$score
+        Grade = $grade
+        Findings = $findings.ToArray()
+        EvaluatedAt = $Now.ToString('o')
+    }
+}
+
+function Get-SRRecoveryReadinessContext {
+    # Gathers only the probes the caller did not supply. Diagnostics can pass
+    # its already-computed storage health; the Dashboard leaves it unknown.
+    param(
+        [int]$SnapshotFileCount = -1,
+        [AllowNull()]$LatestSnapshotAt = $null,
+        [bool]$NewestSnapshotUnreadable = $false,
+        [AllowNull()]$Config = $null,
+        [AllowNull()]$Paused = $null,
+        [string]$ScheduleMode = 'Unknown',
+        [bool]$ConfigValid = $true,
+        [AllowNull()]$StorageHealth = $null,
+        [AllowNull()]$LastRestore = $null,
+        [AllowNull()]$Shutdown = $null,
+        [int]$FreeDiskMB = -1,
+        [AllowNull()]$LatestVerification = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $inventory = $null
+    if ($SnapshotFileCount -lt 0 -or $null -eq $LatestSnapshotAt) {
+        $inventory = Get-SRSnapshotInventory
+        if ($SnapshotFileCount -lt 0) { $SnapshotFileCount = [int]$inventory.FileCount }
+        if ($null -eq $LatestSnapshotAt -and $null -ne $inventory.NewestReadableAt) {
+            $LatestSnapshotAt = $inventory.NewestReadableAt
+        }
+        if ($null -eq $LatestVerification -and $null -ne $inventory.NewestVerification) {
+            $LatestVerification = $inventory.NewestVerification
+        }
+        if ($inventory.NewerUnreadable) { $NewestSnapshotUnreadable = $true }
+    }
+
+    if ($null -eq $Config) { $Config = Get-SRConfig }
+    if ($null -eq $Paused) { $Paused = Get-SRSnapshotPause }
+    if ($null -eq $LastRestore) {
+        try {
+            $history = @(Get-SRRestoreHistory -Limit 1)
+            if ($history.Count -gt 0) { $LastRestore = $history[0] }
+        } catch { }
+    }
+    if ($null -eq $Shutdown) {
+        try { $Shutdown = Get-SRLastShutdownReason } catch { }
+    }
+    if ($FreeDiskMB -lt 0) {
+        try {
+            $free = Get-SRFreeDiskSpaceMB -Path (Get-SRSnapshotDirectory)
+            if ($null -ne $free) { $FreeDiskMB = [int]$free }
+        } catch { $FreeDiskMB = -1 }
+    }
+
+    $interval = 3
+    $maxAge = 72
+    try { $interval = [int]$Config.snapshotIntervalMinutes } catch { }
+    try { $maxAge = [int]$Config.maxRestoreAgeHours } catch { }
+
+    $pausedValue = $false
+    if ($null -ne $Paused) { try { $pausedValue = [bool]$Paused.Paused } catch { } }
+
+    $storageIssues = -1
+    if ($null -ne $StorageHealth) {
+        $storageIssues = 0
+        foreach ($name in @('UnreadableCount', 'OrphanedCount', 'TempCount', 'WorkspaceThumbnailCount')) {
+            try { $storageIssues += [int]$StorageHealth.$name } catch { }
+        }
+    }
+
+    $verificationStatus = 'unknown'
+    if ($null -ne $LatestVerification) {
+        try { $verificationStatus = [string]$LatestVerification.Status } catch { }
+    } elseif ($NewestSnapshotUnreadable) {
+        $verificationStatus = 'corrupt'
+    }
+
+    $readiness = Get-SRRecoveryReadiness -SnapshotFileCount $SnapshotFileCount -NewestSnapshotUnreadable $NewestSnapshotUnreadable `
+        -LatestSnapshotAt $LatestSnapshotAt -IntervalMinutes $interval -MaxRestoreAgeHours $maxAge `
+        -Paused $pausedValue -ScheduleMode $ScheduleMode -ConfigValid $ConfigValid `
+        -LatestVerificationStatus $verificationStatus -StorageIssues $storageIssues -FreeDiskMB $FreeDiskMB `
+        -LastRestore $LastRestore -Now $Now
+
+    $crashInsight = $null
+    if ($null -ne $Shutdown -and (Get-Command Get-SRCrashInsight -ErrorAction SilentlyContinue)) {
+        try {
+            $files = @(Get-SRSnapshotFiles)
+            $crashInsight = Get-SRCrashInsight -Crash $Shutdown -Files $files -Now $Now
+        } catch { }
+    }
+
+    return [pscustomobject]@{
+        Readiness = $readiness
+        Inventory = $inventory
+        CrashInsight = $crashInsight
+        LatestVerification = $LatestVerification
+        Inputs = [pscustomobject]@{
+            SnapshotFileCount = [int]$SnapshotFileCount
+            LatestSnapshotAt = $LatestSnapshotAt
+            NewestSnapshotUnreadable = [bool]$NewestSnapshotUnreadable
+            IntervalMinutes = [int]$interval
+            MaxRestoreAgeHours = [int]$maxAge
+            Paused = [bool]$pausedValue
+            ScheduleMode = [string]$ScheduleMode
+            ConfigValid = [bool]$ConfigValid
+            StorageIssues = [int]$storageIssues
+            FreeDiskMB = [int]$FreeDiskMB
+            VerificationStatus = [string]$verificationStatus
+        }
+    }
+}
+
+function Test-SRDocumentPaths {
+    # Validates document paths without reading them and without touching the
+    # network. A UNC/removable path is blocked; a local path that no longer
+    # exists is missing; a local existing file is valid.
+    param(
+        [string[]]$Documents = @(),
+        [scriptblock]$PathTest = $null
+    )
+    $valid = New-Object System.Collections.Generic.List[string]
+    $missing = New-Object System.Collections.Generic.List[string]
+    $blocked = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($document in @($Documents)) {
+        $value = [string]$document
+        if ([string]::IsNullOrWhiteSpace($value)) { continue }
+        $value = $value.Trim()
+        if ($value.Length -gt 2048 -or $value -match '[\x00-\x1F\x7F"]') {
+            $blocked.Add($value)
+            continue
+        }
+        if (-not $seen.Add($value)) { continue }
+        $local = Test-SRLocalFixedPath -Path $value
+        if (-not $local.Ok) {
+            $blocked.Add($value)
+            continue
+        }
+        $exists = if ($null -ne $PathTest) { [bool](& $PathTest $value) } else { Test-Path -LiteralPath $value -PathType Leaf }
+        if ($exists) { $valid.Add($value) } else { $missing.Add($value) }
+    }
+    return [pscustomobject]@{
+        Valid = $valid.ToArray()
+        Missing = $missing.ToArray()
+        Blocked = $blocked.ToArray()
+    }
+}
+
+function Get-SRRecoveryDrill {
+    # A dry run of one snapshot. It never launches, opens or moves anything.
+    # The verdict is honest: missing individual apps are visible as Blocked,
+    # and a snapshot with no remaining restorable target is not Ready.
+    param(
+        [AllowNull()]$Entry = $null,
+        [AllowNull()]$Config = $null,
+        [scriptblock]$RunningCheck = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $items = New-Object System.Collections.Generic.List[object]
+    $blockers = New-Object System.Collections.Generic.List[object]
+    $warnings = 0
+    $restorable = 0
+    $blocked = 0
+    $foldersOnly = $false
+    $source = 'explicit'
+    $newerUnreadable = $false
+    $skippedFile = ''
+    $snapshotAt = $null
+
+    if ($null -eq $Entry) {
+        $inventory = Get-SRSnapshotInventory
+        $source = 'newest-readable'
+        if ($null -ne $inventory) {
+            $newerUnreadable = [bool]$inventory.NewerUnreadable
+            $skippedFile = [string]$inventory.SkippedFile
+        }
+        if ($null -eq $inventory -or $null -eq $inventory.NewestReadable) {
+            $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'NoReadableSnapshot'; Reason = 'No readable snapshot is available to check.' })
+            return [pscustomobject]@{
+                Ready = $false; Total = 0; Restorable = 0; Blocked = 0; Warnings = 0
+                Items = @(); Blockers = $blockers.ToArray(); DataLossMinutes = 0
+                SnapshotAt = $null; Source = $source; NewerUnreadable = $newerUnreadable
+                SkippedFile = $skippedFile; FoldersOnly = $false; ImportedNeedsConfirmation = $false; GeneratedAt = $Now.ToString('o')
+            }
+        }
+        $Entry = $inventory.NewestReadable
+    }
+
+    if ($null -eq $Config) { $Config = Get-SRConfig }
+    $snapshot = $null
+    try { $snapshot = $Entry.Snapshot } catch { }
+    if ($null -eq $snapshot) {
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'NoReadableSnapshot'; Reason = 'The snapshot could not be read.' })
+        return [pscustomobject]@{
+            Ready = $false; Total = 0; Restorable = 0; Blocked = 0; Warnings = 0
+            Items = @(); Blockers = $blockers.ToArray(); DataLossMinutes = 0
+            SnapshotAt = $null; Source = $source; NewerUnreadable = $newerUnreadable
+            SkippedFile = $skippedFile; FoldersOnly = $false; ImportedNeedsConfirmation = $false; GeneratedAt = $Now.ToString('o')
+        }
+    }
+
+    $capturedAt = $null
+    try { $capturedAt = [datetime]$Entry.CapturedAt } catch { }
+    if ($null -eq $capturedAt) {
+        try {
+            $capturedProperty = $snapshot.PSObject.Properties['capturedAt']
+            if ($null -ne $capturedProperty) { $capturedAt = [datetime]$capturedProperty.Value }
+        } catch { }
+    }
+    if ($null -ne $capturedAt) { $snapshotAt = $capturedAt.ToString('o') }
+
+    $shape = Test-SRSnapshotShape -Snapshot $snapshot
+    if ([string]$shape.Status -eq 'corrupt') {
+        $detail = (@($shape.Issues) | Where-Object { $_.Severity -eq 'corrupt' } | ForEach-Object { $_.Code } | Select-Object -First 1)
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'SnapshotStructureProblem'; Reason = 'The snapshot structure is not readable.'; Detail = [string]$detail })
+        return [pscustomobject]@{
+            Ready = $false; Total = 0; Restorable = 0; Blocked = 0; Warnings = 0
+            Items = @(); Blockers = $blockers.ToArray(); DataLossMinutes = 0
+            SnapshotAt = $snapshotAt; Source = $source; NewerUnreadable = $newerUnreadable
+            SkippedFile = $skippedFile; FoldersOnly = $false; ImportedNeedsConfirmation = $false
+            GeneratedAt = $Now.ToString('o')
+        }
+    }
+    if ([string]$shape.Status -eq 'warning') { $warnings++ }
+
+    # A warning snapshot may be missing optional arrays that New-SRRestorePlan
+    # accesses directly. Normalize them to empty arrays instead of crashing.
+    $planSnapshot = $snapshot
+    $missingArrays = @()
+    foreach ($name in @('apps', 'explorer', 'browsers')) {
+        if ($null -eq $snapshot.PSObject.Properties[$name] -or $null -eq $snapshot.PSObject.Properties[$name].Value) {
+            $missingArrays += $name
+        }
+    }
+    if ($missingArrays.Count -gt 0) {
+        $copy = [pscustomobject]@{}
+        foreach ($property in $snapshot.PSObject.Properties) {
+            $copy | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value -Force
+        }
+        foreach ($name in @('apps', 'explorer', 'browsers')) {
+            if ($null -eq $copy.PSObject.Properties[$name] -or $null -eq $copy.PSObject.Properties[$name].Value) {
+                $copy | Add-Member -NotePropertyName $name -NotePropertyValue @() -Force
+            }
+        }
+        $planSnapshot = $copy
+    }
+
+    $maxAgeHours = 72
+    $restoreBrowsers = $true
+    $tabMode = 'Smart'
+    try { $maxAgeHours = [int]$Config.maxRestoreAgeHours } catch { }
+    try { $restoreBrowsers = [bool]$Config.restoreBrowsers } catch { }
+    try { $tabMode = [string]$Config.defaultTabMode } catch { }
+
+    if ($maxAgeHours -gt 0 -and $null -ne $capturedAt -and ((($Now - $capturedAt).TotalHours) -gt $maxAgeHours)) {
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'SnapshotTooOld'; Reason = ('The snapshot is older than the {0}-hour restore limit.' -f $maxAgeHours) })
+    }
+
+    $importedNeedsConfirmation = $false
+    try { $importedNeedsConfirmation = [bool](Test-SRImportedSnapshot -Snapshot $snapshot) } catch { }
+    if ($importedNeedsConfirmation) { $warnings++ }
+
+    $plan = $null
+    try {
+        $plan = New-SRRestorePlan -Snapshot $planSnapshot -All -TabMode $tabMode
+    } catch {
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'SnapshotStructureProblem'; Reason = 'The snapshot structure is not readable.'; Detail = $_.Exception.Message })
+        return [pscustomobject]@{
+            Ready = $false; Total = 0; Restorable = 0; Blocked = 0; Warnings = [int]$warnings
+            Items = @(); Blockers = $blockers.ToArray(); DataLossMinutes = 0
+            SnapshotAt = $snapshotAt; Source = $source; NewerUnreadable = $newerUnreadable
+            SkippedFile = $skippedFile; FoldersOnly = $false; ImportedNeedsConfirmation = [bool]$importedNeedsConfirmation
+            GeneratedAt = $Now.ToString('o')
+        }
+    }
+    if (-not $restoreBrowsers -or $tabMode -eq 'None') { $plan.browsers = @() }
+
+    $apps = @($plan.apps)
+    $appBlockedCount = 0
+    foreach ($app in $apps) {
+        if ($null -eq $app) { continue }
+        if ($null -eq $app.PSObject.Properties['exe']) {
+            $warnings++
+            $blocked++
+            $appBlockedCount++
+            $items.Add([pscustomobject]@{ Kind = 'app'; Name = ''; State = 'blocked'; Reason = 'SnapshotStructureProblem'; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+            continue
+        }
+        $exe = [string]$app.exe
+        $name = [string]$app.name
+        if ([string]::IsNullOrWhiteSpace($name)) { $name = Split-Path -Leaf $exe }
+        $state = 'ready'
+        $reason = ''
+        $reasonDetail = ''
+        $documentCount = 0
+        $missingDocuments = 0
+        $appArgs = @()
+        $argsProperty = $app.PSObject.Properties['args']
+        if ($null -ne $argsProperty -and $null -ne $argsProperty.Value) { $appArgs = @($argsProperty.Value) }
+
+        if ([string]::IsNullOrWhiteSpace($exe)) {
+            $state = 'missing'
+            $reason = 'MissingExecutable'
+        } else {
+            $local = Test-SRLocalFixedPath -Path $exe
+            if (-not $local.Ok) {
+                $state = 'blocked'
+                $reason = 'UnsafePath'
+                $reasonDetail = [string]$local.Reason
+            } elseif (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+                $state = 'missing'
+                $reason = 'MissingExecutable'
+            } else {
+                $exeCheck = Test-SRRestoreExecutable -Path $exe
+                if (-not $exeCheck.Ok) {
+                    $state = 'blocked'
+                    $reason = 'UnsafeExecutable'
+                    $reasonDetail = [string]$exeCheck.Reason
+                }
+            }
+        }
+
+        $documentLaunch = Get-SRDocumentLaunchArguments -App $app -BaseArguments $appArgs
+        $documentCount = [int]$documentLaunch.DocumentCount
+        $missingDocuments = [int]$documentLaunch.MissingCount
+        if ($missingDocuments -gt 0) {
+            $warnings++
+            if ([string]::IsNullOrWhiteSpace($reason)) { $reason = 'SomeDocumentsMissing' }
+        }
+        if (-not [bool]$documentLaunch.HasDocuments -and $state -eq 'ready') {
+            $argumentCheck = Test-SRRestoreArgumentList -Arguments $appArgs
+            if (-not $argumentCheck.Ok) {
+                if ([bool]$documentLaunch.Supported -and $missingDocuments -gt 0) {
+                    # The editor can still return bare; do not block it just
+                    # because every captured document disappeared.
+                    if ([string]::IsNullOrWhiteSpace($reason)) { $reason = 'SomeDocumentsMissing' }
+                } else {
+                    $state = 'blocked'
+                    $reason = 'UnsafeArguments'
+                    $reasonDetail = [string]$argumentCheck.Reason
+                }
+            }
+        }
+
+        if ($state -eq 'ready') {
+            try {
+                $isRunning = if ($null -ne $RunningCheck) { [bool](& $RunningCheck $exe) } else { [bool](Test-SRExeRunning -ExePath $exe) }
+                if ($isRunning) { $state = 'already-running' }
+            } catch { }
+        }
+
+        $items.Add([pscustomobject]@{
+            Kind = 'app'
+            Name = $name
+            State = $state
+            Reason = $reason
+            ReasonDetail = $reasonDetail
+            Exe = $exe
+            Documents = $documentCount
+            MissingDocuments = $missingDocuments
+        })
+        if ($state -eq 'ready' -or $state -eq 'already-running') { $restorable++ }
+        if ($state -eq 'missing' -or $state -eq 'blocked') { $blocked++; $appBlockedCount++ }
+    }
+
+    if ($apps.Count -gt 0 -and $appBlockedCount -eq $apps.Count) {
+        $blockers.Add([pscustomobject]@{ Kind = 'apps'; Name = ''; Code = 'AllApplicationsMissing'; Reason = 'Every captured application is missing or blocked.' })
+    }
+
+    foreach ($folder in @($plan.explorer)) {
+        if ([string]::IsNullOrWhiteSpace([string]$folder)) { continue }
+        $folderPath = [string]$folder
+        $local = Test-SRLocalFixedPath -Path $folderPath
+        if (-not $local.Ok) {
+            $state = 'warning'
+            $reason = 'UnsafePath'
+            $warnings++
+        } elseif (Test-Path -LiteralPath $folderPath -PathType Container) {
+            $state = 'ready'
+            $reason = ''
+            $restorable++
+        } else {
+            $state = 'warning'
+            $reason = 'MissingFolder'
+            $warnings++
+        }
+        $items.Add([pscustomobject]@{ Kind = 'folder'; Name = $folderPath; State = $state; Reason = $reason; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+    }
+
+    foreach ($browser in @($plan.browsers)) {
+        if ($null -eq $browser) { continue }
+        $exe = [string]$browser.exe
+        $tabs = 0
+        foreach ($profile in @($browser.profiles)) { $tabs += @($profile.tabs).Count }
+        $local = if ([string]::IsNullOrWhiteSpace($exe)) { [pscustomobject]@{ Ok = $false; Reason = 'The program path is empty.' } } else { Test-SRLocalFixedPath -Path $exe }
+        if (-not $local.Ok) {
+            $state = 'warning'
+            $warnings++
+            $reason = 'UnsafePath'
+        } elseif (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            $state = 'warning'
+            $warnings++
+            $reason = 'MissingBrowserExecutable'
+        } else {
+            $state = 'ready'
+            $restorable++
+            $reason = if ($tabs -eq 0) { 'NoTabsCaptured' } else { '' }
+            if ($tabs -eq 0) { $warnings++ }
+        }
+        $items.Add([pscustomobject]@{ Kind = 'browser'; Name = [string]$browser.name; State = $state; Reason = $reason; ReasonDetail = ''; Exe = $exe; Documents = 0; MissingDocuments = 0; Tabs = $tabs })
+    }
+
+    foreach ($workspace in @($plan.dev)) {
+        if ($null -eq $workspace) { continue }
+        $workspaceFolders = @()
+        try { $workspaceFolders = @($workspace.folders) } catch { $workspaceFolders = @() }
+        $missing = 0
+        $unsafe = 0
+        foreach ($folder in $workspaceFolders) {
+            if ([string]::IsNullOrWhiteSpace([string]$folder)) { continue }
+            $local = Test-SRLocalFixedPath -Path ([string]$folder)
+            if (-not $local.Ok) { $unsafe++; continue }
+            if (-not (Test-Path -LiteralPath ([string]$folder) -PathType Container)) { $missing++ }
+        }
+        $reason = ''
+        $state = 'ready'
+        if ($unsafe -gt 0) { $state = 'warning'; $reason = 'UnsafePath'; $warnings++ }
+        elseif ($missing -gt 0) { $state = 'warning'; $reason = 'MissingWorkspaceFolder'; $warnings++ }
+        # A terminal workspace needs Windows Terminal to actually reopen.
+        $workspaceKind = ''
+        try { $workspaceKind = [string]$workspace.kind } catch { }
+        if ($workspaceKind -eq 'terminal') {
+            $wtExe = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
+            if (-not (Test-Path -LiteralPath $wtExe -PathType Leaf)) {
+                if ($state -eq 'ready') { $state = 'warning'; $reason = 'TerminalMissing'; $warnings++ }
+            }
+        }
+        if ($state -eq 'ready') { $restorable++ }
+        $toolName = ''
+        try { $toolName = [string]$workspace.tool } catch { }
+        $items.Add([pscustomobject]@{ Kind = 'dev'; Name = $toolName; State = $state; Reason = $reason; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+    }
+
+    foreach ($session in @($plan.remote)) {
+        if ($null -eq $session) { continue }
+        $kind = ''
+        try { $kind = [string]$session.kind } catch { }
+        $client = $null
+        if ($kind -eq 'putty') { $client = Get-Command 'putty.exe' -ErrorAction SilentlyContinue }
+        elseif ($kind -eq 'rdp') { $client = Get-Command 'mstsc.exe' -ErrorAction SilentlyContinue }
+        if ($null -eq $client) {
+            $warnings++
+            $items.Add([pscustomobject]@{ Kind = 'remote'; Name = $kind; State = 'warning'; Reason = 'RemoteClientMissing'; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+        } else {
+            $restorable++
+            $items.Add([pscustomobject]@{ Kind = 'remote'; Name = $kind; State = 'ready'; Reason = ''; ReasonDetail = ''; Exe = ''; Documents = 0; MissingDocuments = 0 })
+        }
+    }
+
+    $foldersOnly = ($apps.Count -eq 0 -and @($plan.explorer).Count -gt 0 -and @($plan.browsers).Count -eq 0 -and @($plan.dev).Count -eq 0 -and @($plan.remote).Count -eq 0)
+    if ($restorable -eq 0) {
+        $blockers.Add([pscustomobject]@{ Kind = 'snapshot'; Name = ''; Code = 'NoRestorableTargets'; Reason = 'The snapshot contains no restorable apps, folders or tabs.' })
+    }
+
+    $ready = ($blockers.Count -eq 0 -and $restorable -gt 0)
+    $dataLoss = 0
+    if ($null -ne $capturedAt) { $dataLoss = [Math]::Max(0, [Math]::Round(($Now - $capturedAt).TotalMinutes, 1)) }
+
+    return [pscustomobject]@{
+        Ready = [bool]$ready
+        Total = $items.Count
+        Restorable = [int]$restorable
+        Blocked = [int]$blocked
+        Warnings = [int]$warnings
+        Items = $items.ToArray()
+        Blockers = $blockers.ToArray()
+        DataLossMinutes = [double]$dataLoss
+        SnapshotAt = $snapshotAt
+        Source = $source
+        NewerUnreadable = [bool]$newerUnreadable
+        SkippedFile = $skippedFile
+        FoldersOnly = [bool]$foldersOnly
+        ImportedNeedsConfirmation = [bool]$importedNeedsConfirmation
+        GeneratedAt = $Now.ToString('o')
+    }
 }
 
 function ConvertFrom-SRFileUri {
@@ -5842,6 +6997,76 @@ function Get-SRLastShutdownReason {
     return $result
 }
 
+function Get-SRCrashInsight {
+    # Correlates the last unexpected shutdown with the newest snapshot taken
+    # before it. Event 41/6008 are written at the next boot, so LossMinutes is
+    # an upper bound, never a claim about the exact crash instant.
+    param(
+        [AllowNull()]$Crash,
+        [object[]]$Files = $null,
+        [datetime]$Now = (Get-Date)
+    )
+
+    $result = [pscustomobject]@{
+        Kind             = 'unknown'
+        At               = $null
+        Basis            = 'event-time'
+        RecoveryPointAt  = $null
+        RecoverySnapshot = ''
+        LossMinutes      = 0
+        LossIsUpperBound = $true
+        Available        = $false
+        NewerSnapshotAt  = $null
+        IsRecent         = $false
+        Reason           = ''
+    }
+
+    if ($null -eq $Crash) { return $result }
+    try { $result.Kind = [string]$Crash.Kind } catch { }
+    if ([string]$result.Kind -ne 'crash') { return $result }
+
+    $crashAt = $null
+    try { $crashAt = [datetime]$Crash.At } catch { }
+    if ($null -eq $crashAt) { return $result }
+    $result.At = $crashAt.ToString('o')
+    $result.IsRecent = ((($Now - $crashAt).TotalDays -le 7) -and (($Now - $crashAt).TotalDays -ge 0))
+
+    $list = if ($null -ne $Files -and @($Files).Count -gt 0) {
+        @($Files | Sort-Object -Property LastWriteTime -Descending)
+    } else {
+        @(Get-SRSnapshotFiles)
+    }
+
+    $recovery = $null
+    $newerAt = $null
+    foreach ($file in $list) {
+        try {
+            $snapshot = Read-SRSnapshotFile -Path $file.FullName
+            $captured = [DateTimeOffset]::Parse([string]$snapshot.capturedAt, [System.Globalization.CultureInfo]::InvariantCulture).LocalDateTime
+        } catch {
+            continue
+        }
+        if ($null -eq $newerAt -and $captured -gt $crashAt) { $newerAt = $captured }
+        if ($captured -le $crashAt) {
+            $recovery = [pscustomobject]@{ File = $file; CapturedAt = $captured }
+            break
+        }
+    }
+
+    if ($null -ne $newerAt) { $result.NewerSnapshotAt = ([datetime]$newerAt).ToString('o') }
+    if ($null -eq $recovery) {
+        $result.Reason = 'NoSnapshotBeforeCrash'
+        return $result
+    }
+
+    $loss = [Math]::Max(0, [Math]::Round(($crashAt - $recovery.CapturedAt).TotalMinutes, 1))
+    $result.Available = $true
+    $result.RecoveryPointAt = ([datetime]$recovery.CapturedAt).ToString('o')
+    $result.RecoverySnapshot = [string]$recovery.File.Name
+    $result.LossMinutes = $loss
+    return $result
+}
+
 function Get-SROfficeRecoveryFiles {
     # Lists the AutoRecover files Office keeps after a crash, so the user can
     # be pointed straight at them from the restore window.
@@ -6059,15 +7284,41 @@ function Get-SRRestoreHistoryEntry {
     # every read walks the raw object's properties instead.
     param($Item)
     if ($null -eq $Item) { return $null }
+    $verified = $false
+    $verificationStatus = ''
+    $expected = 0
+    $verifiedCount = 0
+    $verifiedAt = ''
+    $missingTargets = @()
+    $verifiedProperty = $Item.PSObject.Properties['Verified']
+    if ($null -ne $verifiedProperty) { try { $verified = [bool]$verifiedProperty.Value } catch { } }
+    $verificationProperty = $Item.PSObject.Properties['VerificationStatus']
+    if ($null -ne $verificationProperty) { $verificationStatus = [string]$verificationProperty.Value }
+    $expectedProperty = $Item.PSObject.Properties['Expected']
+    if ($null -ne $expectedProperty) { try { $expected = [int]$expectedProperty.Value } catch { } }
+    $verifiedCountProperty = $Item.PSObject.Properties['VerifiedCount']
+    if ($null -ne $verifiedCountProperty) { try { $verifiedCount = [int]$verifiedCountProperty.Value } catch { } }
+    $verifiedAtProperty = $Item.PSObject.Properties['VerifiedAt']
+    if ($null -ne $verifiedAtProperty) { $verifiedAt = [string]$verifiedAtProperty.Value }
+    $missingProperty = $Item.PSObject.Properties['MissingTargets']
+    if ($null -ne $missingProperty -and $null -ne $missingProperty.Value) {
+        $missingTargets = @($missingProperty.Value | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    }
     return [pscustomobject]@{
-        At           = [string]$Item.At
-        Source       = [string]$Item.Source
-        SnapshotName = [string]$Item.SnapshotName
-        SnapshotAt   = [string]$Item.SnapshotAt
-        Started      = [int]$Item.Started
-        Failed       = [int]$Item.Failed
-        Checkpoint   = [string]$Item.Checkpoint
-        Status       = [string]$Item.Status
+        At                 = [string]$Item.At
+        Source             = [string]$Item.Source
+        SnapshotName       = [string]$Item.SnapshotName
+        SnapshotAt         = [string]$Item.SnapshotAt
+        Started            = [int]$Item.Started
+        Failed             = [int]$Item.Failed
+        Checkpoint         = [string]$Item.Checkpoint
+        Status             = [string]$Item.Status
+        Verified           = [bool]$verified
+        VerificationStatus = [string]$verificationStatus
+        Expected           = [int]$expected
+        VerifiedCount      = [int]$verifiedCount
+        MissingTargets     = @($missingTargets)
+        VerifiedAt         = [string]$verifiedAt
     }
 }
 
@@ -6091,6 +7342,27 @@ function Get-SRRestoreHistory {
     }
 }
 
+function Get-SRRestoreResultCounts {
+    # Restore history counts an app that was already running as restored, not
+    # failed: the user's desktop target was present. Disposition exists exactly
+    # to keep that distinction.
+    param([object[]]$Results = @())
+    $started = 0
+    $failed = 0
+    foreach ($result in @($Results)) {
+        if ($null -eq $result) { continue }
+        $disposition = ''
+        $property = $result.PSObject.Properties['Disposition']
+        if ($null -ne $property) { $disposition = [string]$property.Value }
+        if ($disposition -eq 'already-running' -or $disposition -eq 'started' -or [bool]$result.Started) {
+            $started++
+        } else {
+            $failed++
+        }
+    }
+    return [pscustomobject]@{ Started = [int]$started; Failed = [int]$failed }
+}
+
 function Add-SRRestoreHistory {
     param(
         [string]$SnapshotPath = '',
@@ -6099,17 +7371,29 @@ function Add-SRRestoreHistory {
         [int]$Started = 0,
         [int]$Failed = 0,
         [string]$CheckpointPath = '',
-        [string]$Status = 'completed'
+        [string]$Status = 'completed',
+        [bool]$Verified = $false,
+        [string]$VerificationStatus = '',
+        [int]$Expected = 0,
+        [int]$VerifiedCount = 0,
+        [string[]]$MissingTargets = @(),
+        [string]$VerifiedAt = ''
     )
     $entry = [pscustomobject]@{
-        At           = (Get-Date).ToString('o')
-        Source       = [string]$Source
-        SnapshotName = if ([string]::IsNullOrWhiteSpace($SnapshotPath)) { '' } else { Split-Path -Leaf $SnapshotPath }
-        SnapshotAt   = [string]$SnapshotAt
-        Started      = [int]$Started
-        Failed       = [int]$Failed
-        Checkpoint   = [string]$CheckpointPath
-        Status       = [string]$Status
+        At                 = (Get-Date).ToString('o')
+        Source             = [string]$Source
+        SnapshotName       = if ([string]::IsNullOrWhiteSpace($SnapshotPath)) { '' } else { Split-Path -Leaf $SnapshotPath }
+        SnapshotAt         = [string]$SnapshotAt
+        Started            = [int]$Started
+        Failed             = [int]$Failed
+        Checkpoint         = [string]$CheckpointPath
+        Status             = [string]$Status
+        Verified           = [bool]$Verified
+        VerificationStatus = [string]$VerificationStatus
+        Expected           = [int]$Expected
+        VerifiedCount      = [int]$VerifiedCount
+        MissingTargets     = @($MissingTargets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+        VerifiedAt         = [string]$VerifiedAt
     }
     try {
         $existing = @(Get-SRRestoreHistory -Limit 19)
@@ -6604,6 +7888,11 @@ function New-SRSnapshot {
             $browser.profiles = $keptProfiles.ToArray()
         }
         $browsers = @($browsers | Where-Object { @($_.profiles).Count -gt 0 })
+    }
+
+    $excludeFolders = @($config.excludeFolders)
+    if ($excludeFolders.Count -gt 0) {
+        $apps = @(Remove-SRExcludedDocuments -Apps $apps -ExcludeFolders $excludeFolders)
     }
 
     $now = Get-Date
@@ -7224,6 +8513,22 @@ function Save-SRSnapshot {
             try { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue } catch { }
             throw
         }
+        # Read-back verification: a truncated or unreadable file must be visible
+        # in the log instead of silently becoming the newest snapshot. Shutdown
+        # captures skip it: Windows may terminate the worker at any moment, and
+        # the marker must be completed before anything optional runs.
+        if (-not $Shutdown) {
+            try {
+                $readBack = Get-SRSnapshotVerification -Path $path
+                if ([string]$readBack.Status -ne 'verified') {
+                    $reason = (@($readBack.Issues) | ForEach-Object { $_.Code + ': ' + $_.Detail }) -join '; '
+                    $level = if ([string]$readBack.Status -eq 'corrupt') { 'ERROR' } else { 'WARN' }
+                    Write-SRLog -Level $level -Message ("Snapshot read-back verification {0}: {1} ({2})" -f $readBack.Status, $path, $reason)
+                }
+            } catch {
+                Write-SRLog -Level WARN -Message ("Snapshot read-back verification could not run: {0}" -f $_.Exception.Message)
+            }
+        }
         # Same policy as the cleanup button. Passing the settings here is what
         # actually builds hourly and daily history; before this the automatic
         # path silently used flat count-only retention and deleted it.
@@ -7834,6 +9139,110 @@ function Restore-SRBrowser {
     return $results.ToArray()
 }
 
+function Wait-SRRestoreVerification {
+    # Confirms that the processes a restore asked Windows to start are really
+    # present. Folders, tabs and documents are reported as launched by their
+    # own results; this function only claims process presence.
+    param(
+        [Parameter(Mandatory = $true)]$Plan,
+        [object[]]$Results = @(),
+        [int]$TimeoutSeconds = 12,
+        [scriptblock]$RunningCheck = $null,
+        [scriptblock]$Progress = $null
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $appMap = @{}
+    foreach ($app in @($Plan.apps)) {
+        if ($null -eq $app) { continue }
+        $name = [string]$app.name
+        if ([string]::IsNullOrWhiteSpace($name)) { $name = Split-Path -Leaf ([string]$app.exe) }
+        $appMap[$name.ToLowerInvariant()] = $app
+    }
+    $browserMap = @{}
+    foreach ($browser in @($Plan.browsers)) {
+        if ($null -eq $browser) { continue }
+        $browserMap[([string]$browser.name).ToLowerInvariant()] = $browser
+    }
+
+    $targets = New-Object System.Collections.Generic.List[object]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($result in @($Results)) {
+        if ($null -eq $result) { continue }
+        $disposition = ''
+        $property = $result.PSObject.Properties['Disposition']
+        if ($null -ne $property) { $disposition = [string]$property.Value }
+        $target = ''
+        try { $target = [string]$result.Target } catch { }
+        $exe = ''
+        $key = $target.ToLowerInvariant()
+        if ($appMap.ContainsKey($key)) { $exe = [string]$appMap[$key].exe }
+        elseif ($browserMap.ContainsKey($key)) { $exe = [string]$browserMap[$key].exe }
+        if ([string]::IsNullOrWhiteSpace($disposition)) {
+            if ([bool]$result.Started) {
+                $disposition = 'started'
+            } elseif (-not [string]::IsNullOrWhiteSpace($exe) -and (Test-SRExeRunning -ExePath $exe)) {
+                $disposition = 'already-running'
+            } else {
+                $disposition = 'skipped'
+            }
+        }
+        if ($disposition -ne 'started' -and $disposition -ne 'already-running') { continue }
+        if ([string]::IsNullOrWhiteSpace($exe)) { continue }
+        if (-not $seen.Add($exe)) { continue }
+        $targets.Add([pscustomobject]@{ Name = $target; Exe = $exe })
+    }
+
+    $expected = $targets.Count
+    if ($expected -eq 0) {
+        return [pscustomobject]@{
+            Expected = 0
+            Verified = 0
+            Missing = @()
+            VerifiedAt = (Get-Date).ToString('o')
+            DurationMs = [int]$clock.ElapsedMilliseconds
+            Status = 'no-targets'
+        }
+    }
+
+    $verified = 0
+    $missing = @()
+    $checkFailed = $false
+    $deadline = (Get-Date).AddSeconds([Math]::Max(0, $TimeoutSeconds))
+    while ($true) {
+        $verified = 0
+        $missingList = New-Object System.Collections.Generic.List[string]
+        foreach ($target in $targets) {
+            $present = $false
+            try {
+                if ($null -ne $RunningCheck) { $present = [bool](& $RunningCheck $target.Exe) }
+                else { $present = [bool](Test-SRExeRunning -ExePath $target.Exe) }
+            } catch {
+                $checkFailed = $true
+                break
+            }
+            if ($present) { $verified++ } else { $missingList.Add([string]$target.Name) }
+        }
+        $missing = $missingList.ToArray()
+        if ($checkFailed) { break }
+        if ($verified -ge $expected) { break }
+        if ((Get-Date) -ge $deadline) { break }
+        if ($null -ne $Progress) {
+            try { & $Progress $verified $expected } catch { }
+        }
+        Start-Sleep -Seconds 1
+    }
+
+    $status = if ($checkFailed) { 'unverified' } elseif ($verified -ge $expected) { 'verified' } else { 'partial' }
+    return [pscustomobject]@{
+        Expected = [int]$expected
+        Verified = [int]$verified
+        Missing = @($missing)
+        VerifiedAt = (Get-Date).ToString('o')
+        DurationMs = [int]$clock.ElapsedMilliseconds
+        Status = $status
+    }
+}
+
 function Invoke-SRRestore {
     param(
         [Parameter(Mandatory = $true)]$Plan,
@@ -7943,6 +9352,11 @@ function Invoke-SRRestore {
             try { & $Progress $index $total ([string]$browser.name) } catch { }
         }
         foreach ($result in @(Restore-SRBrowser -Browser $browser -TabMode $tabMode -Force:$Force)) {
+            if ($null -eq $result.PSObject.Properties['Disposition']) {
+                $browserExe = [string]$browser.exe
+                $browserDisposition = if ([bool]$result.Started) { 'started' } elseif (-not [string]::IsNullOrWhiteSpace($browserExe) -and (Test-SRExeRunning -ExePath $browserExe)) { 'already-running' } else { 'skipped' }
+                $result | Add-Member -NotePropertyName Disposition -NotePropertyValue $browserDisposition -Force
+            }
             $result | Add-Member -NotePropertyName Target -NotePropertyValue ([string]$browser.name) -Force
             $results.Add($result)
         }
@@ -7960,9 +9374,10 @@ function Invoke-SRRestore {
         }
         if (-not (Test-Path -LiteralPath $wtExe)) {
             $results.Add([pscustomobject]@{
-                Target  = 'Windows Terminal'
-                Started = $false
-                Message = 'Windows Terminal is not installed; its tabs were skipped.'
+                Target      = 'Windows Terminal'
+                Started     = $false
+                Message     = 'Windows Terminal is not installed; its tabs were skipped.'
+                Disposition = 'no-process'
             })
         } else {
             # All tabs go into one wt invocation per chunk; see
@@ -8015,9 +9430,10 @@ function Invoke-SRRestore {
                 [Math]::Min($allTabs.Count, $openedChunks * $chunkLimit)
             }
             $results.Add([pscustomobject]@{
-                Target  = 'Windows Terminal'
-                Started = ($openedTabs -gt 0)
-                Message = if ($openedTabs -gt 0) { ('Opened {0} terminal tab(s) in their folders' -f $openedTabs) } else { 'No terminal tabs could be reopened.' }
+                Target      = 'Windows Terminal'
+                Started     = ($openedTabs -gt 0)
+                Message     = if ($openedTabs -gt 0) { ('Opened {0} terminal tab(s) in their folders' -f $openedTabs) } else { 'No terminal tabs could be reopened.' }
+                Disposition = 'no-process'
             })
         }
     }
@@ -9909,6 +11325,32 @@ function Get-SRDiagnostics {
     $installed = Test-Path -LiteralPath (Join-Path $root 'app\SessionRecovery.psm1')
     $shutdown = Get-SRLastShutdownReason
 
+    $storageHealth = Get-SRStorageHealth
+    $lastRestore = @()
+    try { $lastRestore = @(Get-SRRestoreHistory -Limit 1) } catch { }
+    $lastRestoreEntry = if ($lastRestore.Count -gt 0) { $lastRestore[0] } else { $null }
+    $inventory = Get-SRSnapshotInventory -Files $snapshotFiles
+    $latestVerification = $inventory.NewestVerification
+    $freeDiskMB = -1
+    try {
+        $free = Get-SRFreeDiskSpaceMB -Path $snapshotDir
+        if ($null -ne $free) { $freeDiskMB = [int]$free }
+    } catch { }
+    $readinessContext = Get-SRRecoveryReadinessContext -SnapshotFileCount $snapshotCount `
+        -LatestSnapshotAt $inventory.NewestReadableAt -NewestSnapshotUnreadable $inventory.NewerUnreadable `
+        -Config $config -Paused $pauseState -ScheduleMode $scheduleMode -ConfigValid $configValid `
+        -StorageHealth $storageHealth -LastRestore $lastRestoreEntry -Shutdown $shutdown `
+        -FreeDiskMB $freeDiskMB -LatestVerification $latestVerification
+
+    if ($null -ne $inventory.NewestReadable) {
+        $latestPath = [string]$inventory.NewestReadable.Path
+        $latestAt = ([datetime]$inventory.NewestReadable.CapturedAt).ToString('o')
+        $latestAgeMinutes = [Math]::Round(((Get-Date) - [datetime]$inventory.NewestReadable.CapturedAt).TotalMinutes, 1)
+    } elseif ($snapshotCount -gt 0) {
+        $latestAt = $null
+        $latestAgeMinutes = $null
+    }
+
     return [pscustomobject]@{
         GeneratedAt              = (Get-Date).ToString('o')
         PowerShellVersion        = $PSVersionTable.PSVersion.ToString()
@@ -9941,6 +11383,10 @@ function Get-SRDiagnostics {
         PausedAt                 = $pauseState.PausedAt
         ResumeAt                 = $pauseState.ResumeAt
         ShutdownSnapshots        = Get-SRShutdownHistorySummary
+        RecoveryReadiness        = $readinessContext.Readiness
+        LatestVerification       = $latestVerification
+        CrashInsight             = $readinessContext.CrashInsight
+        FreeDiskMB               = $freeDiskMB
         Settings                 = [pscustomobject]@{
             IntervalMinutes     = [int]$config.snapshotIntervalMinutes
             KeepSnapshots       = [int]$config.keepSnapshots
@@ -9955,7 +11401,7 @@ function Get-SRDiagnostics {
             ExcludeUrls         = @($config.excludeUrls)
         }
         RestoreHistory           = @(Get-SRRestoreHistory -Limit 8)
-        StorageHealth            = Get-SRStorageHealth
+        StorageHealth            = $storageHealth
         RecentLog                = @($recentLog)
     }
 }
