@@ -10964,19 +10964,13 @@ function Start-SRUpdateInstall {
         throw "Update package not found: $MsiPath"
     }
     # Every instance of the app that Windows Installer might find in use has
-    # to be gone before msiexec starts. The tray alone used to be stopped,
-    # but a restore prompt or a snapshot from the scheduled task holds the
-    # exe just as firmly, and the passive upgrade would then stall or demand
-    # a restart instead of finishing cleanly.
+    # to be gone before msiexec starts. The current Studio is one of those
+    # instances, so it cannot kill itself and then run the installer. Start a
+    # detached helper first; the helper waits for this process to exit, stops
+    # the remaining tray/task instances, and then runs msiexec.
     try {
         @('SessionRecovery-Snapshot', 'SessionRecovery-RestorePrompt') | ForEach-Object {
             try { Stop-ScheduledTask -TaskName $_ -ErrorAction Stop } catch { }
-        }
-    } catch { }
-    try {
-        $appProcesses = @(Get-CimInstance Win32_Process -Filter "Name='SessionRecovery.exe'" -ErrorAction SilentlyContinue)
-        foreach ($process in $appProcesses) {
-            try { Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop } catch { }
         }
     } catch { }
     # Older downloads are never revisited; without this the updates folder
@@ -10990,8 +10984,29 @@ function Start-SRUpdateInstall {
             }
         }
     } catch { }
-    $arguments = '/i "' + $MsiPath.Replace('"', '""') + '" /passive /norestart REBOOT=ReallySuppress'
-    return (Start-Process -FilePath 'msiexec.exe' -ArgumentList $arguments -PassThru)
+
+    $encodedMsi = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($MsiPath))
+    $helper = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+`$targetPid = $PID
+`$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt `$deadline) {
+    if (-not (Get-Process -Id `$targetPid -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 250
+}
+if (Get-Process -Id `$targetPid -ErrorAction SilentlyContinue) { Stop-Process -Id `$targetPid -Force }
+Get-Process -Name 'SessionRecovery' -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 400
+`$msi = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encodedMsi'))
+`$arguments = '/i "' + `$msi.Replace('"', '\"') + '" /passive /norestart REBOOT=ReallySuppress'
+Start-Process -FilePath 'msiexec.exe' -ArgumentList `$arguments
+"@
+    $encodedHelper = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($helper))
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $powershell)) { $powershell = 'powershell.exe' }
+    return (Start-Process -FilePath $powershell -ArgumentList @(
+        '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encodedHelper
+    ) -WindowStyle Hidden -PassThru)
 }
 
 function Get-SRScheduledTaskStatus {
