@@ -682,7 +682,20 @@ if ($NoUI -or -not [Environment]::UserInteractive) {
             Write-SRLog -Level $level -Message ([string]$result.Message)
             Write-Output ([string]$result.Message)
         }
-        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @($results) -Source $restoreSource
+        $verification = $null
+        try { $verification = Wait-SRRestoreVerification -Plan $planAll -Results @($results) -TimeoutSeconds 12 } catch { }
+        if ($null -ne $verification) {
+            $receipt = if ([string]$verification.Status -eq 'no-targets') {
+                (T 'RestoreNoTargets' 'No process targets to verify.')
+            } elseif ([string]$verification.Status -eq 'unverified') {
+                (T 'RestoreCheckFailed' 'Restore check could not run.')
+            } else {
+                ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f [int]$verification.Verified, [int]$verification.Expected)
+            }
+            Write-Output $receipt
+            Write-SRLog -Message $receipt
+        }
+        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @($results) -Source $restoreSource -Verification $verification
     } catch {
         Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results @() -Source $restoreSource -Status 'failed'
         Write-SRLog -Level ERROR -Message "Non-interactive restore failed: $($_.Exception.Message)"
@@ -1824,6 +1837,7 @@ $restoreButton.Add_Click({
 
     $results = @()
     $failure = $null
+    $verification = $null
     try {
         Write-SRLog -Message ('Interactive restore started from {0} (tab mode {1}).' -f $entry.Path, $mode)
         $results = @(Invoke-SRRestore -Plan $plan -Force:$forceCheck.Checked -Progress $progressCallback)
@@ -1831,13 +1845,30 @@ $restoreButton.Add_Click({
             $level = if ($result.Started) { 'INFO' } else { 'WARN' }
             Write-SRLog -Level $level -Message ([string]$result.Message)
         }
-        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource
+        $verificationProgress = {
+            param([int]$Verified, [int]$Expected)
+            $statusLabel.Text = ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f $Verified, $Expected)
+            [System.Windows.Forms.Application]::DoEvents()
+        }
+        try { $verification = Wait-SRRestoreVerification -Plan $plan -Results @($results) -TimeoutSeconds 12 -Progress $verificationProgress } catch { }
+        Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource -Verification $verification
     } catch {
         $failure = $_.Exception.Message
         Save-RSRestoreHistory -Entry $entry -Checkpoint $safetyCheckpoint -Results $results -Source $restoreSource -Status 'failed'
         Write-SRLog -Level ERROR -Message "Interactive restore failed: $failure"
     } finally {
         $script:rsRestoring = $false
+    }
+
+    if ($null -ne $verification) {
+        $receiptMessage = if ([string]$verification.Status -eq 'no-targets') {
+            (T 'RestoreNoTargets' 'No process targets to verify.')
+        } elseif ([string]$verification.Status -eq 'unverified') {
+            (T 'RestoreCheckFailed' 'Restore check could not run.')
+        } else {
+            ((T 'RestoreVerified' 'Verified {0} of {1} target(s).') -f [int]$verification.Verified, [int]$verification.Expected)
+        }
+        $results += [pscustomobject]@{ Target = ''; Started = $true; Message = $receiptMessage }
     }
 
     # The unsaved-work radar's payoff: tell the user exactly which restored
