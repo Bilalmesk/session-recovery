@@ -144,6 +144,9 @@ switch ($Command) {
             Write-Output '  Ready.'
         }
         Write-Output ('  Restorable: {0} of {1} item(s); {2} blocked; {3} warning(s)' -f [int]$drill.Restorable, [int]$drill.Total, [int]$drill.Blocked, [int]$drill.Warnings)
+        if ([bool]$drill.NewerUnreadable -and -not [string]::IsNullOrWhiteSpace([string]$drill.SkippedFile)) {
+            Write-Output ('  The newest snapshot file is unreadable; using the newest readable one instead ({0}).' -f (Split-Path -Leaf ([string]$drill.SkippedFile)))
+        }
         foreach ($blocker in @($drill.Blockers)) {
             if ($null -ne $blocker) { Write-Output ('  blocker: {0}' -f $blocker.Reason) }
         }

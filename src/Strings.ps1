@@ -2949,7 +2949,7 @@ function Get-SRStrings {
             BtnPrivacyScan = 'Analyser'
             BtnScanning = 'Analyse...'
             PrivacyScanIdle = 'Lancez une analyse pour repérer les applications et sites sensibles dans les fenêtres et onglets actuels.'
-            PrivacyScanEmpty = "Aucune application ni aucun site sensible n''est actuellement capturé."
+            PrivacyScanEmpty = "Aucune application ni aucun site sensible n'est actuellement capturé."
             PrivacyScanFound = '{0} suggestion(s) trouvée(s).'
             PrivacyKindApp = 'Application'
             PrivacyKindSite = 'Site'
@@ -2972,7 +2972,7 @@ function Get-SRStrings {
             KitImportTitle = 'Restaurer depuis un kit'
             KitImportDesc = 'Fusionne le contenu du kit dans ce profil. Les réglages et instantanés existants ne sont jamais écrasés.'
             KitImportHint = "Les instantanés importés sont marqués comme non fiables et demandent confirmation avant d’ouvrir des programmes."
-            KitImportStatusIdle = "Aucun kit n''a été importé dans cette session."
+            KitImportStatusIdle = "Aucun kit n'a été importé dans cette session."
             BtnKitImport = 'Importer le kit'
             KitFooter = "Un kit ne contient jamais les réglages, journaux, captures d’écran ni le contenu des pages."
             KitExportDialogTitle = 'Exporter le kit de secours'
@@ -3003,7 +3003,7 @@ function Get-SRStrings {
             InsightsNoApps = 'Aucune application capturée.'
             InsightsNoSites = 'Aucun site capturé.'
             SetHibernateGuard = 'Point de contrôle avant veille ou hibernation'
-            HibernateGuardHint = "Enregistre et épingle un instantané avant la suspension Windows, en conservant les trois derniers. Épinglage automatique uniquement ; le travail non enregistré n''est pas capturé."
+            HibernateGuardHint = "Enregistre et épingle un instantané avant la suspension Windows, en conservant les trois derniers. Épinglage automatique uniquement ; le travail non enregistré n'est pas capturé."
             TrayHibernate = 'Hiberner avec point de contrôle'
             HibernateConfirmTitle = 'Hiberner avec point de contrôle'
             HibernateConfirmText = 'Session Recovery va enregistrer et épingler un instantané de secours, puis hiberner ce PC. Le travail non enregistré peut encore être perdu si une application ne peut pas rouvrir son fichier. Continuer ?'
@@ -3012,7 +3012,7 @@ function Get-SRStrings {
             SnapRowHibernate = 'hibernation'
             DetailHibernateSuffix = "  •  point de contrôle d’hibernation"
             WhatsNewDesc = "Points de contrôle d’hibernation, plus les notes, l’analyse de confidentialité et le kit de secours de 2.7."
-            AboutWhatsNewText = "• Les points de contrôle d’hibernation conservent les trois derniers instantanés pris avant la veille ou l’hibernation.`r`n• « Hiberner avec point de contrôle » et SessionRecovery.exe --hibernate enregistrent d’abord et annulent si l’enregistrement échoue.`r`n• Un point de contrôle est un instantané d’espace de travail, pas une image de la RAM ; le travail non enregistré n''est pas récupéré.`r`n• Les points de contrôle d’hibernation sont indiqués dans la ligne et le détail de l’instantané.`r`n• Les réglages proposent désormais « Point de contrôle avant veille ou hibernation ».`r`n• Les notes, l’analyse de confidentialité, le kit de secours et les analyses locales de 2.7 restent disponibles.`r`n• Les tests Pester et GitHub Actions compilent et vérifient chaque changement."
+            AboutWhatsNewText = "• Les points de contrôle d’hibernation conservent les trois derniers instantanés pris avant la veille ou l’hibernation.`r`n• « Hiberner avec point de contrôle » et SessionRecovery.exe --hibernate enregistrent d’abord et annulent si l’enregistrement échoue.`r`n• Un point de contrôle est un instantané d’espace de travail, pas une image de la RAM ; le travail non enregistré n'est pas récupéré.`r`n• Les points de contrôle d’hibernation sont indiqués dans la ligne et le détail de l’instantané.`r`n• Les réglages proposent désormais « Point de contrôle avant veille ou hibernation ».`r`n• Les notes, l’analyse de confidentialité, le kit de secours et les analyses locales de 2.7 restent disponibles.`r`n• Les tests Pester et GitHub Actions compilent et vérifient chaque changement."
         }
         es = @{
             NavRecoveryKit = 'Kit de rescate'
