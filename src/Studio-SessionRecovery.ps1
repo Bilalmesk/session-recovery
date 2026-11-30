@@ -1503,6 +1503,7 @@ $hero.Controls.Add($heroTitle)
 $script:Ui.HeroTitle = $heroTitle
 $heroSub = New-StudioLabel -Text (T 'HeroSubLine' 'Snapshots stay on this PC. Restore apps, folders and browser tabs from any saved moment.') -X 24 -Y 91 -Width 600 -Height 36 -Font $script:FontBody -Color $script:P.Muted
 $hero.Controls.Add($heroSub)
+$script:Ui.HeroSub = $heroSub
 $heroLast = New-StudioLabel -Text (T 'HeroLastChecking' 'Last snapshot  •  checking') -X 24 -Y 128 -Width 620 -Height 18 -Font $script:FontBodySmall -Color $script:P.Muted
 $heroLast.AutoEllipsis = $true
 $hero.Controls.Add($heroLast)
@@ -1707,6 +1708,55 @@ function Get-StudioPauseDetail {
     return ((T 'HeroPausedLine' 'Paused since {0}  •  stays paused until you choose Resume') -f $since)
 }
 
+function Get-StudioReadinessGradeText {
+    param([string]$Grade)
+    switch ($Grade) {
+        'Excellent' { return (T 'DiagConfidenceExcellent' 'Ready to recover') }
+        'Good' { return (T 'DiagConfidenceGood' 'Mostly ready') }
+        'Fair' { return (T 'DiagConfidenceFair' 'Recovery needs attention') }
+        'Poor' { return (T 'DiagConfidencePoor' 'Recovery is at risk') }
+        'Critical' { return (T 'DiagConfidenceCritical' 'Recovery is not ready') }
+        default { return (T 'DiagConfidenceFair' 'Recovery needs attention') }
+    }
+}
+
+function Get-StudioReadinessFindingText {
+    param($Finding)
+    if ($null -eq $Finding) { return '' }
+    $code = ''
+    $arg = ''
+    try { $code = [string]$Finding.Code } catch { }
+    try { $arg = [string]$Finding.Arg } catch { }
+    switch ($code) {
+        'NoSnapshots' { return (T 'FindingNoSnapshots' 'No snapshot has been saved yet.') }
+        'CorruptLatest' { return (T 'FindingCorruptLatest' 'The newest snapshot cannot be read.') }
+        'SnapshotWarning' { return (T 'FindingSnapshotWarning' 'The newest snapshot has warnings.') }
+        'StaleSnapshot' { return ((T 'FindingStaleSnapshot' 'The newest snapshot is {0} minute(s) old.') -f $arg) }
+        'VeryStaleSnapshot' { return ((T 'FindingVeryStaleSnapshot' 'The newest snapshot is {0} hour(s) old.') -f $arg) }
+        'BeyondRestoreAge' { return ((T 'FindingBeyondRestoreAge' 'The newest snapshot is older than {0} hour(s).') -f $arg) }
+        'Paused' { return (T 'FindingPaused' 'Snapshots are paused.') }
+        'BackgroundStopped' { return (T 'FindingBackgroundStopped' 'Background protection is not running.') }
+        'ConfigInvalid' { return (T 'FindingConfigInvalid' 'The configuration file is invalid.') }
+        'StorageIssues' { return ((T 'FindingStorageIssues' '{0} storage issue(s) found.') -f $arg) }
+        'LowDisk' { return ((T 'FindingLowDisk' 'Only {0} MB free.') -f $arg) }
+        'LowDiskCritical' { return ((T 'FindingLowDiskCritical' 'Critically low disk space: {0} MB.') -f $arg) }
+        'LastRestoreFailed' { return (T 'FindingLastRestoreFailed' 'The last restore failed.') }
+        'RestoreIncomplete' { return ((T 'FindingRestoreIncomplete' 'The last restore did not bring back {0} target(s).') -f $arg) }
+        'NoRestoreTest' { return (T 'FindingNoRestoreTest' 'No recovery drill has been run yet.') }
+        default { return $code }
+    }
+}
+
+function Get-StudioReadinessTopFinding {
+    param($Findings)
+    $list = @($Findings | Where-Object { $null -ne $_ })
+    $critical = @($list | Where-Object { $_.Severity -eq 'critical' } | Select-Object -First 1)
+    if ($critical.Count -gt 0) { return $critical[0] }
+    $warning = @($list | Where-Object { $_.Severity -eq 'warning' } | Select-Object -First 1)
+    if ($warning.Count -gt 0) { return $warning[0] }
+    return $null
+}
+
 function Refresh-StudioDashboard {
     if (-not $script:UiReady -and -not $script:Ui.StatSnapshots) { return }
     $latest = if ($script:Snapshots.Count -gt 0) { $script:Snapshots[0] } else { $null }
@@ -1727,43 +1777,91 @@ function Refresh-StudioDashboard {
         $script:Ui.StatStorage.Value = Format-StudioBytes -Bytes $bytes
         $script:Ui.StatStorage.Detail = (T 'StatDetailFolders' '{0} folder(s) in latest') -f $stats.Folders
     }
+    $pauseNow = $null
+    try { $pauseNow = Get-SRSnapshotPause } catch { }
+    $inventory = $null
+    try { $inventory = Get-SRSnapshotInventory } catch { }
+    $trayState = Get-StudioTrayState
+    $storageHealth = $null
+    if ($null -ne $script:Diagnostics) {
+        try { $storageHealth = $script:Diagnostics.StorageHealth } catch { }
+    }
+    $lastRestoreEntry = $null
+    try {
+        $history = @(Get-SRRestoreHistory -Limit 1)
+        if ($history.Count -gt 0) { $lastRestoreEntry = $history[0] }
+    } catch { }
+    $shutdownForContext = [pscustomobject]@{ Kind = 'unknown'; At = $null; Reason = ''; ReasonKey = ''; ReasonArg = '' }
+    if ($null -ne $script:Diagnostics) {
+        try {
+            $shutdownForContext = [pscustomobject]@{
+                Kind = [string]$script:Diagnostics.ShutdownKind
+                At = $script:Diagnostics.ShutdownAt
+                Reason = [string]$script:Diagnostics.ShutdownReason
+                ReasonKey = [string]$script:Diagnostics.ShutdownReasonKey
+                ReasonArg = [string]$script:Diagnostics.ShutdownReasonArg
+            }
+        } catch { }
+    }
+    $latestForScore = if ($null -ne $inventory -and $null -ne $inventory.NewestReadableAt) { $inventory.NewestReadableAt } elseif ($latest) { $latest.CapturedAt } else { $null }
+    $fileCount = if ($null -ne $inventory) { [int]$inventory.FileCount } else { $script:Snapshots.Count }
+    $newestUnreadable = if ($null -ne $inventory) { [bool]$inventory.NewerUnreadable } else { $false }
+    $latestVerification = if ($null -ne $inventory) { $inventory.NewestVerification } else { $null }
+    $readinessContext = Get-SRRecoveryReadinessContext -SnapshotFileCount $fileCount -LatestSnapshotAt $latestForScore `
+        -NewestSnapshotUnreadable $newestUnreadable -Config $script:Config -Paused $pauseNow `
+        -ScheduleMode ([string]$trayState.Mode) -ConfigValid $true -StorageHealth $storageHealth `
+        -LastRestore $lastRestoreEntry -Shutdown $shutdownForContext -LatestVerification $latestVerification
+    $readiness = $readinessContext.Readiness
+    $score = [int]$readiness.Score
+    $grade = [string]$readiness.Grade
+    $finding = Get-StudioReadinessTopFinding -Findings $readiness.Findings
+    $findingText = Get-StudioReadinessFindingText -Finding $finding
+    $crashInsight = $readinessContext.CrashInsight
+    if ($null -ne $crashInsight -and [bool]$crashInsight.IsRecent) {
+        if ([bool]$crashInsight.Available) {
+            $findingText = ((T 'CrashRecoveryPoint' 'Last crash: recovery point {0} before it (upper bound).') -f [int][Math]::Round([double]$crashInsight.LossMinutes))
+        } elseif ([string]$crashInsight.Reason -eq 'NoSnapshotBeforeCrash') {
+            $findingText = (T 'CrashNoRecoveryPoint' 'Last crash: no snapshot before it.')
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($findingText)) {
+        $findingText = (T 'HeroSubLine' 'Snapshots stay on this PC. Restore apps, folders and browser tabs from any saved moment.')
+    }
+    if ($null -eq $storageHealth) {
+        $findingText = $findingText + '  ' + (T 'HeroScoreProvisional' 'Score is provisional until storage checks finish.')
+    }
+
     if ($script:Ui.HeroRing) {
-        $age = if ($latest) { ((Get-Date) - $latest.CapturedAt).TotalMinutes } else { 9999 }
-        $interval = [Math]::Max(1, [int]$script:Config.snapshotIntervalMinutes)
-        $health = 100
-        if ($age -gt $interval * 2.5) { $health = 55 }
-        if ($age -gt 24 * 60) { $health = 25 }
-        if ($script:Snapshots.Count -eq 0) { $health = 0 }
-        $script:Ui.HeroRing.Value = $health
+        $script:Ui.HeroRing.Value = $score
+        $script:Ui.HeroRing.CenterText = [string]$score
+        $script:Ui.HeroRing.Caption = (T 'HeroScoreCaption' 'RECOVERY SCORE')
+        $script:Ui.HeroSub.Text = $findingText
+        $script:Ui.HeroSub.AutoEllipsis = $true
         if ($latest) {
-            $ageSpan = (Get-Date) - $latest.CapturedAt
-            $ringText = if ($ageSpan.TotalMinutes -lt 60) { '{0}m' -f [Math]::Max(1, [int]$ageSpan.TotalMinutes) } elseif ($ageSpan.TotalHours -lt 24) { '{0}h' -f [int]$ageSpan.TotalHours } else { '{0}d' -f [int]$ageSpan.TotalDays }
-            $script:Ui.HeroRing.CenterText = $ringText
             $script:Ui.HeroLast.Text = ((T 'HeroLastLine' 'Last snapshot {0}  •  {1}  •  {2} app(s), {3} tab(s)') -f (Format-StudioAge -CapturedAt $latest.CapturedAt), (Format-StudioDate -Date $latest.CapturedAt -Format 'HH:mm:ss'), $stats.Apps, $stats.Tabs)
         } else {
-            $script:Ui.HeroRing.CenterText = '--'
             $script:Ui.HeroLast.Text = (T 'NoSnapshotSaved' 'No snapshot has been saved yet.')
         }
         $script:Ui.HeroNext.Text = ((T 'NextSnapshot' 'Next automatic snapshot') + '  •  ' + (Format-StudioNext))
-        if ($health -ge 80) {
+        if ($grade -eq 'Excellent' -or $grade -eq 'Good') {
             $script:Ui.HeroBadge.Text = (T 'BadgeProtected' 'PROTECTED')
             $script:Ui.HeroBadge.FillColor = $script:P.GreenSoft
             $script:Ui.HeroBadge.TextColor = $script:P.Green
-            $script:Ui.HeroTitle.Text = (T 'HeroProtected' 'Your session is protected')
+            $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
             $script:Ui.HeroRing.ProgressColor = $script:P.Green
             $script:Ui.HeroRing.ProgressEndColor = $script:P.Accent2
-        } elseif ($health -ge 40) {
+        } elseif ($grade -eq 'Fair') {
             $script:Ui.HeroBadge.Text = (T 'BadgeAttention' 'ATTENTION')
             $script:Ui.HeroBadge.FillColor = $script:P.AmberSoft
             $script:Ui.HeroBadge.TextColor = $script:P.Amber
-            $script:Ui.HeroTitle.Text = (T 'AttentionNeeded' 'A little attention is needed')
+            $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
             $script:Ui.HeroRing.ProgressColor = $script:P.Amber
             $script:Ui.HeroRing.ProgressEndColor = $script:P.Amber
         } else {
-            $script:Ui.HeroBadge.Text = (T 'BadgeAttention' 'ATTENTION')
+            $script:Ui.HeroBadge.Text = (T 'BadgeAtRisk' 'AT RISK')
             $script:Ui.HeroBadge.FillColor = $script:P.RedSoft
             $script:Ui.HeroBadge.TextColor = $script:P.Red
-            $script:Ui.HeroTitle.Text = (T 'HeroNothing' 'Nothing has been saved yet')
+            $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
             $script:Ui.HeroRing.ProgressColor = $script:P.Red
             $script:Ui.HeroRing.ProgressEndColor = $script:P.Red
         }

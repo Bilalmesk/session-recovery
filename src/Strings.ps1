@@ -713,6 +713,53 @@ function Get-SRStrings {
         StorageSummary = '{0} snapshot(s)  •  {1} on disk  •  {2} pinned'
         StorageRetentionApplied = '{0} old snapshot(s) removed by retention.'
         TrayUndoLastRestore = 'Undo last restore'
+        # 4.0: recovery confidence, drill, crash context and restore receipts.
+        HeroScoreCaption = 'RECOVERY SCORE'
+        HeroScoreProvisional = 'Score is provisional until storage checks finish.'
+        BadgeAtRisk = 'AT RISK'
+        DiagConfidenceTitle = 'Recovery confidence'
+        DiagConfidenceDesc = 'Can your last snapshot actually bring your desktop back? Checked locally, never uploaded.'
+        DiagConfidenceExcellent = 'Ready to recover'
+        DiagConfidenceGood = 'Mostly ready'
+        DiagConfidenceFair = 'Recovery needs attention'
+        DiagConfidencePoor = 'Recovery is at risk'
+        DiagConfidenceCritical = 'Recovery is not ready'
+        DiagConfidenceNoFindings = 'No problems found.'
+        DiagDrillTitle = 'Recovery drill'
+        DiagDrillDesc = 'Checks the newest snapshot without launching anything.'
+        DiagDrillRun = 'Run recovery drill'
+        DiagDrillVerify = 'Verify snapshots'
+        DiagDrillNotRun = 'Run the drill to see what would come back.'
+        DiagDrillReady = 'Ready: {0} of {1} item(s) can be restored.'
+        DiagDrillNotReady = 'Not ready: {0} blocker(s), {1} warning(s).'
+        DiagDrillMissing = 'Missing: {0}'
+        DiagDrillFoldersOnly = 'Folders only; no apps or tabs in this snapshot.'
+        DiagVerifyResult = '{0} verified, {1} warning(s), {2} corrupt.'
+        DiagVerifyNone = 'No snapshots to verify.'
+        CrashRecoveryPoint = 'Last crash: recovery point {0} before it (upper bound).'
+        CrashNoRecoveryPoint = 'Last crash: no snapshot before it.'
+        RestoreVerified = 'Verified {0} of {1} target(s).'
+        RestoreNoTargets = 'No process targets to verify.'
+        RestoreNotChecked = 'Not checked'
+        RestoreCheckFailed = 'Restore check could not run.'
+        RestoreHistoryVerified = 'Verified {0}/{1}'
+        RestoreHistoryNoProcessTargets = 'No process targets'
+        RestoreHistoryNotChecked = 'Not checked'
+        FindingNoSnapshots = 'No snapshot has been saved yet.'
+        FindingCorruptLatest = 'The newest snapshot cannot be read.'
+        FindingSnapshotWarning = 'The newest snapshot has warnings.'
+        FindingStaleSnapshot = 'The newest snapshot is {0} minute(s) old.'
+        FindingVeryStaleSnapshot = 'The newest snapshot is {0} hour(s) old.'
+        FindingBeyondRestoreAge = 'The newest snapshot is older than {0} hour(s).'
+        FindingPaused = 'Snapshots are paused.'
+        FindingBackgroundStopped = 'Background protection is not running.'
+        FindingConfigInvalid = 'The configuration file is invalid.'
+        FindingStorageIssues = '{0} storage issue(s) found.'
+        FindingLowDisk = 'Only {0} MB free.'
+        FindingLowDiskCritical = 'Critically low disk space: {0} MB.'
+        FindingLastRestoreFailed = 'The last restore failed.'
+        FindingRestoreIncomplete = 'The last restore did not bring back {0} target(s).'
+        FindingNoRestoreTest = 'No recovery drill has been run yet.'
     }
 
     $lang = ([string]$Language).ToLowerInvariant().Trim()
@@ -2901,7 +2948,7 @@ function Get-SRStrings {
             BtnPrivacyScan = 'Analyser'
             BtnScanning = 'Analyse...'
             PrivacyScanIdle = 'Lancez une analyse pour repérer les applications et sites sensibles dans les fenêtres et onglets actuels.'
-            PrivacyScanEmpty = "Aucune application ni aucun site sensible n’est actuellement capturé."
+            PrivacyScanEmpty = "Aucune application ni aucun site sensible n''est actuellement capturé."
             PrivacyScanFound = '{0} suggestion(s) trouvée(s).'
             PrivacyKindApp = 'Application'
             PrivacyKindSite = 'Site'
@@ -2924,7 +2971,7 @@ function Get-SRStrings {
             KitImportTitle = 'Restaurer depuis un kit'
             KitImportDesc = 'Fusionne le contenu du kit dans ce profil. Les réglages et instantanés existants ne sont jamais écrasés.'
             KitImportHint = "Les instantanés importés sont marqués comme non fiables et demandent confirmation avant d’ouvrir des programmes."
-            KitImportStatusIdle = "Aucun kit n’a été importé dans cette session."
+            KitImportStatusIdle = "Aucun kit n''a été importé dans cette session."
             BtnKitImport = 'Importer le kit'
             KitFooter = "Un kit ne contient jamais les réglages, journaux, captures d’écran ni le contenu des pages."
             KitExportDialogTitle = 'Exporter le kit de secours'
@@ -2955,7 +3002,7 @@ function Get-SRStrings {
             InsightsNoApps = 'Aucune application capturée.'
             InsightsNoSites = 'Aucun site capturé.'
             SetHibernateGuard = 'Point de contrôle avant veille ou hibernation'
-            HibernateGuardHint = "Enregistre et épingle un instantané avant la suspension Windows, en conservant les trois derniers. Épinglage automatique uniquement ; le travail non enregistré n’est pas capturé."
+            HibernateGuardHint = "Enregistre et épingle un instantané avant la suspension Windows, en conservant les trois derniers. Épinglage automatique uniquement ; le travail non enregistré n''est pas capturé."
             TrayHibernate = 'Hiberner avec point de contrôle'
             HibernateConfirmTitle = 'Hiberner avec point de contrôle'
             HibernateConfirmText = 'Session Recovery va enregistrer et épingler un instantané de secours, puis hiberner ce PC. Le travail non enregistré peut encore être perdu si une application ne peut pas rouvrir son fichier. Continuer ?'
@@ -2964,7 +3011,7 @@ function Get-SRStrings {
             SnapRowHibernate = 'hibernation'
             DetailHibernateSuffix = "  •  point de contrôle d’hibernation"
             WhatsNewDesc = "Points de contrôle d’hibernation, plus les notes, l’analyse de confidentialité et le kit de secours de 2.7."
-            AboutWhatsNewText = "• Les points de contrôle d’hibernation conservent les trois derniers instantanés pris avant la veille ou l’hibernation.`r`n• « Hiberner avec point de contrôle » et SessionRecovery.exe --hibernate enregistrent d’abord et annulent si l’enregistrement échoue.`r`n• Un point de contrôle est un instantané d’espace de travail, pas une image de la RAM ; le travail non enregistré n’est pas récupéré.`r`n• Les points de contrôle d’hibernation sont indiqués dans la ligne et le détail de l’instantané.`r`n• Les réglages proposent désormais « Point de contrôle avant veille ou hibernation ».`r`n• Les notes, l’analyse de confidentialité, le kit de secours et les analyses locales de 2.7 restent disponibles.`r`n• Les tests Pester et GitHub Actions compilent et vérifient chaque changement."
+            AboutWhatsNewText = "• Les points de contrôle d’hibernation conservent les trois derniers instantanés pris avant la veille ou l’hibernation.`r`n• « Hiberner avec point de contrôle » et SessionRecovery.exe --hibernate enregistrent d’abord et annulent si l’enregistrement échoue.`r`n• Un point de contrôle est un instantané d’espace de travail, pas une image de la RAM ; le travail non enregistré n''est pas récupéré.`r`n• Les points de contrôle d’hibernation sont indiqués dans la ligne et le détail de l’instantané.`r`n• Les réglages proposent désormais « Point de contrôle avant veille ou hibernation ».`r`n• Les notes, l’analyse de confidentialité, le kit de secours et les analyses locales de 2.7 restent disponibles.`r`n• Les tests Pester et GitHub Actions compilent et vérifient chaque changement."
         }
         es = @{
             NavRecoveryKit = 'Kit de rescate'
@@ -4487,6 +4534,119 @@ function Get-SRStrings {
 
     # Pause visibility and shutdown-snapshot history: the pause now persists
     # across restarts, so every place that shows it needs a translated string.
+    $confidenceExtra = @{
+        ar = @{
+            HeroScoreCaption = 'درجة الاستعادة'; HeroScoreProvisional = 'الدرجة مؤقتة حتى يكتمل فحص التخزين.'; BadgeAtRisk = 'معرضة للخطر'
+            DiagConfidenceTitle = 'ثقة الاستعادة'; DiagConfidenceDesc = 'هل يمكن لأحدث لقطة أن تعيد سطح مكتبك فعلًا؟ يُفحص محليًا ولا يُرفع.'
+            DiagConfidenceExcellent = 'جاهزة للاستعادة'; DiagConfidenceGood = 'جاهزة غالبًا'; DiagConfidenceFair = 'الاستعادة تحتاج انتباهًا'; DiagConfidencePoor = 'الاستعادة في خطر'; DiagConfidenceCritical = 'الاستعادة غير جاهزة'
+            DiagConfidenceNoFindings = 'لم تُعثر على مشاكل.'
+            DiagDrillTitle = 'تمرين الاستعادة'; DiagDrillDesc = 'يفحص أحدث لقطة دون تشغيل أي شيء.'; DiagDrillRun = 'شغّل تمرين الاستعادة'; DiagDrillVerify = 'تحقق من اللقطات'
+            DiagDrillNotRun = 'شغّل التمرين لترى ما سيعود.'; DiagDrillReady = 'جاهزة: {0} من {1} عنصرًا قابلة للاستعادة.'; DiagDrillNotReady = 'غير جاهزة: {0} عائق و{1} تحذير.'; DiagDrillMissing = 'المفقود: {0}'; DiagDrillFoldersOnly = 'مجلدات فقط؛ لا توجد تطبيقات أو تبويبات في هذه اللقطة.'
+            DiagVerifyResult = '{0} سليمة، {1} تحذير، {2} تالفة.'; DiagVerifyNone = 'لا توجد لقطات للتحقق منها.'
+            CrashRecoveryPoint = 'آخر تعطل: نقطة استعادة قبل {0} (حد أعلى).'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله.'
+            RestoreVerified = 'تم التحقق من {0} من {1} هدفًا.'; RestoreNoTargets = 'لا توجد عمليات للتحقق منها.'; RestoreNotChecked = 'لم يتم الفحص'; RestoreCheckFailed = 'تعذر تشغيل فحص الاستعادة.'
+            RestoreHistoryVerified = 'تم التحقق {0}/{1}'; RestoreHistoryNoProcessTargets = 'لا توجد عمليات مستهدفة'; RestoreHistoryNotChecked = 'لم يتم الفحص'
+            FindingNoSnapshots = 'لم تُحفظ أي لقطة بعد.'; FindingCorruptLatest = 'تعذر قراءة أحدث لقطة.'; FindingSnapshotWarning = 'أحدث لقطة بها تحذيرات.'; FindingStaleSnapshot = 'أحدث لقطة عمرها {0} دقيقة.'; FindingVeryStaleSnapshot = 'أحدث لقطة عمرها {0} ساعة.'; FindingBeyondRestoreAge = 'أحدث لقطة أقدم من {0} ساعة.'; FindingPaused = 'اللقطات موقوفة مؤقتًا.'; FindingBackgroundStopped = 'الحماية في الخلفية لا تعمل.'; FindingConfigInvalid = 'ملف الإعدادات غير صالح.'; FindingStorageIssues = 'وُجدت {0} مشكلة تخزين.'; FindingLowDisk = 'المساحة الحرة {0} ميجابايت فقط.'; FindingLowDiskCritical = 'مساحة القرص منخفضة جدًا: {0} ميجابايت.'; FindingLastRestoreFailed = 'فشلت آخر استعادة.'; FindingRestoreIncomplete = 'آخر استعادة لم تُعد {0} هدفًا.'; FindingNoRestoreTest = 'لم يُشغّل تمرين الاستعادة بعد.'
+        }
+        fr = @{
+            HeroScoreCaption = 'SCORE DE RÉCUPÉRATION'; HeroScoreProvisional = 'Score provisoire en attendant le contrôle du stockage.'; BadgeAtRisk = 'À RISQUE'
+            DiagConfidenceTitle = 'Confiance de récupération'; DiagConfidenceDesc = 'Votre dernier instantané peut-il vraiment restaurer votre bureau ? Vérifié localement, jamais envoyé.'
+            DiagConfidenceExcellent = 'Prêt à récupérer'; DiagConfidenceGood = 'Presque prêt'; DiagConfidenceFair = 'La récupération demande attention'; DiagConfidencePoor = 'La récupération est à risque'; DiagConfidenceCritical = 'La récupération n''est pas prête'
+            DiagConfidenceNoFindings = 'Aucun problème détecté.'
+            DiagDrillTitle = 'Test de récupération'; DiagDrillDesc = 'Vérifie le dernier instantané sans rien lancer.'; DiagDrillRun = 'Lancer le test'; DiagDrillVerify = 'Vérifier les instantanés'
+            DiagDrillNotRun = 'Lancez le test pour voir ce qui reviendrait.'; DiagDrillReady = 'Prêt : {0} élément(s) sur {1} récupérables.'; DiagDrillNotReady = 'Pas prêt : {0} blocage(s), {1} avertissement(s).'; DiagDrillMissing = 'Manquant : {0}'; DiagDrillFoldersOnly = 'Dossiers uniquement ; aucune application ni onglet.'
+            DiagVerifyResult = '{0} vérifié(s), {1} avertissement(s), {2} corrompu(s).'; DiagVerifyNone = 'Aucun instantané à vérifier.'
+            CrashRecoveryPoint = 'Dernier plantage : point de récupération {0} avant (borne haute).'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant.'
+            RestoreVerified = '{0} cible(s) sur {1} vérifiée(s).'; RestoreNoTargets = 'Aucun processus à vérifier.'; RestoreNotChecked = 'Non vérifié'; RestoreCheckFailed = 'La vérification de restauration n''a pas pu s''exécuter.'
+            RestoreHistoryVerified = 'Vérifié {0}/{1}'; RestoreHistoryNoProcessTargets = 'Aucun processus cible'; RestoreHistoryNotChecked = 'Non vérifié'
+            FindingNoSnapshots = 'Aucun instantané enregistré.'; FindingCorruptLatest = 'Le dernier instantané est illisible.'; FindingSnapshotWarning = 'Le dernier instantané a des avertissements.'; FindingStaleSnapshot = 'Le dernier instantané a {0} minute(s).'; FindingVeryStaleSnapshot = 'Le dernier instantané a {0} heure(s).'; FindingBeyondRestoreAge = 'Le dernier instantané dépasse {0} heure(s).'; FindingPaused = 'Les instantanés sont en pause.'; FindingBackgroundStopped = 'La protection en arrière-plan est arrêtée.'; FindingConfigInvalid = 'Le fichier de configuration est invalide.'; FindingStorageIssues = '{0} problème(s) de stockage.'; FindingLowDisk = 'Seulement {0} Mo libres.'; FindingLowDiskCritical = 'Espace disque critique : {0} Mo.'; FindingLastRestoreFailed = 'La dernière restauration a échoué.'; FindingRestoreIncomplete = 'La dernière restauration n''a pas ramené {0} cible(s).'; FindingNoRestoreTest = 'Aucun test de récupération n''a encore été lancé.'
+        }
+        es = @{
+            HeroScoreCaption = 'PUNTUACIÓN DE RECUPERACIÓN'; HeroScoreProvisional = 'Puntuación provisional hasta que termine la comprobación de almacenamiento.'; BadgeAtRisk = 'EN RIESGO'
+            DiagConfidenceTitle = 'Confianza de recuperación'; DiagConfidenceDesc = '¿Tu última instantánea puede restaurar tu escritorio? Se comprueba localmente y nunca se sube.'
+            DiagConfidenceExcellent = 'Listo para recuperar'; DiagConfidenceGood = 'Casi listo'; DiagConfidenceFair = 'La recuperación necesita atención'; DiagConfidencePoor = 'La recuperación está en riesgo'; DiagConfidenceCritical = 'La recuperación no está lista'
+            DiagConfidenceNoFindings = 'No se encontraron problemas.'
+            DiagDrillTitle = 'Simulacro de recuperación'; DiagDrillDesc = 'Comprueba la instantánea más reciente sin abrir nada.'; DiagDrillRun = 'Ejecutar simulacro'; DiagDrillVerify = 'Verificar instantáneas'
+            DiagDrillNotRun = 'Ejecuta el simulacro para ver qué volvería.'; DiagDrillReady = 'Listo: {0} de {1} elemento(s) recuperables.'; DiagDrillNotReady = 'No listo: {0} bloqueo(s), {1} aviso(s).'; DiagDrillMissing = 'Falta: {0}'; DiagDrillFoldersOnly = 'Solo carpetas; sin aplicaciones ni pestañas.'
+            DiagVerifyResult = '{0} verificadas, {1} aviso(s), {2} corruptas.'; DiagVerifyNone = 'No hay instantáneas que verificar.'
+            CrashRecoveryPoint = 'Último fallo: punto de recuperación {0} antes (cota superior).'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior.'
+            RestoreVerified = '{0} de {1} objetivo(s) verificados.'; RestoreNoTargets = 'No hay procesos que verificar.'; RestoreNotChecked = 'Sin comprobar'; RestoreCheckFailed = 'No se pudo ejecutar la comprobación de restauración.'
+            RestoreHistoryVerified = 'Verificado {0}/{1}'; RestoreHistoryNoProcessTargets = 'Sin procesos objetivo'; RestoreHistoryNotChecked = 'Sin comprobar'
+            FindingNoSnapshots = 'Aún no se ha guardado ninguna instantánea.'; FindingCorruptLatest = 'La instantánea más reciente no se puede leer.'; FindingSnapshotWarning = 'La instantánea más reciente tiene avisos.'; FindingStaleSnapshot = 'La instantánea más reciente tiene {0} minuto(s).'; FindingVeryStaleSnapshot = 'La instantánea más reciente tiene {0} hora(s).'; FindingBeyondRestoreAge = 'La instantánea más reciente supera {0} hora(s).'; FindingPaused = 'Las instantáneas están en pausa.'; FindingBackgroundStopped = 'La protección en segundo plano no está activa.'; FindingConfigInvalid = 'El archivo de configuración no es válido.'; FindingStorageIssues = '{0} problema(s) de almacenamiento.'; FindingLowDisk = 'Solo {0} MB libres.'; FindingLowDiskCritical = 'Espacio en disco crítico: {0} MB.'; FindingLastRestoreFailed = 'La última restauración falló.'; FindingRestoreIncomplete = 'La última restauración no recuperó {0} objetivo(s).'; FindingNoRestoreTest = 'Aún no se ha ejecutado un simulacro.'
+        }
+        de = @{
+            HeroScoreCaption = 'WIEDERHERSTELLUNGSWERT'; HeroScoreProvisional = 'Vorläufiger Wert, bis die Speicherprüfung abgeschlossen ist.'; BadgeAtRisk = 'GEFÄHRDET'
+            DiagConfidenceTitle = 'Wiederherstellungsvertrauen'; DiagConfidenceDesc = 'Kann der neueste Snapshot deinen Desktop wirklich zurückbringen? Lokal geprüft, nie hochgeladen.'
+            DiagConfidenceExcellent = 'Bereit zur Wiederherstellung'; DiagConfidenceGood = 'Weitgehend bereit'; DiagConfidenceFair = 'Wiederherstellung braucht Aufmerksamkeit'; DiagConfidencePoor = 'Wiederherstellung ist gefährdet'; DiagConfidenceCritical = 'Wiederherstellung ist nicht bereit'
+            DiagConfidenceNoFindings = 'Keine Probleme gefunden.'
+            DiagDrillTitle = 'Wiederherstellungsprobe'; DiagDrillDesc = 'Prüft den neuesten Snapshot, ohne etwas zu starten.'; DiagDrillRun = 'Probe starten'; DiagDrillVerify = 'Snapshots prüfen'
+            DiagDrillNotRun = 'Starte die Probe, um zu sehen, was zurückkäme.'; DiagDrillReady = 'Bereit: {0} von {1} Element(en) wiederherstellbar.'; DiagDrillNotReady = 'Nicht bereit: {0} Blocker, {1} Warnung(en).'; DiagDrillMissing = 'Fehlt: {0}'; DiagDrillFoldersOnly = 'Nur Ordner; keine Apps oder Tabs.'
+            DiagVerifyResult = '{0} geprüft, {1} Warnung(en), {2} beschädigt.'; DiagVerifyNone = 'Keine Snapshots zum Prüfen.'
+            CrashRecoveryPoint = 'Letzter Absturz: Wiederherstellungspunkt {0} davor (Obergrenze).'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor.'
+            RestoreVerified = '{0} von {1} Ziel(en) geprüft.'; RestoreNoTargets = 'Keine Prozessziele zu prüfen.'; RestoreNotChecked = 'Nicht geprüft'; RestoreCheckFailed = 'Die Wiederherstellungsprüfung konnte nicht laufen.'
+            RestoreHistoryVerified = 'Geprüft {0}/{1}'; RestoreHistoryNoProcessTargets = 'Keine Prozessziele'; RestoreHistoryNotChecked = 'Nicht geprüft'
+            FindingNoSnapshots = 'Noch kein Snapshot gespeichert.'; FindingCorruptLatest = 'Der neueste Snapshot ist nicht lesbar.'; FindingSnapshotWarning = 'Der neueste Snapshot hat Warnungen.'; FindingStaleSnapshot = 'Der neueste Snapshot ist {0} Minute(n) alt.'; FindingVeryStaleSnapshot = 'Der neueste Snapshot ist {0} Stunde(n) alt.'; FindingBeyondRestoreAge = 'Der neueste Snapshot ist älter als {0} Stunde(n).'; FindingPaused = 'Snapshots sind pausiert.'; FindingBackgroundStopped = 'Der Hintergrundschutz läuft nicht.'; FindingConfigInvalid = 'Die Konfigurationsdatei ist ungültig.'; FindingStorageIssues = '{0} Speicherproblem(e).'; FindingLowDisk = 'Nur {0} MB frei.'; FindingLowDiskCritical = 'Kritisch wenig Speicherplatz: {0} MB.'; FindingLastRestoreFailed = 'Die letzte Wiederherstellung ist fehlgeschlagen.'; FindingRestoreIncomplete = 'Die letzte Wiederherstellung hat {0} Ziel(e) nicht zurückgebracht.'; FindingNoRestoreTest = 'Noch keine Wiederherstellungsprobe ausgeführt.'
+        }
+        pt = @{
+            HeroScoreCaption = 'PONTUAÇÃO DE RECUPERAÇÃO'; HeroScoreProvisional = 'Pontuação provisória até a verificação de armazenamento terminar.'; BadgeAtRisk = 'EM RISCO'
+            DiagConfidenceTitle = 'Confiança de recuperação'; DiagConfidenceDesc = 'O instantâneo mais recente pode realmente restaurar o ambiente? Verificado localmente, nunca enviado.'
+            DiagConfidenceExcellent = 'Pronto para recuperar'; DiagConfidenceGood = 'Quase pronto'; DiagConfidenceFair = 'A recuperação precisa de atenção'; DiagConfidencePoor = 'A recuperação está em risco'; DiagConfidenceCritical = 'A recuperação não está pronta'
+            DiagConfidenceNoFindings = 'Nenhum problema encontrado.'
+            DiagDrillTitle = 'Simulação de recuperação'; DiagDrillDesc = 'Verifica o instantâneo mais recente sem abrir nada.'; DiagDrillRun = 'Executar simulação'; DiagDrillVerify = 'Verificar instantâneos'
+            DiagDrillNotRun = 'Execute a simulação para ver o que voltaria.'; DiagDrillReady = 'Pronto: {0} de {1} item(ns) recuperáveis.'; DiagDrillNotReady = 'Não pronto: {0} bloqueio(s), {1} aviso(s).'; DiagDrillMissing = 'Falta: {0}'; DiagDrillFoldersOnly = 'Somente pastas; sem aplicativos ou abas.'
+            DiagVerifyResult = '{0} verificados, {1} aviso(s), {2} corrompidos.'; DiagVerifyNone = 'Nenhum instantâneo para verificar.'
+            CrashRecoveryPoint = 'Última falha: ponto de recuperação {0} antes (limite superior).'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior.'
+            RestoreVerified = '{0} de {1} destino(s) verificados.'; RestoreNoTargets = 'Nenhum processo para verificar.'; RestoreNotChecked = 'Não verificado'; RestoreCheckFailed = 'A verificação da restauração não pôde ser executada.'
+            RestoreHistoryVerified = 'Verificado {0}/{1}'; RestoreHistoryNoProcessTargets = 'Sem processos de destino'; RestoreHistoryNotChecked = 'Não verificado'
+            FindingNoSnapshots = 'Nenhum instantâneo foi salvo ainda.'; FindingCorruptLatest = 'O instantâneo mais recente não pode ser lido.'; FindingSnapshotWarning = 'O instantâneo mais recente tem avisos.'; FindingStaleSnapshot = 'O instantâneo mais recente tem {0} minuto(s).'; FindingVeryStaleSnapshot = 'O instantâneo mais recente tem {0} hora(s).'; FindingBeyondRestoreAge = 'O instantâneo mais recente excede {0} hora(s).'; FindingPaused = 'Os instantâneos estão pausados.'; FindingBackgroundStopped = 'A proteção em segundo plano não está ativa.'; FindingConfigInvalid = 'O arquivo de configuração é inválido.'; FindingStorageIssues = '{0} problema(s) de armazenamento.'; FindingLowDisk = 'Apenas {0} MB livres.'; FindingLowDiskCritical = 'Espaço em disco crítico: {0} MB.'; FindingLastRestoreFailed = 'A última restauração falhou.'; FindingRestoreIncomplete = 'A última restauração não recuperou {0} destino(s).'; FindingNoRestoreTest = 'Nenhuma simulação de recuperação foi executada ainda.'
+        }
+        ru = @{
+            HeroScoreCaption = 'ОЦЕНКА ВОССТАНОВЛЕНИЯ'; HeroScoreProvisional = 'Оценка предварительная, пока не завершится проверка хранилища.'; BadgeAtRisk = 'ПОД УГРОЗОЙ'
+            DiagConfidenceTitle = 'Надёжность восстановления'; DiagConfidenceDesc = 'Сможет ли последний снимок действительно вернуть рабочий стол? Проверяется локально и никуда не отправляется.'
+            DiagConfidenceExcellent = 'Готово к восстановлению'; DiagConfidenceGood = 'Почти готово'; DiagConfidenceFair = 'Восстановление требует внимания'; DiagConfidencePoor = 'Восстановление под угрозой'; DiagConfidenceCritical = 'Восстановление не готово'
+            DiagConfidenceNoFindings = 'Проблем не найдено.'
+            DiagDrillTitle = 'Проверка восстановления'; DiagDrillDesc = 'Проверяет последний снимок, ничего не запуская.'; DiagDrillRun = 'Запустить проверку'; DiagDrillVerify = 'Проверить снимки'
+            DiagDrillNotRun = 'Запустите проверку, чтобы увидеть, что вернётся.'; DiagDrillReady = 'Готово: {0} из {1} элементов можно восстановить.'; DiagDrillNotReady = 'Не готово: {0} блокировок, {1} предупреждений.'; DiagDrillMissing = 'Отсутствует: {0}'; DiagDrillFoldersOnly = 'Только папки; приложений и вкладок нет.'
+            DiagVerifyResult = '{0} проверено, {1} предупреждений, {2} повреждено.'; DiagVerifyNone = 'Нет снимков для проверки.'
+            CrashRecoveryPoint = 'Последний сбой: точка восстановления за {0} до него (верхняя граница).'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет.'
+            RestoreVerified = 'Проверено {0} из {1} целей.'; RestoreNoTargets = 'Нет процессов для проверки.'; RestoreNotChecked = 'Не проверено'; RestoreCheckFailed = 'Не удалось выполнить проверку восстановления.'
+            RestoreHistoryVerified = 'Проверено {0}/{1}'; RestoreHistoryNoProcessTargets = 'Нет целевых процессов'; RestoreHistoryNotChecked = 'Не проверено'
+            FindingNoSnapshots = 'Снимки ещё не сохранены.'; FindingCorruptLatest = 'Последний снимок не читается.'; FindingSnapshotWarning = 'У последнего снимка есть предупреждения.'; FindingStaleSnapshot = 'Последнему снимку {0} мин.'; FindingVeryStaleSnapshot = 'Последнему снимку {0} ч.'; FindingBeyondRestoreAge = 'Последний снимок старше {0} ч.'; FindingPaused = 'Снимки приостановлены.'; FindingBackgroundStopped = 'Фоновая защита не работает.'; FindingConfigInvalid = 'Файл конфигурации повреждён.'; FindingStorageIssues = 'Проблем хранилища: {0}.'; FindingLowDisk = 'Свободно всего {0} МБ.'; FindingLowDiskCritical = 'Критически мало места: {0} МБ.'; FindingLastRestoreFailed = 'Последнее восстановление не удалось.'; FindingRestoreIncomplete = 'Последнее восстановление не вернуло целей: {0}.'; FindingNoRestoreTest = 'Проверка восстановления ещё не запускалась.'
+        }
+        zh = @{
+            HeroScoreCaption = '恢复评分'; HeroScoreProvisional = '存储检查完成前，评分为临时值。'; BadgeAtRisk = '有风险'
+            DiagConfidenceTitle = '恢复可信度'; DiagConfidenceDesc = '最近的快照真的能恢复桌面吗？仅在本机检查，绝不上传。'
+            DiagConfidenceExcellent = '可以恢复'; DiagConfidenceGood = '基本就绪'; DiagConfidenceFair = '恢复需要关注'; DiagConfidencePoor = '恢复有风险'; DiagConfidenceCritical = '尚不能恢复'
+            DiagConfidenceNoFindings = '未发现问题。'
+            DiagDrillTitle = '恢复演练'; DiagDrillDesc = '检查最新快照，不启动任何内容。'; DiagDrillRun = '运行恢复演练'; DiagDrillVerify = '校验快照'
+            DiagDrillNotRun = '运行演练以查看能恢复什么。'; DiagDrillReady = '就绪：{1} 项中有 {0} 项可恢复。'; DiagDrillNotReady = '未就绪：{0} 个阻碍，{1} 个警告。'; DiagDrillMissing = '缺失：{0}'; DiagDrillFoldersOnly = '仅文件夹；没有应用或标签页。'
+            DiagVerifyResult = '{0} 个通过，{1} 个警告，{2} 个损坏。'; DiagVerifyNone = '没有可校验的快照。'
+            CrashRecoveryPoint = '上次崩溃：恢复点在崩溃前 {0}（上限）。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照。'
+            RestoreVerified = '已校验 {0}/{1} 个目标。'; RestoreNoTargets = '没有可校验的进程。'; RestoreNotChecked = '未校验'; RestoreCheckFailed = '无法运行恢复校验。'
+            RestoreHistoryVerified = '已校验 {0}/{1}'; RestoreHistoryNoProcessTargets = '没有目标进程'; RestoreHistoryNotChecked = '未校验'
+            FindingNoSnapshots = '尚未保存任何快照。'; FindingCorruptLatest = '最新快照无法读取。'; FindingSnapshotWarning = '最新快照有警告。'; FindingStaleSnapshot = '最新快照已有 {0} 分钟。'; FindingVeryStaleSnapshot = '最新快照已有 {0} 小时。'; FindingBeyondRestoreAge = '最新快照超过 {0} 小时。'; FindingPaused = '快照已暂停。'; FindingBackgroundStopped = '后台保护未运行。'; FindingConfigInvalid = '配置文件无效。'; FindingStorageIssues = '发现 {0} 个存储问题。'; FindingLowDisk = '仅剩 {0} MB。'; FindingLowDiskCritical = '磁盘空间严重不足：{0} MB。'; FindingLastRestoreFailed = '上次恢复失败。'; FindingRestoreIncomplete = '上次恢复未找回 {0} 个目标。'; FindingNoRestoreTest = '尚未运行恢复演练。'
+        }
+        tr = @{
+            HeroScoreCaption = 'KURTARMA PUANI'; HeroScoreProvisional = 'Depolama denetimi bitene kadar puan geçicidir.'; BadgeAtRisk = 'RİSKLİ'
+            DiagConfidenceTitle = 'Kurtarma güveni'; DiagConfidenceDesc = 'Son anlık görüntü masaüstünüzü gerçekten geri getirebilir mi? Yerelde denetlenir, asla yüklenmez.'
+            DiagConfidenceExcellent = 'Kurtarmaya hazır'; DiagConfidenceGood = 'Çoğunlukla hazır'; DiagConfidenceFair = 'Kurtarma dikkat istiyor'; DiagConfidencePoor = 'Kurtarma risk altında'; DiagConfidenceCritical = 'Kurtarma hazır değil'
+            DiagConfidenceNoFindings = 'Sorun bulunamadı.'
+            DiagDrillTitle = 'Kurtarma denemesi'; DiagDrillDesc = 'Hiçbir şey açmadan en yeni anlık görüntüyü denetler.'; DiagDrillRun = 'Kurtarma denemesini çalıştır'; DiagDrillVerify = 'Anlık görüntüleri doğrula'
+            DiagDrillNotRun = 'Neyin geri geleceğini görmek için denemeyi çalıştırın.'; DiagDrillReady = 'Hazır: {1} öğeden {0} tanesi kurtarılabilir.'; DiagDrillNotReady = 'Hazır değil: {0} engel, {1} uyarı.'; DiagDrillMissing = 'Eksik: {0}'; DiagDrillFoldersOnly = 'Yalnızca klasörler; uygulama veya sekme yok.'
+            DiagVerifyResult = '{0} doğrulandı, {1} uyarı, {2} bozuk.'; DiagVerifyNone = 'Doğrulanacak anlık görüntü yok.'
+            CrashRecoveryPoint = 'Son çökme: kurtarma noktası {0} önce (üst sınır).'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok.'
+            RestoreVerified = '{0}/{1} hedef doğrulandı.'; RestoreNoTargets = 'Doğrulanacak süreç yok.'; RestoreNotChecked = 'Denetlenmedi'; RestoreCheckFailed = 'Geri yükleme denetimi çalıştırılamadı.'
+            RestoreHistoryVerified = 'Doğrulandı {0}/{1}'; RestoreHistoryNoProcessTargets = 'Hedef süreç yok'; RestoreHistoryNotChecked = 'Denetlenmedi'
+            FindingNoSnapshots = 'Henüz anlık görüntü kaydedilmedi.'; FindingCorruptLatest = 'En yeni anlık görüntü okunamıyor.'; FindingSnapshotWarning = 'En yeni anlık görüntüde uyarılar var.'; FindingStaleSnapshot = 'En yeni anlık görüntü {0} dakikalık.'; FindingVeryStaleSnapshot = 'En yeni anlık görüntü {0} saatlik.'; FindingBeyondRestoreAge = 'En yeni anlık görüntü {0} saatten eski.'; FindingPaused = 'Anlık görüntüler duraklatıldı.'; FindingBackgroundStopped = 'Arka plan koruması çalışmıyor.'; FindingConfigInvalid = 'Yapılandırma dosyası geçersiz.'; FindingStorageIssues = '{0} depolama sorunu bulundu.'; FindingLowDisk = 'Yalnızca {0} MB boş.'; FindingLowDiskCritical = 'Kritik derecede az disk alanı: {0} MB.'; FindingLastRestoreFailed = 'Son geri yükleme başarısız oldu.'; FindingRestoreIncomplete = 'Son geri yükleme {0} hedefi geri getirmedi.'; FindingNoRestoreTest = 'Henüz kurtarma denemesi çalıştırılmadı.'
+        }
+    }
+    foreach ($confidenceLang in @($confidenceExtra.Keys)) {
+        if ($null -eq $overlays[$confidenceLang]) { $overlays[$confidenceLang] = @{} }
+        foreach ($confidenceKey in @($confidenceExtra[$confidenceLang].Keys)) {
+            $overlays[$confidenceLang][$confidenceKey] = $confidenceExtra[$confidenceLang][$confidenceKey]
+        }
+    }
+
     $pauseExtra = @{
         ar = @{
             BadgePaused = 'إيقاف مؤقت'
