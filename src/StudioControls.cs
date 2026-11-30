@@ -370,10 +370,12 @@ namespace SessionRecovery.Studio
         private Color _onColor = Color.FromArgb(94, 92, 230);
         private Color _offColor = Color.FromArgb(45, 55, 70);
         private Color _thumbColor = Color.White;
+        private Color _focusColor = Color.FromArgb(238, 244, 252);
 
         public Color OnColor { get { return _onColor; } set { _onColor = value; Invalidate(); } }
         public Color OffColor { get { return _offColor; } set { _offColor = value; Invalidate(); } }
         public Color ThumbColor { get { return _thumbColor; } set { _thumbColor = value; Invalidate(); } }
+        public Color FocusColor { get { return _focusColor; } set { _focusColor = value; Invalidate(); } }
 
         public StudioToggle()
         {
@@ -404,7 +406,17 @@ namespace SessionRecovery.Studio
             {
                 e.Graphics.FillEllipse(thumb, thumbX, track.Top + 3, thumbSize, thumbSize);
             }
+            // UserPaint hides the stock CheckBox focus cue. Draw our own so a
+            // keyboard user can see which switch will toggle with Space.
+            if (Focused)
+            {
+                Rectangle focus = Rectangle.Inflate(track, 3, 3);
+                ControlPaint.DrawFocusRectangle(e.Graphics, focus, _focusColor, canvas);
+            }
         }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
         protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
     }
@@ -424,9 +436,9 @@ namespace SessionRecovery.Studio
         private Font _detailFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
         private Font _glyphFont = new Font("Segoe MDL2 Assets", 16f, FontStyle.Regular, GraphicsUnit.Point);
 
-        public string Title { get { return _title; } set { _title = value; Invalidate(); } }
-        public string Value { get { return _value; } set { _value = value; Invalidate(); } }
-        public string Detail { get { return _detail; } set { _detail = value; Invalidate(); } }
+        public string Title { get { return _title; } set { _title = value; UpdateAccessibleName(); Invalidate(); } }
+        public string Value { get { return _value; } set { _value = value; UpdateAccessibleName(); Invalidate(); } }
+        public string Detail { get { return _detail; } set { _detail = value; UpdateAccessibleName(); Invalidate(); } }
         public string Glyph { get { return _glyph; } set { _glyph = value; Invalidate(); } }
         public Color AccentColor { get { return _accentColor; } set { _accentColor = value; Invalidate(); } }
         public Color TitleColor { get { return _titleColor; } set { _titleColor = value; Invalidate(); } }
@@ -436,6 +448,24 @@ namespace SessionRecovery.Studio
         public StudioStatCard()
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            // The card paints its own text, so expose the same words to
+            // Narrator instead of showing up as an empty panel.
+            AccessibleRole = AccessibleRole.StaticText;
+            UpdateAccessibleName();
+        }
+
+        private void UpdateAccessibleName()
+        {
+            string name = _title ?? string.Empty;
+            if (!string.IsNullOrEmpty(_value))
+            {
+                name = string.IsNullOrEmpty(name) ? _value : name + ": " + _value;
+            }
+            if (!string.IsNullOrEmpty(_detail))
+            {
+                name = string.IsNullOrEmpty(name) ? _detail : name + ". " + _detail;
+            }
+            AccessibleName = name;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -481,14 +511,14 @@ namespace SessionRecovery.Studio
         private Font _centerFont = new Font("Segoe UI Semibold", 18f, FontStyle.Regular, GraphicsUnit.Point);
         private Font _captionFont = new Font("Segoe UI", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
 
-        public int Value { get { return _value; } set { _value = Math.Max(0, Math.Min(100, value)); Invalidate(); } }
+        public int Value { get { return _value; } set { _value = Math.Max(0, Math.Min(100, value)); UpdateAccessibleName(); Invalidate(); } }
         public Color TrackColor { get { return _trackColor; } set { _trackColor = value; Invalidate(); } }
         public Color ProgressColor { get { return _progressColor; } set { _progressColor = value; Invalidate(); } }
         public Color ProgressEndColor { get { return _progressEndColor; } set { _progressEndColor = value; Invalidate(); } }
         public Color CenterTextColor { get { return _centerTextColor; } set { _centerTextColor = value; Invalidate(); } }
         public Color CaptionColor { get { return _captionColor; } set { _captionColor = value; Invalidate(); } }
-        public string CenterText { get { return _centerText; } set { _centerText = value; Invalidate(); } }
-        public string Caption { get { return _caption; } set { _caption = value; Invalidate(); } }
+        public string CenterText { get { return _centerText; } set { _centerText = value; UpdateAccessibleName(); Invalidate(); } }
+        public string Caption { get { return _caption; } set { _caption = value; UpdateAccessibleName(); Invalidate(); } }
         public int Thickness { get { return _thickness; } set { _thickness = value; Invalidate(); } }
 
         public StudioRing()
@@ -496,6 +526,15 @@ namespace SessionRecovery.Studio
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
             Size = new Size(130, 130);
+            // The score and caption are painted, not child labels.
+            AccessibleRole = AccessibleRole.StaticText;
+            UpdateAccessibleName();
+        }
+
+        private void UpdateAccessibleName()
+        {
+            string value = string.IsNullOrEmpty(_centerText) ? _value.ToString() : _centerText;
+            AccessibleName = string.IsNullOrEmpty(_caption) ? value : _caption + " " + value;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -557,11 +596,13 @@ namespace SessionRecovery.Studio
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
             Size = new Size(90, 24);
+            AccessibleRole = AccessibleRole.StaticText;
         }
 
         protected override void OnTextChanged(EventArgs e)
         {
             base.OnTextChanged(e);
+            AccessibleName = Text;
             FitToText();
         }
 
@@ -723,6 +764,10 @@ namespace SessionRecovery.Studio
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
+            // Decorative trend line: give it a stable description instead of
+            // letting Narrator announce a nameless custom control.
+            AccessibleRole = AccessibleRole.Graphic;
+            AccessibleName = "Snapshot size trend";
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -767,7 +812,7 @@ namespace SessionRecovery.Studio
         private Color _progressEndColor = Color.FromArgb(51, 181, 229);
         private int _cornerRadius = 4;
 
-        public int Value { get { return _value; } set { _value = Math.Max(0, Math.Min(100, value)); Invalidate(); } }
+        public int Value { get { return _value; } set { _value = Math.Max(0, Math.Min(100, value)); UpdateAccessibleName(); Invalidate(); } }
         public Color TrackColor { get { return _trackColor; } set { _trackColor = value; Invalidate(); } }
         public Color ProgressColor { get { return _progressColor; } set { _progressColor = value; Invalidate(); } }
         public Color ProgressEndColor { get { return _progressEndColor; } set { _progressEndColor = value; Invalidate(); } }
@@ -778,6 +823,13 @@ namespace SessionRecovery.Studio
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
             Size = new Size(200, 8);
+            AccessibleRole = AccessibleRole.ProgressBar;
+            UpdateAccessibleName();
+        }
+
+        private void UpdateAccessibleName()
+        {
+            AccessibleName = string.Format("Progress {0} percent", _value);
         }
 
         protected override void OnPaint(PaintEventArgs e)

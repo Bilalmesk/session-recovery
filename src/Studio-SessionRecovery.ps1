@@ -535,6 +535,7 @@ function New-StudioToggle {
     $toggle.Checked = $Checked
     $toggle.OnColor = $script:P.Accent
     $toggle.OffColor = $script:P.ToggleOff
+    $toggle.FocusColor = $script:P.Text
     return $toggle
 }
 
@@ -1641,13 +1642,20 @@ $recentEmpty = New-StudioLabel -Text (T 'NoSnapshotsYet' 'No snapshots yet. Capt
 $recentEmpty.Visible = $false
 $recentCard.Controls.Add($recentEmpty)
 $script:Ui.RecentEmpty = $recentEmpty
+# Give the empty timeline its own action instead of sending the user back to
+# the header button. Both are hidden together when a snapshot exists.
+$recentEmptyCapture = New-StudioButton -Text (T 'BtnCaptureNow' 'Capture now') -X 18 -Y 94 -Width 160 -Height 30 -Glyph ''
+$recentEmptyCapture.Visible = $false
+$recentEmptyCapture.Add_Click({ Invoke-StudioCapture })
+$recentCard.Controls.Add($recentEmptyCapture)
+$script:Ui.RecentEmptyCapture = $recentEmptyCapture
 
 $quickCard = New-StudioCard -X 660 -Y 342 -Width 300 -Height 240
 $quickCard.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
 $dashboard.Controls.Add($quickCard)
 $quickHeading = New-StudioLabel -Text (T 'QuickActions' 'QUICK ACTIONS') -X 18 -Y 15 -Width 200 -Height 18 -Font $script:FontMono -Color $script:P.Subtle
 $quickCard.Controls.Add($quickHeading)
-$quickCapture = New-StudioButton -Text 'Capture now' -X 16 -Y 44 -Width 268 -Height 34 -Primary -Glyph ''
+$quickCapture = New-StudioButton -Text 'Capture now' -X 16 -Y 44 -Width 268 -Height 34 -Glyph ''
 $quickCapture.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $quickCapture.Add_Click({ Invoke-StudioCapture })
 $quickCard.Controls.Add($quickCapture)
@@ -1864,7 +1872,12 @@ function Refresh-StudioDashboard {
     if ([string]::IsNullOrWhiteSpace($findingText)) {
         $findingText = (T 'HeroSubLine' 'Snapshots stay on this PC. Restore apps, folders and browser tabs from any saved moment.')
     }
-    if ($null -eq $storageHealth) {
+    if ($fileCount -eq 0) {
+        # A brand-new profile is not "at risk"; it is waiting for its first
+        # snapshot. Point at the action instead of reporting a crash score.
+        $findingText = (T 'CaptureMomentHint' 'Use Capture now to make the first one.')
+    }
+    if ($null -eq $storageHealth -and $fileCount -gt 0) {
         $findingText = $findingText + '  ' + (T 'HeroScoreProvisional' 'Score is provisional until storage checks finish.')
     }
 
@@ -1882,7 +1895,19 @@ function Refresh-StudioDashboard {
             $script:Ui.HeroLast.Text = (T 'NoSnapshotSaved' 'No snapshot has been saved yet.')
         }
         $script:Ui.HeroNext.Text = ((T 'NextSnapshot' 'Next automatic snapshot') + '  •  ' + (Format-StudioNext))
-        if ($grade -eq 'Excellent' -or $grade -eq 'Good') {
+        if ($fileCount -eq 0) {
+            $script:Ui.HeroBadge.Text = (T 'BadgeAttention' 'ATTENTION')
+            $script:Ui.HeroBadge.FillColor = $script:P.AmberSoft
+            $script:Ui.HeroBadge.TextColor = $script:P.Amber
+            # Keep the short, translated readiness title. A full sentence such
+            # as "No snapshot has been saved yet" overflows the hero box in
+            # French, Spanish and Portuguese; the subline carries the action.
+            $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
+            $script:Ui.HeroRing.ProgressColor = $script:P.Amber
+            $script:Ui.HeroRing.ProgressEndColor = $script:P.Amber
+            # HeroSub already carries the first-run instruction.
+            $script:Ui.HeroLast.Text = ''
+        } elseif ($grade -eq 'Excellent' -or $grade -eq 'Good') {
             $script:Ui.HeroBadge.Text = (T 'BadgeProtected' 'PROTECTED')
             $script:Ui.HeroBadge.FillColor = $script:P.GreenSoft
             $script:Ui.HeroBadge.TextColor = $script:P.Green
@@ -1956,6 +1981,7 @@ function Refresh-StudioDashboard {
                 [void]$script:Ui.RecentFlow.Controls.Add($row)
             }
             $script:Ui.RecentEmpty.Visible = ($script:Snapshots.Count -eq 0)
+            if ($script:Ui.RecentEmptyCapture) { $script:Ui.RecentEmptyCapture.Visible = ($script:Snapshots.Count -eq 0) }
         } finally {
             $script:Ui.RecentFlow.ResumeLayout()
         }
@@ -6217,6 +6243,77 @@ function Test-StudioLayout {
     Write-Output ($lines -join "`r`n")
 }
 
+function New-StudioClientBitmap {
+    # Form.DrawToBitmap renders the window frame into the bitmap as well. When
+    # the bitmap is sized to ClientSize, the title bar pushes the page down and
+    # the last rows of the client area are cropped. Render the whole window and
+    # cut the client rectangle back out, using the real frame offset so it also
+    # works with a different border style or DPI.
+    param($Form)
+    $window = $Form.Size
+    $client = $Form.ClientSize
+    $clientOrigin = $Form.PointToScreen([System.Drawing.Point]::Empty)
+    $frameX = [Math]::Max(0, $clientOrigin.X - $Form.Location.X)
+    $frameY = [Math]::Max(0, $clientOrigin.Y - $Form.Location.Y)
+    $windowBitmap = New-Object System.Drawing.Bitmap($window.Width, $window.Height)
+    try {
+        $windowRect = New-Object System.Drawing.Rectangle(0, 0, $window.Width, $window.Height)
+        $Form.DrawToBitmap($windowBitmap, $windowRect)
+        $clientRect = New-Object System.Drawing.Rectangle($frameX, $frameY, $client.Width, $client.Height)
+        return $windowBitmap.Clone($clientRect, $windowBitmap.PixelFormat)
+    } finally {
+        $windowBitmap.Dispose()
+    }
+}
+
+function Test-StudioPaintCoverage {
+    # DrawToBitmap can return a page with its cards missing entirely. The
+    # geometry audit cannot see that, so sample just inside each card's top
+    # edge: when the pixel still matches the page background, the card did not
+    # paint at all. (Partial chrome loss on scrolled pages is a known
+    # DrawToBitmap limitation and is not treated as a failure.)
+    param($Bitmap, $Root, [string]$ReportPath)
+    if ($null -eq $Bitmap -or $null -eq $Root) { return }
+    $issues = New-Object System.Collections.Generic.List[string]
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($Root)
+    while ($stack.Count -gt 0) {
+        $current = $stack.Pop()
+        foreach ($child in @($current.Controls)) {
+            if ($null -ne $child) { $stack.Push($child) }
+        }
+        if (-not $current.Visible -or $current.Width -lt 60 -or $current.Height -lt 60) { continue }
+        $isCard = $false
+        $type = $current.GetType()
+        while ($null -ne $type) {
+            if ($type.FullName -eq 'SessionRecovery.Studio.StudioCard') { $isCard = $true; break }
+            $type = $type.BaseType
+        }
+        if (-not $isCard) { continue }
+        try {
+            $rect = $Root.RectangleToClient($current.RectangleToScreen($current.ClientRectangle))
+        } catch { continue }
+        $sampleX = $rect.Left + [int]($rect.Width / 2)
+        $sampleY = $rect.Top + 6
+        if ($sampleX -lt 0 -or $sampleY -lt 0 -or $sampleX -ge $Bitmap.Width -or $sampleY -ge $Bitmap.Height) { continue }
+        $parent = $current.Parent
+        if ($null -eq $parent) { continue }
+        $pixel = $Bitmap.GetPixel($sampleX, $sampleY)
+        if ($pixel.ToArgb() -eq $parent.BackColor.ToArgb()) {
+            $issues.Add(('BLANK CARD [{0}] "{1}" at {2},{3}' -f $current.GetType().Name, ([string]$current.Text), $rect.Left, $rect.Top))
+        }
+    }
+    if ($issues.Count -eq 0) { return }
+    $lines = @()
+    if (Test-Path -LiteralPath $ReportPath) { $lines = @(Get-Content -LiteralPath $ReportPath) }
+    if ($lines.Count -gt 0) {
+        $lines = @($lines | Where-Object { $_ -notmatch '^OK: no overlapping controls' })
+    }
+    $lines += ('{0} paint issue(s):' -f $issues.Count)
+    $lines += $issues
+    [System.IO.File]::WriteAllLines($ReportPath, $lines)
+}
+
 function Wait-StudioRenderPump {
     param(
         [int]$Milliseconds = 350,
@@ -6429,18 +6526,27 @@ if (-not [string]::IsNullOrWhiteSpace($RenderDir)) {
                 }
             }
         }
-        $bitmap = New-Object System.Drawing.Bitmap($form.ClientSize.Width, $form.ClientSize.Height)
-        $rect = New-Object System.Drawing.Rectangle(0, 0, $bitmap.Width, $bitmap.Height)
-        $form.DrawToBitmap($bitmap, $rect)
+        # Let the paint queue settle before the capture. DrawToBitmap can
+        # miss a custom-painted card on a scrolled AutoScroll panel.
+        $form.Invalidate($true)
+        $form.Update()
+        [System.Windows.Forms.Application]::DoEvents()
+        $bitmap = New-StudioClientBitmap -Form $form
         $renderPath = Join-Path $RenderDir ($renderPage + '.png')
         $bitmap.Save($renderPath, [System.Drawing.Imaging.ImageFormat]::Png)
-        $bitmap.Dispose()
         if (-not [string]::IsNullOrWhiteSpace($env:SESSIONRECOVERY_RENDER_CHECK)) {
             # Deterministic layout audit: overlapping visible text controls,
             # truncated labels/buttons and wrapped text that no longer fits.
             $reportPath = Join-Path $RenderDir ($renderPage + '.check.txt')
             Test-StudioLayout -Root $form -Page $renderPage -ReportPath $reportPath
+            # DrawToBitmap already loses some content on a scrolled AutoScroll
+            # page, so the pixel guard only runs on the top-view capture. The
+            # bottom pass stays a geometry check.
+            if ([string]$env:SESSIONRECOVERY_RENDER_SCROLL -ne 'bottom') {
+                Test-StudioPaintCoverage -Bitmap $bitmap -Root $form -ReportPath $reportPath
+            }
         }
+        $bitmap.Dispose()
         if (-not [string]::IsNullOrWhiteSpace($env:SESSIONRECOVERY_RENDER_TREE)) {
             $treePath = Join-Path $RenderDir ($renderPage + '.tree.txt')
             $treeLines = New-Object System.Collections.Generic.List[string]
