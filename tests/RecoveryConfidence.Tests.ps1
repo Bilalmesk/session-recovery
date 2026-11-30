@@ -370,6 +370,18 @@ Describe 'Document launch arguments' {
         Should -Invoke -ModuleName SessionRecovery Start-SRDetached -Times 1
     }
 
+    It 'launches a supported editor bare when every captured document is gone' {
+        $exe = Join-Path $env:SR_CONFIDENCE_HOME 'sublime_text.exe'
+        Set-Content -LiteralPath $exe -Value 'test' -Encoding ASCII
+        $app = [pscustomobject]@{ exe = $exe; name = 'Sublime Text'; documents = @((Join-Path $env:SR_CONFIDENCE_HOME 'gone.txt')); args = @('--switch') }
+        Mock -ModuleName SessionRecovery Test-SRExeRunning { $false }
+        Mock -ModuleName SessionRecovery Start-SRDetached { $null }
+        $result = Start-SRApplication -App $app
+        $result.Started | Should -BeTrue
+        $result.Disposition | Should -Be 'started'
+        Should -Invoke -ModuleName SessionRecovery Start-SRDetached -Times 1
+    }
+
     It 'removes documents under excluded folders' {
         $keep = 'C:\Work\keep.txt'
         $drop = 'D:\Taxes\secret.txt'
