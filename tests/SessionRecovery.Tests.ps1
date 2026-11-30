@@ -173,7 +173,7 @@ Describe 'String tables' {
     It 'exposes the 4.0 confidence keys in every language' {
         $english = Get-SRStrings -Language 'en'
         $keys = @('HeroScoreCaption', 'HeroScoreProvisional', 'BadgeAtRisk', 'DiagConfidenceTitle',
-            'DiagConfidenceDesc', 'DiagConfidenceExcellent', 'DiagConfidenceGood', 'DiagConfidenceFair',
+            'DiagConfidenceDesc', 'DiagScoreCaption', 'DiagConfidenceExcellent', 'DiagConfidenceGood', 'DiagConfidenceFair',
             'DiagConfidencePoor', 'DiagConfidenceCritical', 'DiagConfidenceNoFindings', 'DiagDrillTitle',
             'DiagDrillDesc', 'DiagDrillRun', 'DiagDrillVerify', 'DiagDrillNotRun', 'DiagDrillReady',
             'DiagDrillNotReady', 'DiagDrillMissing', 'DiagDrillFoldersOnly', 'DiagVerifyResult',
