@@ -1,10 +1,10 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+﻿# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 # Winget manifest for Session Recovery.
 # Submit new versions as a PR to microsoft/winget-pkgs using:
-#   wingetcreate submit --token <GH_TOKEN> --urls <msi-url>,<sha256-url> --version 3.1.0
+#   wingetcreate submit --token <GH_TOKEN> --urls <msi-url>,<sha256-url> --version 4.0.0
 # The files below are the fully written-out equivalent manifest.
 PackageIdentifier: Bilalmesk.SessionRecovery
-PackageVersion: 3.1.0
+PackageVersion: 4.0.0
 InstallerType: wix
 Scope: user
 InstallModes:
@@ -17,11 +17,11 @@ InstallerSwitches:
 UpgradeBehavior: uninstallPrevious
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Bilalmesk/session-recovery/releases/download/v3.1.0/SessionRecovery-3.1.0.msi
-    InstallerSha256: FC9A5F18609BF05AECDEA987D37E2278CB9AD2EAAFCA7094B781A3E205CD4616
+    InstallerUrl: https://github.com/Bilalmesk/session-recovery/releases/download/v4.0.0/SessionRecovery-4.0.0.msi
+    InstallerSha256: F738135F860D39CEED080CD3BB5AD7CEBC4637860C05C21A854BE1C5DF930FB5
     AppsAndFeaturesEntries:
       - DisplayName: Session Recovery
-        DisplayVersion: 3.1.0
+        DisplayVersion: 4.0.0
         Publisher: Bilalmesk
         ProductCode: '{6FB7424F-1E9A-4812-9B71-1E0755C2B58C}'
 ManifestType: installer

@@ -6,7 +6,7 @@
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![PowerShell 5.1](https://img.shields.io/badge/PowerShell-5.1-5391FE?logo=powershell&logoColor=white)
-![Version](https://img.shields.io/badge/version-3.1.0-8B5CF6)
+![Version](https://img.shields.io/badge/version-4.0.0-8B5CF6)
 ![Local only](https://img.shields.io/badge/privacy-100%25%20local-22C55E)
 
 [Install](#-install) · [Restore](#-restore) · [Configure](#%EF%B8%8F-configure) · [Troubleshoot](#-troubleshooting) · [Uninstall](#-uninstall)
@@ -36,6 +36,11 @@ winget install --id Bilalmesk.SessionRecovery
 | 🎯 **Selective restore** | Include/exclude by app, folder or browser with wildcards |
 | 🔒 **Exclusions & pinning** | Keep apps, folders or URLs out of snapshots; pin snapshots forever |
 | 📝 **Snapshot notes** | Searchable note on each snapshot; included in kits, removed with the snapshot |
+| 🛡️ **Verified snapshots** | Readability, structure and SHA-256 checks, plus read-back after every save |
+| 🎯 **Recovery score** | One 0–100 confidence score with named findings and fixes across the Studio, Diagnostics and CLI |
+| 🔬 **Recovery drill** | A no-launch check of what the newest snapshot can actually restore on this PC |
+| 🧾 **Restore receipts** | Records which processes actually came back after a restore, and which did not |
+| 📝 **Open documents** | Reopens open files in Notepad++ and Sublime Text, not just the editor window |
 | 🕵️ **Privacy scan** | Finds sensitive apps and sites from names and tab URLs, never page content |
 | 📝 **Unsaved-work radar** | Detects apps whose windows carried unsaved-change markers, opens them first on restore, and flags them in the Studio |
 | 🧳 **Recovery Kit** | Move snapshots, notes and exclusions between PCs in one `.srkit` file, optionally password-encrypted |
@@ -160,17 +165,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $rs -NoUI -IncludeApps 'Open
 powershell -NoProfile -ExecutionPolicy Bypass -File $rs -NoUI -ExcludeApps 'Game*' -ExcludeFolders 'D:\Private\*'
 ```
 
-The automation wrapper adds status, workspaces and storage commands:
+The automation wrapper adds status, confidence, drill, verification, workspaces and storage commands:
 
 ```powershell
 $ctl = "$app\Control-SessionRecovery.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command status
+powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command confidence
+powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command drill
+powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command verify
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command undo-restore
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command workspaces
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command workspace-delete -Name Work
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command storage-health
 powershell -NoProfile -ExecutionPolicy Bypass -File $ctl -Command storage-cleanup
 ```
+
+`confidence` prints the score, grade and findings. `drill` reports what the newest readable snapshot can restore without launching it. `verify` checks every snapshot file and reports verified, warning and corrupt counts.
 
 | Parameter | Meaning |
 |---|---|
@@ -201,6 +211,21 @@ When scheduled tasks drive periodic snapshots, the tray runs in task-monitor mod
 **Workspace and system events** are enabled by `eventSnapshots` (default `true`), exposed as **Capture workspace and system events** in Studio Settings. The resident tray listens for native top-level window show, hide, destroy and title-change events, plus lock, sleep and low-battery transitions. Only visible, unowned, non-tool top-level windows with a title count; tooltips, menus, toasts and tool windows are ignored. Workspace changes are coalesced with a **2-second debounce**, a **10-second maximum burst delay**, and a **30-second automatic-attempt cooldown**. The first title a newly shown window receives counts as a structural change, because that is when the window becomes relevant. After that, a title change on its own is a weaker signal: it waits for **15 seconds of quiet** (or **60 seconds of continuous title changes**) and then observes a **2-minute automatic-attempt cooldown**, because browser pages and clocks change their titles frequently. These timings throttle attempts; they do not guarantee a saved snapshot within that time. Browser-internal changes, tabs that do not change a top-level window title, and other in-app state can go unnoticed, so **periodic capture remains necessary**. Disabling event capture does not disable the periodic fallback or the separate `hibernateGuard` setting.
 
 **Shutdown and sign-out are best-effort only.** When Windows queries whether the session may end, the tray initiates a snapshot asynchronously, immediately permits the session to end, and never vetoes or waits for capture. That path has a **2-second cooperative stage budget**: it checks the remaining budget between stages, but cannot interrupt a blocked COM call, and Windows may terminate the process before saving finishes. It skips thumbnails, automatic exports and retention cleanup, while retaining exclusions, URL privacy rules and configured snapshot encryption. Each attempt writes a marker before capture and marks it complete only after the snapshot file is published; the next tray start logs whether the previous shutdown snapshot actually reached disk, so the success rate is visible in the log rather than assumed. It is not a shutdown blocker or a guarantee of a final snapshot, and it never recovers unsaved buffers. Hard power loss and crashes may give no notification at all.
+
+## 🎯 Recovery confidence
+
+Session Recovery 4.0 answers a second question alongside “what was open?”: **“will it actually come back?”**
+
+- **Verified snapshots.** Every new snapshot is read back after it is written, and the Diagnostics page can verify the whole local store. A snapshot is marked verified, warning or corrupt; corrupt files are never silently treated as history. Checks cover readability, JSON shape, required timestamps, counts and a SHA-256 fingerprint.
+- **One score.** The Dashboard ring is a 0–100 recovery score: Excellent (90–100), Good (75–89), Fair (55–74), Poor (30–54) or Critical (0–29). Findings are named and explain themselves: paused capture, background protection stopped, a stale snapshot, a corrupt newest file, low disk, storage issues or an incomplete last restore. Unknown probes are not scored.
+- **Newest means newest.** If the newest file is unreadable, the score says `CorruptLatest` even when older readable snapshots exist. The drill falls back to the newest readable snapshot and says so; it never pretends to have checked the broken file.
+- **Recovery drill.** **Diagnostics → Run recovery drill** builds the restore plan and checks each target without launching anything. Missing apps are shown individually; a snapshot is only “Ready” when at least one target is restorable and no fatal blocker remains. Folders-only snapshots are labelled as such.
+- **Crash context.** The last unexpected shutdown is matched with the newest snapshot before it. Windows writes crash events at the next boot, so the loss window is shown as **“up to N minutes”**, never as an exact crash instant.
+- **Restore receipts.** After a restore, Session Recovery checks which processes are actually present and records `Verified X/Y`, `No process targets` or `Not checked` in restore history. Folders, tabs and documents are reported as launched, not as proven.
+- **Open documents.** Notepad++ and Sublime Text sessions are read only while the editor is running. Captured documents replace the editor's saved command line, and an already-running editor receives the files instead of being skipped. `excludeFolders` removes document paths before a snapshot is written; document contents are never read.
+
+A score is evidence, not a guarantee. It cannot recover unsaved buffers, passwords or form data, and it cannot make an app that is gone from this PC reappear.
+
 
 ## ⚙️ Configure
 
@@ -355,7 +380,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File $d -ReportPath "$env:TEMP\sr
 
 Reports contain paths, URLs and log lines, so review them before sharing.
 
-The JSON report also includes `TerminalCapture` (why Windows Terminal tabs are or are not being captured) and `EstimatedStorage` (how many snapshots tiered retention keeps and roughly how much disk they use). These two are in the report only; the Studio does not show them yet.
+The JSON report also includes `TerminalCapture` (why Windows Terminal tabs are or are not being captured), `EstimatedStorage` (how many snapshots tiered retention keeps and roughly how much disk they use), `RecoveryReadiness` (score, grade and findings), `LatestVerification` (the newest file's SHA-256 and status), `CrashInsight` (recovery point and upper-bound loss window) and `FreeDiskMB`. The Studio's Diagnostics page shows the score, findings, a **Run recovery drill** button and a **Verify snapshots** button; the drill never launches anything.
 
 The **Recovery timeline** card lists restarts, power loss and blue screens from the Windows event log over the last 30 days. It is read locally and nothing is uploaded; only the event types and timestamps are shown, never message contents.
 
@@ -416,6 +441,11 @@ Get-ScheduledTask -TaskName 'SessionRecovery-*' -ErrorAction SilentlyContinue | 
 <summary><b>Known limitations</b></summary>
 
 - Unsaved work is not recovered.
+- The recovery score is evidence about local snapshots, not a guarantee that every app, tab or document will return.
+- Restore receipts prove process presence only; folders, tabs, terminals and documents are reported as launched, not verified.
+- Crash loss is an upper bound because Windows writes crash events at the next boot.
+- Open-document capture covers Notepad++ and Sublime Text only, only while the editor is running, and never reads document contents. Other editors reopen their windows/folders as before.
+- If the newest snapshot file is unreadable, the drill uses the newest readable file and says so; it does not silently check an older moment.
 - Window placement is best-effort (apps that hand off to a running instance or manage their own placement may not move).
 - One launch per executable/argument group; individual document windows may not be recreated.
 - UWP/Store, elevated, tray-only and hidden windows are skipped; command-line switches are mostly dropped.
