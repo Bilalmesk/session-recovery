@@ -18,7 +18,7 @@ UpgradeBehavior: uninstallPrevious
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Bilalmesk/session-recovery/releases/download/v4.0.1/SessionRecovery-4.0.1.msi
-    InstallerSha256: 02B7731240E827FA5C21B799ECF725E0CCB4A4DCE472B942DAC8ECEA4FFA25C0
+    InstallerSha256: 1BC2E592B83D8EE60450B4D0BDB1DB655329F4AF60801ACC94739C6D892852AE
     AppsAndFeaturesEntries:
       - DisplayName: Session Recovery
         DisplayVersion: 4.0.1
