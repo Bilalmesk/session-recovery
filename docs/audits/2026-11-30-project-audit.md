@@ -356,3 +356,41 @@ A whole-branch review found merge-blocking problems in the first pass; all were 
 - **Contrast scope.** The test now covers sidebar subtle text, hover/pressed primary states, pinned-badge ink (`AccentInk`), and status text on cards; all 14 themes pass.
 - **Dynamic wheel/focus.** The handler pass now runs after the page builds its dynamic content, and again after diagnostics finishes; dashboard recent rows are guarded in the refresh.
 - **Search focus churn.** Clearing the placeholder now happens before the tag changes, so focusing the search box no longer rebuilds the list.
+
+---
+
+## Addendum — theme chrome and polish pass (2 December 2026)
+
+The follow-up pass targeted what the earlier screenshots exposed: native chrome
+that ignored the palette, a spinner that looked foreign on every theme, and the
+remaining keyboard/empty-state paper cuts.
+
+### What changed
+
+| Area | Before | After |
+| --- | --- | --- |
+| Page and list scrollbars | White Windows scrollbars on every dark theme. | `StudioNative.ThemeScrollbars` applies the Explorer scrollbar theme (`DarkMode_Explorer` / `ScrollBar`) on dark palettes and restores the native theme on light ones. Applied on show, on theme change, and after layout. |
+| Number fields | Stock `NumericUpDown` with white spin buttons and a light border. | `StudioNumberBox`: painted rounded field, dark chevrons with hover/pressed fills, accent focus border, typing, Up/Down, Enter/Escape, min/max clamping, and a `SpinButton` accessible role. |
+| Keyboard order | Tab order followed control-creation order. | `Set-StudioTabOrder` assigns `TabIndex` by visual position inside each visible container, after dynamic rows are built. |
+| Snapshot list | Rows had no hover feedback. | A subtle border appears on hover; selection still uses the accent border. |
+| Empty timeline | One muted sentence, no action, and an empty detail text box with a scrollbar. | Glyph tile, bold empty-state title, inline **Capture now**, and the unused detail text box is hidden until a snapshot is selected. |
+| Detail pane | Horizontal scrollbar and paths clipped to the right. | Word-wrapped detail text with a vertical scrollbar only. |
+| Ages | "926 hour(s)", "53918 minute(s)" in status copy. | Whole days past 48 hours; the crash line names the saved-at timestamp instead of an upper-bound minute count. |
+| Status language | "Not running" plus "Background app is not running". | One sentence; the duplicate line is hidden when it says the same thing. |
+| Shortcuts | Undiscoverable. | Nav buttons show `Ctrl+1…8` tooltips; Diagnostics refresh shows `F5`; Settings save shows `Ctrl+S`. |
+| Capture harness | `DrawToBitmap` could omit painted chrome, so screenshots were not trustworthy evidence. | Opt-in live mode (`SESSIONRECOVERY_RENDER_LIVE=1`, or `Invoke-UiAudit.ps1 -Live`) renders the real desktop window and captures it with `CopyFromScreen`. The tree dump now records `enabled` state too. |
+| Hero badge | A 75 score could say `PROTECTED` while the title said "Mostly ready". | Only `Excellent` (90+) is `PROTECTED`; `Good` uses the amber `ATTENTION` vocabulary. |
+
+### Why not a custom scrollbar
+
+A hand-painted scrollbar would allow palette-tinted thumbs, but it also means
+owning drag, repeat, track clicks, keyboard paging, touch and DPI behavior for
+every scroll surface. The Explorer theme keeps the native behavior and removes
+the white rectangle that made every dark page look unfinished; the thumb color
+follows the Windows accent, which is native by design.
+
+### Verification
+
+- Pester: **469/469** under Pester 6.2.0 on Windows PowerShell 5.1, including new guards for the numeric stepper, native chrome, and visual tab order.
+- Layout audit: **18/18 render passes, 0 failures** at 1024×661 across nine languages and both scroll positions.
+- Live captures reviewed: Aurora populated, Paper empty, and Aurora→Paper theme switch. The switch returns scrollbars and the detail pane to the light native theme, and the empty states render with their glyph tile and inline action.

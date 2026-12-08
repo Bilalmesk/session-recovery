@@ -46,7 +46,7 @@ function Format-SRShutdownReason {
 }
 
 function Get-SRStrings {
-    param([string]$Language = 'en')
+    param([string]$Language = 'en', [switch]$RawOverlay)
     $english = @{
         # Navigation and page headers
         NavDashboard   = 'Dashboard'
@@ -84,6 +84,7 @@ function Get-SRStrings {
         BtnOpenFolder    = 'Open folder'
         BtnOpenLogs      = 'Open logs'
         BtnCopyReport    = 'Copy report'
+        BtnSaveReport    = 'Save report'
         BtnSaveChanges   = 'Save changes'
         BtnResetDefaults = 'Reset defaults'
         BtnRunDiagnostics = 'Run diagnostics'
@@ -107,6 +108,8 @@ function Get-SRStrings {
         ToastSettingsSaved = 'Settings saved.'
         ToastTimeline     = 'Snapshot timeline refreshed.'
         ToastReportCopied = 'Diagnostics report copied.'
+        ToastReportSaved = 'Diagnostics report saved to {0}.'
+        ToastReportSaveFailed = 'Could not save the report: {0}'
         ToastNoSnapshot   = 'There is no snapshot to restore yet.'
         ToastBackgroundStarted = 'Background protection started.'
         ToastBackgroundRunning = 'The background app is already running.'
@@ -350,6 +353,7 @@ function Get-SRStrings {
         ModeTrayOnly     = 'Background tray'
         ModeStartupWatcher = 'Startup watcher'
         BadgeNoSnapshot  = 'NO SNAPSHOT'
+        BadgeNoSnapshotShort = 'NONE'
         BtnOpenSnapshotsFolder = 'Open snapshots folder'
         BtnRestoreLatestSession = 'Restore latest snapshot'
         ExclIntro = 'Exclusions keep private or noisy windows out of every new snapshot. Changes apply immediately.'
@@ -389,6 +393,32 @@ function Get-SRStrings {
         BtnDownloadInstall = 'Download and install'
         BtnReleaseNotes = 'Release notes'
         AboutFooterNote = 'Session Recovery {0}  •  MIT licensed  •  made for Windows 10 and 11'
+        AboutCopyVersion = 'Copy version info'
+        AboutCopyFail = 'Could not copy: {0}'
+        AboutCopied = 'Version information copied.'
+        AboutVersionCard = 'Version {0}'
+        AboutPrivacyTitle = 'Privacy'
+        AboutPrivacyText = 'Snapshots, browser tabs and restore history stay in your Windows profile. There is no account, telemetry or cloud service.'
+        AboutSystemTitle = 'This installation'
+        AboutSystemDesc = 'Where the app, its data and its logs live on this PC.'
+        AboutSystemApp = 'PROGRAM'
+        AboutSystemData = 'DATA'
+        AboutSystemCount = '{0} snapshot(s)  •  {1}'
+        AboutUpdatesTitle = 'Application updates'
+        AboutUpdatesDesc = 'Checks the public GitHub releases page. Nothing about your snapshots is sent.'
+        AboutCheckUpdates = 'Check for updates'
+        AboutUpdateDownload = 'Download and install'
+        AboutUpdateInstall = 'Install update'
+        AboutReleasesPage = 'Open releases page'
+        AboutUpdateIdle = 'Check whether a newer release exists.'
+        AboutUpdateAvailable = 'Version {0} is available.'
+        AboutUpdateDownloading = 'Downloading version {0}...'
+        AboutUpdateReady = 'Version {0} is downloaded and ready.'
+        AboutUpdateIncompleteHint = 'The release is missing the MSI or its SHA256 file.'
+        AboutUpdateBusy = 'Checking GitHub Releases...'
+        AboutUpdateFailed = 'Could not check for updates.'
+        AboutUpdateInstalling = 'Starting the installer...'
+        AboutUpdateUpToDate = 'You are running the latest release.'
         ExportSnapshotTitle = 'Export snapshot'
         ImportSnapshotTitle = 'Import snapshot'
         SnapJsonFilter = 'Snapshot JSON (*.json)|*.json'
@@ -424,6 +454,7 @@ function Get-SRStrings {
         HeroNextChecking = 'Next automatic snapshot  •  checking'
         DashboardHint = 'Snapshots are local JSON files. Nothing leaves this device.'
         BadgeReady = 'READY TO RESTORE'
+        BadgeReadyShort = 'READY'
         DetailSummaryCaptured = 'Captured {0} browser tab(s) across {1} browser(s). Nothing in this snapshot modifies files.'
         SnapCountOne = '1 snapshot'
         StatDetailAcrossBrowsers = 'Across open browsers'
@@ -435,6 +466,7 @@ function Get-SRStrings {
         DiagNoData = 'Diagnostics returned no data.'
         # About and updates.
         BtnViewGithub = 'View on GitHub'
+        BtnWebsite = 'Website'
         BtnCopyDiagnostics = 'Copy diagnostics'
         AboutLocalText = 'Snapshots are plain JSON files in your Windows profile. Browser tabs are read locally, and restore opens apps and folders without rewriting files.  The background app keeps capturing while you work. Everything can be inspected, backed up or deleted from this Studio.'
         AboutWhatsNewText = "• Hibernate checkpoints keep the latest three snapshots taken before sleep or hibernate pinned.`r`n• Hibernate with checkpoint in the tray, and SessionRecovery.exe --hibernate, save first and cancel if the checkpoint fails.`r`n• A checkpoint is a workspace snapshot, not a RAM image; unsaved work is still not recovered.`r`n• Hibernate checkpoints are labelled in the snapshot row and detail view.`r`n• Settings now has a Checkpoint before sleep or hibernate toggle.`r`n• Snapshot notes, the privacy scan, Recovery Kit and local insights from 2.7 remain available.`r`n• Pester tests and GitHub Actions build and verify every change."
@@ -737,8 +769,8 @@ function Get-SRStrings {
         DiagDrillFoldersOnly = 'Folders only; no apps or tabs in this snapshot.'
         DiagVerifyResult = '{0} verified, {1} warning(s), {2} corrupt.'
         DiagVerifyNone = 'No snapshots to verify.'
-        CrashRecoveryPoint = 'Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).'
-        CrashNoRecoveryPoint = 'Last crash: no snapshot before it (event time written at next boot).'
+        CrashRecoveryPoint = 'Last crash: newest recovery point saved {0}.'
+        CrashNoRecoveryPoint = 'Last crash: no snapshot before it.'
         RestoreVerified = 'Verified {0} of {1} target(s).'
         RestoreNoTargets = 'No process targets to verify.'
         RestoreNotChecked = 'Not checked'
@@ -751,6 +783,7 @@ function Get-SRStrings {
         FindingSnapshotWarning = 'The newest snapshot has warnings.'
         FindingStaleSnapshot = 'The newest snapshot is {0} minute(s) old.'
         FindingVeryStaleSnapshot = 'The newest snapshot is {0} hour(s) old.'
+        FindingVeryStaleSnapshotDays = 'The newest snapshot is {0} day(s) old.'
         FindingBeyondRestoreAge = 'The newest snapshot is older than {0} hour(s).'
         FindingPaused = 'Snapshots are paused.'
         FindingBackgroundStopped = 'Background protection is not running.'
@@ -855,6 +888,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} تطبيقات  •  {1} تبويبات  •  {2}'
         ModeNotRunning = 'لا يعمل'; ModeScheduled = 'مهمة مجدولة'; ModeScheduledTray = 'المهام المجدولة + الدرج'; ModeTrayOnly = 'درج الخلفية'; ModeStartupWatcher = 'مراقب بدء التشغيل'
         BadgeNoSnapshot = 'لا لقطة'
+        BadgeNoSnapshotShort = 'لا لقطة'
         BtnOpenSnapshotsFolder = 'افتح مجلد اللقطات'; BtnRestoreLatestSession = 'استعادة أحدث لقطة'
         ExclIntro = 'تُبقي الاستثناءات النوافذ الخاصة أو المزعجة خارج كل لقطة جديدة. تُطبَّق التغييرات فورًا.'
         ExclAppPlaceholder = 'مثال: steam.exe أو *game*'
@@ -991,6 +1025,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} app.  •  {1} onglets  •  {2}'
         ModeNotRunning = 'Inactif'; ModeScheduled = 'Tâches planifiées'; ModeScheduledTray = 'Tâches planifiées + icône'; ModeTrayOnly = 'Icône en arrière-plan'; ModeStartupWatcher = 'Surveillance au démarrage'
         BadgeNoSnapshot = 'AUCUN'
+        BadgeNoSnapshotShort = 'AUCUN'
         BtnOpenSnapshotsFolder = 'Ouvrir le dossier'; BtnRestoreLatestSession = 'Restaurer le dernier instantané'
         ExclIntro = 'Les exclusions gardent les fenêtres privées ou bruyantes hors de chaque nouvel instantané. Les changements s''appliquent immédiatement.'
         ExclAppPlaceholder = 'ex. steam.exe ou *game*'
@@ -1127,6 +1162,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} aplicaciones  •  {1} pestañas  •  {2}'
         ModeNotRunning = 'No se ejecuta'; ModeScheduled = 'Tareas programadas'; ModeScheduledTray = 'Tareas + bandeja'; ModeTrayOnly = 'Bandeja en segundo plano'; ModeStartupWatcher = 'Vigilancia de inicio'
         BadgeNoSnapshot = 'SIN INSTANTÁNEA'
+        BadgeNoSnapshotShort = 'NINGUNA'
         BtnOpenSnapshotsFolder = 'Abrir carpeta'; BtnRestoreLatestSession = 'Restaurar la última instantánea'
         ExclIntro = 'Las exclusiones mantienen las ventanas privadas o ruidosas fuera de cada nueva instantánea. Los cambios se aplican de inmediato.'
         ExclAppPlaceholder = 'p. ej. steam.exe o *game*'
@@ -1263,6 +1299,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} Apps  •  {1} Tabs  •  {2}'
         ModeNotRunning = 'Nicht aktiv'; ModeScheduled = 'Geplante Aufgaben'; ModeScheduledTray = 'Geplante Aufgaben + Tray'; ModeTrayOnly = 'Hintergrund-Tray'; ModeStartupWatcher = 'Startüberwachung'
         BadgeNoSnapshot = 'KEIN SNAPSHOT'
+        BadgeNoSnapshotShort = 'LEER'
         BtnOpenSnapshotsFolder = 'Ordner öffnen'; BtnRestoreLatestSession = 'Neuesten wiederherstellen'
         ExclIntro = 'Ausschlüsse halten private oder störende Fenster aus jedem neuen Schnappschuss. Änderungen greifen sofort.'
         ExclAppPlaceholder = 'z. B. steam.exe oder *game*'
@@ -1399,6 +1436,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} apps  •  {1} abas  •  {2}'
         ModeNotRunning = 'Não está em execução'; ModeScheduled = 'Tarefas agendadas'; ModeScheduledTray = 'Tarefas + bandeja'; ModeTrayOnly = 'Bandeja em segundo plano'; ModeStartupWatcher = 'Monitor de inicialização'
         BadgeNoSnapshot = 'SEM INSTANTÂNEO'
+        BadgeNoSnapshotShort = 'NENHUM'
         BtnOpenSnapshotsFolder = 'Abrir pasta'; BtnRestoreLatestSession = 'Restaurar o mais recente'
         ExclIntro = 'As exclusões mantêm janelas privadas ou barulhentas fora de cada novo instantâneo. As mudanças valem imediatamente.'
         ExclAppPlaceholder = 'ex.: steam.exe ou *game*'
@@ -1535,6 +1573,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} прил.  •  {1} вкладок  •  {2}'
         ModeNotRunning = 'Не запущено'; ModeScheduled = 'Плановые задачи'; ModeScheduledTray = 'Плановые задачи + трея'; ModeTrayOnly = 'Фоновый трей'; ModeStartupWatcher = 'Наблюдатель при запуске'
         BadgeNoSnapshot = 'НЕТ СНИМКА'
+        BadgeNoSnapshotShort = 'НЕТ'
         BtnOpenSnapshotsFolder = 'Открыть папку'; BtnRestoreLatestSession = 'Восстановить последний снимок'
         ExclIntro = 'Исключения удерживают личные или шумные окна вне каждого нового снимка. Изменения применяются сразу.'
         ExclAppPlaceholder = 'напр. steam.exe или *game*'
@@ -1671,6 +1710,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} 个应用  •  {1} 个标签页  •  {2}'
         ModeNotRunning = '未运行'; ModeScheduled = '计划任务'; ModeScheduledTray = '计划任务 + 托盘'; ModeTrayOnly = '后台托盘'; ModeStartupWatcher = '启动监视器'
         BadgeNoSnapshot = '无快照'
+        BadgeNoSnapshotShort = '无快照'
         BtnOpenSnapshotsFolder = '打开文件夹'; BtnRestoreLatestSession = '恢复最新快照'
         ExclIntro = '排除项会让私人或嘈杂的窗口不进入每个新快照。更改立即生效。'
         ExclAppPlaceholder = '例如 steam.exe 或 *game*'
@@ -1807,6 +1847,7 @@ function Get-SRStrings {
         RowMetaAppsTabs = '{0} uygulama  •  {1} sekme  •  {2}'
         ModeNotRunning = 'Çalışmıyor'; ModeScheduled = 'Zamanlanmış görevler'; ModeScheduledTray = 'Görevler + tepsi'; ModeTrayOnly = 'Arka plan tepsisi'; ModeStartupWatcher = 'Başlangıç izleyicisi'
         BadgeNoSnapshot = 'GÖRÜNTÜ YOK'
+        BadgeNoSnapshotShort = 'YOK'
         BtnOpenSnapshotsFolder = 'Klasörü aç'; BtnRestoreLatestSession = 'En son anlık görüntüyü geri yükle'
         ExclIntro = 'Hariç tutmalar, özel veya gürültücü pencereleri her yeni anlık görüntünün dışında tutar. Değişiklikler anında uygulanır.'
         ExclAppPlaceholder = 'örn. steam.exe veya *game*'
@@ -1909,6 +1950,7 @@ function Get-SRStrings {
             HeroNextChecking = 'اللقطة التلقائية التالية  •  جارٍ الفحص'
             DashboardHint = 'اللقطات ملفات JSON محلية. لا شيء يغادر هذا الجهاز.'
             BadgeReady = 'جاهزة للاستعادة'
+        BadgeReadyShort = 'جاهزة'
             DetailSummaryCaptured = 'التُقط {0} تبويب متصفح عبر {1} متصفح. لا يعدّل أي شيء في هذه اللقطة الملفات.'
             SnapCountOne = 'لقطة واحدة'
             StatDetailAcrossBrowsers = 'عبر المتصفحات المفتوحة'
@@ -1918,6 +1960,7 @@ function Get-SRStrings {
             ReadingStatus = 'قراءة الحالة المحلية...'
             DiagNoData = 'لم تُرجع التشخيصات أي بيانات.'
             BtnViewGithub = 'عرض على GitHub'
+            BtnWebsite = 'الموقع'
             BtnCopyDiagnostics = 'نسخ التشخيص'
             AboutLocalText = "اللقطات ملفات JSON عادية في ملف تعريف Windows. تُقرأ تبويبات المتصفح محليًا، وتفتح الاستعادة التطبيقات والمجلدات دون إعادة كتابة الملفات.`r`n`r`nيواصل تطبيق الخلفية الالتقاط أثناء عملك. يمكن فحص كل شيء أو نسخه احتياطيًا أو حذفه من هذا الاستوديو."
             AboutWhatsNewText = "• لم يعد النص يتداخل مع عناصر أخرى: تُختصر التسميات وتتغير أحجام الشارات في اللغات التسع.`r`n• يمكن ختم اللقطات بتشفير DPAPI؛ وتحترم ملفات gzip مدة الاحتفاظ.`r`n• تُتذكر أسطح المكتب الافتراضية لكل نافذة وتُستعاد عند الإمكان.`r`n• تُنقل نوافذ الشاشات المنزوعة إلى التخطيط الحالي بدل حصرها.`r`n• تعيد جلسات PuTTY وأهداف سطح المكتب البعيد الاتصال مباشرة عند الاستعادة.`r`n• يبلّغ mpv عن مواضع التشغيل الدقيقة عبر أنبوب IPC.`r`n• قواعد ترتيب التشغيل ومعاينة الاستعادة ومقارنة اللقطات وأنبوب التحكم.`r`n• اختبارات Pester وGitHub Actions تبني وتتحقق من كل تغيير."
@@ -1995,6 +2038,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Prochain instantané automatique  •  vérification'
             DashboardHint = 'Les instantanés sont des fichiers JSON locaux. Rien ne quitte cet appareil.'
             BadgeReady = 'PRÊT À RESTAURER'
+        BadgeReadyShort = 'PRÊT'
             DetailSummaryCaptured = '{0} onglet(s) capturé(s) dans {1} navigateur(s). Rien dans cet instantané ne modifie de fichiers.'
             SnapCountOne = '1 instantané'
             StatDetailAcrossBrowsers = 'Dans les navigateurs ouverts'
@@ -2004,6 +2048,7 @@ function Get-SRStrings {
             ReadingStatus = 'Lecture de l''état local...'
             DiagNoData = 'Les diagnostics n''ont renvoyé aucune donnée.'
             BtnViewGithub = 'Voir sur GitHub'
+            BtnWebsite = 'Site web'
             BtnCopyDiagnostics = 'Copier les diagnostics'
             AboutLocalText = "Les instantanés sont de simples fichiers JSON dans votre profil Windows. Les onglets sont lus localement et la restauration ouvre applications et dossiers sans réécrire de fichiers.`r`n`r`nL''application d''arrière-plan continue de capturer pendant votre travail. Tout peut être inspecté, sauvegardé ou supprimé depuis ce Studio."
             AboutWhatsNewText = "• Le texte ne chevauche plus les autres contrôles : les libellés sont tronqués et les badges redimensionnés dans les neuf langues.`r`n• Les instantanés peuvent être scellés par chiffrement DPAPI ; les fichiers gzip respectent la rétention.`r`n• Les bureaux virtuels sont mémorisés par fenêtre et restaurés quand possible.`r`n• Les fenêtres des écrans débranchés sont replacées sur la disposition actuelle, sans être contraintes.`r`n• Les sessions PuTTY et les cibles Bureau à distance se reconnectent directement à la restauration.`r`n• mpv signale les positions de lecture exactes via son canal IPC.`r`n• Ordre de lancement, aperçu de restauration, comparaison d''instantanés et canal de contrôle.`r`n• Les tests Pester et GitHub Actions compilent et vérifient chaque changement."
@@ -2081,6 +2126,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Próxima instantánea automática  •  comprobando'
             DashboardHint = 'Las instantáneas son archivos JSON locales. Nada sale de este dispositivo.'
             BadgeReady = 'LISTA PARA RESTAURAR'
+        BadgeReadyShort = 'LISTA'
             DetailSummaryCaptured = 'Se capturaron {0} pestaña(s) en {1} navegador(es). Nada de esta instantánea modifica archivos.'
             SnapCountOne = '1 instantánea'
             StatDetailAcrossBrowsers = 'En los navegadores abiertos'
@@ -2090,6 +2136,7 @@ function Get-SRStrings {
             ReadingStatus = 'Leyendo el estado local...'
             DiagNoData = 'El diagnóstico no devolvió datos.'
             BtnViewGithub = 'Ver en GitHub'
+            BtnWebsite = 'Sitio web'
             BtnCopyDiagnostics = 'Copiar diagnóstico'
             AboutLocalText = "Las instantáneas son archivos JSON planos en tu perfil de Windows. Las pestañas se leen localmente y la restauración abre aplicaciones y carpetas sin reescribir archivos.`r`n`r`nLa aplicación en segundo plano sigue capturando mientras trabajas. Todo se puede inspeccionar, respaldar o eliminar desde este Studio."
             AboutWhatsNewText = "• El texto ya no se solapa con otros controles: las etiquetas se recortan y las insignias se redimensionan en los nueve idiomas.`r`n• Las instantáneas se pueden sellar con cifrado DPAPI; los archivos gzip respetan la retención.`r`n• Los escritorios virtuales se recuerdan por ventana y se restauran cuando es posible.`r`n• Las ventanas de monitores desconectados se asignan a la distribución actual, sin quedar encajadas.`r`n• Las sesiones de PuTTY y los destinos de Escritorio remoto se reconectan directamente al restaurar.`r`n• mpv informa posiciones de reproducción exactas mediante su canal IPC.`r`n• Reglas de orden de inicio, vista previa de restauración, comparación de instantáneas y canal de control.`r`n• Las pruebas Pester y GitHub Actions compilan y verifican cada cambio."
@@ -2167,6 +2214,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Nächster automatischer Snapshot  •  Prüfung läuft'
             DashboardHint = 'Snapshots sind lokale JSON-Dateien. Nichts verlässt dieses Gerät.'
             BadgeReady = 'BEREIT ZUR WIEDERHERSTELLUNG'
+        BadgeReadyShort = 'BEREIT'
             DetailSummaryCaptured = '{0} Browser-Tab(s) in {1} Browser(n) erfasst. Nichts an diesem Snapshot ändert Dateien.'
             SnapCountOne = '1 Snapshot'
             StatDetailAcrossBrowsers = 'In geöffneten Browsern'
@@ -2176,6 +2224,7 @@ function Get-SRStrings {
             ReadingStatus = 'Lokaler Status wird gelesen...'
             DiagNoData = 'Die Diagnose hat keine Daten zurückgegeben.'
             BtnViewGithub = 'Auf GitHub ansehen'
+            BtnWebsite = 'Website'
             BtnCopyDiagnostics = 'Diagnose kopieren'
             AboutLocalText = "Snapshots sind einfache JSON-Dateien in Ihrem Windows-Profil. Browser-Tabs werden lokal gelesen, und die Wiederherstellung öffnet Apps und Ordner, ohne Dateien umzuschreiben.`r`n`r`nDie Hintergrund-App erfasst weiter, während Sie arbeiten. Alles kann in diesem Studio geprüft, gesichert oder gelöscht werden."
             AboutWhatsNewText = "• Text läuft nicht mehr in andere Steuerelemente: Beschriftungen werden gekürzt und Abzeichen in allen neun Sprachen angepasst.`r`n• Snapshots können mit DPAPI verschlüsselt werden; gzip-Dateien beachten die Aufbewahrung.`r`n• Virtuelle Desktops werden pro Fenster gemerkt und möglichst wiederhergestellt.`r`n• Fenster getrennter Monitore werden dem aktuellen Layout zugeordnet, nicht eingeklemmt.`r`n• PuTTY-Sitzungen und Remotedesktop-Ziele verbinden sich bei der Wiederherstellung direkt neu.`r`n• mpv meldet exakte Wiedergabepositionen über seine IPC-Pipe.`r`n• Startreihenfolge, Wiederherstellungsvorschau, Snapshot-Vergleich und Steuerungs-Pipe.`r`n• Pester-Tests und GitHub Actions bauen und prüfen jede Änderung."
@@ -2253,6 +2302,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Próximo instantâneo automático  •  a verificar'
             DashboardHint = 'Os instantâneos são ficheiros JSON locais. Nada sai deste dispositivo.'
             BadgeReady = 'PRONTO A RESTAURAR'
+        BadgeReadyShort = 'PRONTO'
             DetailSummaryCaptured = 'Capturados {0} separador(es) em {1} navegador(es). Nada neste instantâneo modifica ficheiros.'
             SnapCountOne = '1 instantâneo'
             StatDetailAcrossBrowsers = 'Nos navegadores abertos'
@@ -2262,6 +2312,7 @@ function Get-SRStrings {
             ReadingStatus = 'A ler o estado local...'
             DiagNoData = 'O diagnóstico não devolveu dados.'
             BtnViewGithub = 'Ver no GitHub'
+            BtnWebsite = 'Site'
             BtnCopyDiagnostics = 'Copiar diagnóstico'
             AboutLocalText = "Os instantâneos são ficheiros JSON simples no seu perfil do Windows. Os separadores são lidos localmente e o restauro abre aplicações e pastas sem reescrever ficheiros.`r`n`r`nA aplicação em segundo plano continua a capturar enquanto trabalha. Tudo pode ser inspecionado, guardado ou eliminado neste Studio."
             AboutWhatsNewText = "• O texto já não se sobrepõe a outros controlos: as etiquetas são truncadas e os emblemas redimensionados nos nove idiomas.`r`n• Os instantâneos podem ser selados com encriptação DPAPI; os ficheiros gzip respeitam a retenção.`r`n• Os ambientes de trabalho virtuais são memorizados por janela e restaurados quando possível.`r`n• As janelas de monitores desligados são mapeadas para a disposição atual, sem serem forçadas.`r`n• As sessões PuTTY e os destinos de Ambiente de Trabalho Remoto voltam a ligar-se diretamente no restauro.`r`n• O mpv comunica posições de reprodução exatas através do seu canal IPC.`r`n• Ordem de arranque, pré-visualização do restauro, comparação de instantâneos e canal de controlo.`r`n• Os testes Pester e o GitHub Actions compilam e verificam cada alteração."
@@ -2339,6 +2390,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Следующий автоматический снимок  •  проверка'
             DashboardHint = 'Снимки — локальные JSON-файлы. Ничего не покидает это устройство.'
             BadgeReady = 'ГОТОВ К ВОССТАНОВЛЕНИЮ'
+        BadgeReadyShort = 'ГОТОВ'
             DetailSummaryCaptured = 'Захвачено вкладок: {0} в браузерах: {1}. Ничто в этом снимке не изменяет файлы.'
             SnapCountOne = '1 снимок'
             StatDetailAcrossBrowsers = 'В открытых браузерах'
@@ -2348,6 +2400,7 @@ function Get-SRStrings {
             ReadingStatus = 'Чтение локального состояния...'
             DiagNoData = 'Диагностика не вернула данных.'
             BtnViewGithub = 'Открыть на GitHub'
+            BtnWebsite = 'Сайт'
             BtnCopyDiagnostics = 'Копировать диагностику'
             AboutLocalText = "Снимки — обычные JSON-файлы в вашем профиле Windows. Вкладки читаются локально, а восстановление открывает приложения и папки, не перезаписывая файлы.`r`n`r`nФоновая программа продолжает снимать, пока вы работаете. Всё можно просмотреть, сохранить или удалить в этой Студии."
             AboutWhatsNewText = "• Текст больше не наезжает на другие элементы: подписи сокращаются, а значки подстраиваются во всех девяти языках.`r`n• Снимки можно запечатать шифрованием DPAPI; gzip-файлы соблюдают срок хранения.`r`n• Виртуальные рабочие столы запоминаются для каждого окна и восстанавливаются, когда возможно.`r`n• Окна с отключённых мониторов переносятся на текущую раскладку, а не зажимаются.`r`n• Сеансы PuTTY и цели удалённого рабочего стола переподключаются напрямую при восстановлении.`r`n• mpv сообщает точные позиции воспроизведения через свой IPC-канал.`r`n• Порядок запуска, предпросмотр восстановления, сравнение снимков и канал управления.`r`n• Тесты Pester и GitHub Actions собирают и проверяют каждое изменение."
@@ -2425,6 +2478,7 @@ function Get-SRStrings {
             HeroNextChecking = '下一次自动快照  •  正在检查'
             DashboardHint = '快照是本地 JSON 文件。不会离开此设备。'
             BadgeReady = '可恢复'
+        BadgeReadyShort = '可恢复'
             DetailSummaryCaptured = '在 {1} 个浏览器中捕获了 {0} 个标签页。此快照不会修改任何文件。'
             SnapCountOne = '1 个快照'
             StatDetailAcrossBrowsers = '来自已打开的浏览器'
@@ -2434,6 +2488,7 @@ function Get-SRStrings {
             ReadingStatus = '正在读取本地状态...'
             DiagNoData = '诊断未返回数据。'
             BtnViewGithub = '在 GitHub 上查看'
+            BtnWebsite = '网站'
             BtnCopyDiagnostics = '复制诊断'
             AboutLocalText = "快照是 Windows 配置文件中的普通 JSON 文件。浏览器标签页在本地读取，恢复时会打开应用和文件夹，不会重写文件。`r`n`r`n后台应用会在您工作时持续捕获。所有内容都可以在此 Studio 中检查、备份或删除。"
             AboutWhatsNewText = "• 文本不再与其他控件重叠：九种语言中的标签会省略，徽章会调整大小。`r`n• 快照可使用 DPAPI 加密；gzip 文件现在遵守保留期限。`r`n• 虚拟桌面按窗口记住，并在可能时恢复。`r`n• 已拔下显示器的窗口会映射到当前布局，而不是被挤压。`r`n• 恢复时 PuTTY 会话和远程桌面目标会直接重连。`r`n• mpv 通过其 IPC 管道报告精确播放位置。`r`n• 启动顺序规则、恢复预览、快照比较和控制管道。`r`n• Pester 测试和 GitHub Actions 会构建并验证每次更改。"
@@ -2511,6 +2566,7 @@ function Get-SRStrings {
             HeroNextChecking = 'Sonraki otomatik anlık görüntü  •  denetleniyor'
             DashboardHint = 'Anlık görüntüler yerel JSON dosyalarıdır. Hiçbir şey bu cihazdan ayrılmaz.'
             BadgeReady = 'GERİ YÜKLEMEYE HAZIR'
+        BadgeReadyShort = 'HAZIR'
             DetailSummaryCaptured = '{1} tarayıcıda {0} sekme yakalandı. Bu anlık görüntüdeki hiçbir şey dosyaları değiştirmez.'
             SnapCountOne = '1 anlık görüntü'
             StatDetailAcrossBrowsers = 'Açık tarayıcılarda'
@@ -2520,6 +2576,7 @@ function Get-SRStrings {
             ReadingStatus = 'Yerel durum okunuyor...'
             DiagNoData = 'Tanılama veri döndürmedi.'
             BtnViewGithub = 'GitHub''da görüntüle'
+            BtnWebsite = 'Web sitesi'
             BtnCopyDiagnostics = 'Tanılamayı kopyala'
             AboutLocalText = "Anlık görüntüler Windows profilinizdeki düz JSON dosyalarıdır. Tarayıcı sekmeleri yerel olarak okunur ve geri yükleme dosyaları yeniden yazmadan uygulama ve klasörleri açar.`r`n`r`nArka plan uygulaması siz çalışırken yakalamaya devam eder. Her şey bu Stüdyoda incelenebilir, yedeklenebilir veya silinebilir."
             AboutWhatsNewText = "• Metin artık diğer denetimlerle çakışmıyor: dokuz dilde etiketler kısaltılıyor ve rozetler yeniden boyutlandırılıyor.`r`n• Anlık görüntüler DPAPI şifrelemesiyle mühürlenebilir; gzip dosyaları saklama süresine uyar.`r`n• Sanal masaüstleri pencere başına hatırlanır ve mümkün olduğunda geri yüklenir.`r`n• Bağlantısı kesilen monitörlerin pencereleri sıkıştırılmak yerine geçerli düzene eşlenir.`r`n• PuTTY oturumları ve Uzak Masaüstü hedefleri geri yüklemede doğrudan yeniden bağlanır.`r`n• mpv, IPC kanalı üzerinden tam oynatma konumlarını bildirir.`r`n• Başlatma sırası kuralları, geri yükleme önizlemesi, anlık görüntü karşılaştırması ve denetim kanalı.`r`n• Pester testleri ve GitHub Actions her değişikliği derleyip doğrular."
@@ -4567,10 +4624,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'تمرين الاستعادة'; DiagDrillDesc = 'يفحص أحدث لقطة دون تشغيل أي شيء.'; DiagDrillRun = 'شغّل تمرين الاستعادة'; DiagDrillVerify = 'تحقق من اللقطات'
             DiagDrillNotRun = 'شغّل التمرين لترى ما سيعود.'; DiagDrillReady = 'جاهزة: {0} من {1} عنصرًا قابلة للاستعادة.'; DiagDrillNotReady = 'غير جاهزة: {0} عائق و{1} تحذير.'; DiagDrillMissing = 'المفقود: {0}'; DiagDrillFoldersOnly = 'مجلدات فقط؛ لا توجد تطبيقات أو تبويبات في هذه اللقطة.'
             DiagVerifyResult = '{0} سليمة، {1} تحذير، {2} تالفة.'; DiagVerifyNone = 'لا توجد لقطات للتحقق منها.'
-            CrashRecoveryPoint = 'آخر تعطل: نقطة استعادة قبل {0} (حد أعلى).'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله.'
+            CrashRecoveryPoint = 'آخر تعطل: أحدث نقطة استعادة محفوظة في {0}.'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله.'
             RestoreVerified = 'تم التحقق من {0} من {1} هدفًا.'; RestoreNoTargets = 'لا توجد عمليات للتحقق منها.'; RestoreNotChecked = 'لم يتم الفحص'; RestoreCheckFailed = 'تعذر تشغيل فحص الاستعادة.'
             RestoreHistoryVerified = 'تم التحقق {0}/{1}'; RestoreHistoryNoProcessTargets = 'لا توجد عمليات مستهدفة'; RestoreHistoryNotChecked = 'لم يتم الفحص'
-            FindingNoSnapshots = 'لم تُحفظ أي لقطة بعد.'; FindingCorruptLatest = 'تعذر قراءة أحدث لقطة.'; FindingSnapshotWarning = 'أحدث لقطة بها تحذيرات.'; FindingStaleSnapshot = 'أحدث لقطة عمرها {0} دقيقة.'; FindingVeryStaleSnapshot = 'أحدث لقطة عمرها {0} ساعة.'; FindingBeyondRestoreAge = 'أحدث لقطة أقدم من {0} ساعة.'; FindingPaused = 'اللقطات موقوفة مؤقتًا.'; FindingBackgroundStopped = 'الحماية في الخلفية لا تعمل.'; FindingConfigInvalid = 'ملف الإعدادات غير صالح.'; FindingStorageIssues = 'وُجدت {0} مشكلة تخزين.'; FindingLowDisk = 'المساحة الحرة {0} ميجابايت فقط.'; FindingLowDiskCritical = 'مساحة القرص منخفضة جدًا: {0} ميجابايت.'; FindingLastRestoreFailed = 'فشلت آخر استعادة.'; FindingRestoreIncomplete = 'آخر استعادة لم تُعد {0} هدفًا.'; FindingNoRestoreTest = 'لم يُشغّل تمرين الاستعادة بعد.'
+            FindingNoSnapshots = 'لم تُحفظ أي لقطة بعد.'; FindingCorruptLatest = 'تعذر قراءة أحدث لقطة.'; FindingSnapshotWarning = 'أحدث لقطة بها تحذيرات.'; FindingStaleSnapshot = 'أحدث لقطة عمرها {0} دقيقة.'; FindingVeryStaleSnapshot = 'أحدث لقطة عمرها {0} ساعة.'; FindingVeryStaleSnapshotDays = 'أحدث لقطة عمرها {0} يوم.'; FindingBeyondRestoreAge = 'أحدث لقطة أقدم من {0} ساعة.'; FindingPaused = 'اللقطات موقوفة مؤقتًا.'; FindingBackgroundStopped = 'الحماية في الخلفية لا تعمل.'; FindingConfigInvalid = 'ملف الإعدادات غير صالح.'; FindingStorageIssues = 'وُجدت {0} مشكلة تخزين.'; FindingLowDisk = 'المساحة الحرة {0} ميجابايت فقط.'; FindingLowDiskCritical = 'مساحة القرص منخفضة جدًا: {0} ميجابايت.'; FindingLastRestoreFailed = 'فشلت آخر استعادة.'; FindingRestoreIncomplete = 'آخر استعادة لم تُعد {0} هدفًا.'; FindingNoRestoreTest = 'لم يُشغّل تمرين الاستعادة بعد.'
         }
         fr = @{
             HeroScoreCaption = 'SCORE DE RÉCUPÉRATION'; HeroScoreProvisional = 'Score provisoire en attendant le contrôle du stockage.'; BadgeAtRisk = 'À RISQUE'; DiagScoreCaption = 'SCORE'
@@ -4580,10 +4637,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Test de récupération'; DiagDrillDesc = 'Vérifie le dernier instantané sans rien lancer.'; DiagDrillRun = 'Lancer le test'; DiagDrillVerify = 'Vérifier les instantanés'
             DiagDrillNotRun = 'Lancez le test pour voir ce qui reviendrait.'; DiagDrillReady = 'Prêt : {0} élément(s) sur {1} récupérables.'; DiagDrillNotReady = 'Pas prêt : {0} blocage(s), {1} avertissement(s).'; DiagDrillMissing = 'Manquant : {0}'; DiagDrillFoldersOnly = 'Dossiers uniquement ; aucune application ni onglet.'
             DiagVerifyResult = '{0} vérifié(s), {1} avertissement(s), {2} corrompu(s).'; DiagVerifyNone = 'Aucun instantané à vérifier.'
-            CrashRecoveryPoint = 'Dernier plantage : point de récupération {0} avant (borne haute).'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant.'
+            CrashRecoveryPoint = 'Dernier plantage : dernier point de récupération enregistré le {0}.'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant.'
             RestoreVerified = '{0} cible(s) sur {1} vérifiée(s).'; RestoreNoTargets = 'Aucun processus à vérifier.'; RestoreNotChecked = 'Non vérifié'; RestoreCheckFailed = 'La vérification de restauration n''a pas pu s''exécuter.'
             RestoreHistoryVerified = 'Vérifié {0}/{1}'; RestoreHistoryNoProcessTargets = 'Aucun processus cible'; RestoreHistoryNotChecked = 'Non vérifié'
-            FindingNoSnapshots = 'Aucun instantané enregistré.'; FindingCorruptLatest = 'Le dernier instantané est illisible.'; FindingSnapshotWarning = 'Le dernier instantané a des avertissements.'; FindingStaleSnapshot = 'Le dernier instantané a {0} minute(s).'; FindingVeryStaleSnapshot = 'Le dernier instantané a {0} heure(s).'; FindingBeyondRestoreAge = 'Le dernier instantané dépasse {0} heure(s).'; FindingPaused = 'Les instantanés sont en pause.'; FindingBackgroundStopped = 'La protection en arrière-plan est arrêtée.'; FindingConfigInvalid = 'Le fichier de configuration est invalide.'; FindingStorageIssues = '{0} problème(s) de stockage.'; FindingLowDisk = 'Seulement {0} Mo libres.'; FindingLowDiskCritical = 'Espace disque critique : {0} Mo.'; FindingLastRestoreFailed = 'La dernière restauration a échoué.'; FindingRestoreIncomplete = 'La dernière restauration n''a pas ramené {0} cible(s).'; FindingNoRestoreTest = 'Aucun test de récupération n''a encore été lancé.'
+            FindingNoSnapshots = 'Aucun instantané enregistré.'; FindingCorruptLatest = 'Le dernier instantané est illisible.'; FindingSnapshotWarning = 'Le dernier instantané a des avertissements.'; FindingStaleSnapshot = 'Le dernier instantané a {0} minute(s).'; FindingVeryStaleSnapshot = 'Le dernier instantané a {0} heure(s).'; FindingVeryStaleSnapshotDays = 'Le dernier instantané a {0} jour(s).'; FindingBeyondRestoreAge = 'Le dernier instantané dépasse {0} heure(s).'; FindingPaused = 'Les instantanés sont en pause.'; FindingBackgroundStopped = 'La protection en arrière-plan est arrêtée.'; FindingConfigInvalid = 'Le fichier de configuration est invalide.'; FindingStorageIssues = '{0} problème(s) de stockage.'; FindingLowDisk = 'Seulement {0} Mo libres.'; FindingLowDiskCritical = 'Espace disque critique : {0} Mo.'; FindingLastRestoreFailed = 'La dernière restauration a échoué.'; FindingRestoreIncomplete = 'La dernière restauration n''a pas ramené {0} cible(s).'; FindingNoRestoreTest = 'Aucun test de récupération n''a encore été lancé.'
         }
         es = @{
             HeroScoreCaption = 'PUNTUACIÓN DE RECUPERACIÓN'; HeroScoreProvisional = 'Puntuación provisional hasta que termine la comprobación de almacenamiento.'; BadgeAtRisk = 'EN RIESGO'; DiagScoreCaption = 'PUNTUACIÓN'
@@ -4593,10 +4650,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Simulacro de recuperación'; DiagDrillDesc = 'Comprueba la instantánea más reciente sin abrir nada.'; DiagDrillRun = 'Ejecutar simulacro'; DiagDrillVerify = 'Verificar instantáneas'
             DiagDrillNotRun = 'Ejecuta el simulacro para ver qué volvería.'; DiagDrillReady = 'Listo: {0} de {1} elemento(s) recuperables.'; DiagDrillNotReady = 'No listo: {0} bloqueo(s), {1} aviso(s).'; DiagDrillMissing = 'Falta: {0}'; DiagDrillFoldersOnly = 'Solo carpetas; sin aplicaciones ni pestañas.'
             DiagVerifyResult = '{0} verificadas, {1} aviso(s), {2} corruptas.'; DiagVerifyNone = 'No hay instantáneas que verificar.'
-            CrashRecoveryPoint = 'Último fallo: punto de recuperación {0} antes (cota superior).'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior.'
+            CrashRecoveryPoint = 'Último fallo: punto de recuperación más reciente guardado el {0}.'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior.'
             RestoreVerified = '{0} de {1} objetivo(s) verificados.'; RestoreNoTargets = 'No hay procesos que verificar.'; RestoreNotChecked = 'Sin comprobar'; RestoreCheckFailed = 'No se pudo ejecutar la comprobación de restauración.'
             RestoreHistoryVerified = 'Verificado {0}/{1}'; RestoreHistoryNoProcessTargets = 'Sin procesos objetivo'; RestoreHistoryNotChecked = 'Sin comprobar'
-            FindingNoSnapshots = 'Aún no se ha guardado ninguna instantánea.'; FindingCorruptLatest = 'La instantánea más reciente no se puede leer.'; FindingSnapshotWarning = 'La instantánea más reciente tiene avisos.'; FindingStaleSnapshot = 'La instantánea más reciente tiene {0} minuto(s).'; FindingVeryStaleSnapshot = 'La instantánea más reciente tiene {0} hora(s).'; FindingBeyondRestoreAge = 'La instantánea más reciente supera {0} hora(s).'; FindingPaused = 'Las instantáneas están en pausa.'; FindingBackgroundStopped = 'La protección en segundo plano no está activa.'; FindingConfigInvalid = 'El archivo de configuración no es válido.'; FindingStorageIssues = '{0} problema(s) de almacenamiento.'; FindingLowDisk = 'Solo {0} MB libres.'; FindingLowDiskCritical = 'Espacio en disco crítico: {0} MB.'; FindingLastRestoreFailed = 'La última restauración falló.'; FindingRestoreIncomplete = 'La última restauración no recuperó {0} objetivo(s).'; FindingNoRestoreTest = 'Aún no se ha ejecutado un simulacro.'
+            FindingNoSnapshots = 'Aún no se ha guardado ninguna instantánea.'; FindingCorruptLatest = 'La instantánea más reciente no se puede leer.'; FindingSnapshotWarning = 'La instantánea más reciente tiene avisos.'; FindingStaleSnapshot = 'La instantánea más reciente tiene {0} minuto(s).'; FindingVeryStaleSnapshot = 'La instantánea más reciente tiene {0} hora(s).'; FindingVeryStaleSnapshotDays = 'La instantánea más reciente tiene {0} día(s).'; FindingBeyondRestoreAge = 'La instantánea más reciente supera {0} hora(s).'; FindingPaused = 'Las instantáneas están en pausa.'; FindingBackgroundStopped = 'La protección en segundo plano no está activa.'; FindingConfigInvalid = 'El archivo de configuración no es válido.'; FindingStorageIssues = '{0} problema(s) de almacenamiento.'; FindingLowDisk = 'Solo {0} MB libres.'; FindingLowDiskCritical = 'Espacio en disco crítico: {0} MB.'; FindingLastRestoreFailed = 'La última restauración falló.'; FindingRestoreIncomplete = 'La última restauración no recuperó {0} objetivo(s).'; FindingNoRestoreTest = 'Aún no se ha ejecutado un simulacro.'
         }
         de = @{
             HeroScoreCaption = 'WIEDERHERSTELLEN'; HeroScoreProvisional = 'Vorläufiger Wert, bis die Speicherprüfung abgeschlossen ist.'; BadgeAtRisk = 'GEFÄHRDET'; DiagScoreCaption = 'WERT'
@@ -4606,10 +4663,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Wiederherstellungsprobe'; DiagDrillDesc = 'Prüft den neuesten Snapshot, ohne etwas zu starten.'; DiagDrillRun = 'Probe starten'; DiagDrillVerify = 'Snapshots prüfen'
             DiagDrillNotRun = 'Starte die Probe, um zu sehen, was zurückkäme.'; DiagDrillReady = 'Bereit: {0} von {1} Element(en) wiederherstellbar.'; DiagDrillNotReady = 'Nicht bereit: {0} Blocker, {1} Warnung(en).'; DiagDrillMissing = 'Fehlt: {0}'; DiagDrillFoldersOnly = 'Nur Ordner; keine Apps oder Tabs.'
             DiagVerifyResult = '{0} geprüft, {1} Warnung(en), {2} beschädigt.'; DiagVerifyNone = 'Keine Snapshots zum Prüfen.'
-            CrashRecoveryPoint = 'Letzter Absturz: Wiederherstellungspunkt {0} davor (Obergrenze).'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor.'
+            CrashRecoveryPoint = 'Letzter Absturz: Neuester Wiederherstellungspunkt gespeichert am {0}.'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor.'
             RestoreVerified = '{0} von {1} Ziel(en) geprüft.'; RestoreNoTargets = 'Keine Prozessziele zu prüfen.'; RestoreNotChecked = 'Nicht geprüft'; RestoreCheckFailed = 'Die Wiederherstellungsprüfung konnte nicht laufen.'
             RestoreHistoryVerified = 'Geprüft {0}/{1}'; RestoreHistoryNoProcessTargets = 'Keine Prozessziele'; RestoreHistoryNotChecked = 'Nicht geprüft'
-            FindingNoSnapshots = 'Noch kein Snapshot gespeichert.'; FindingCorruptLatest = 'Der neueste Snapshot ist nicht lesbar.'; FindingSnapshotWarning = 'Der neueste Snapshot hat Warnungen.'; FindingStaleSnapshot = 'Der neueste Snapshot ist {0} Minute(n) alt.'; FindingVeryStaleSnapshot = 'Der neueste Snapshot ist {0} Stunde(n) alt.'; FindingBeyondRestoreAge = 'Der neueste Snapshot ist älter als {0} Stunde(n).'; FindingPaused = 'Snapshots sind pausiert.'; FindingBackgroundStopped = 'Der Hintergrundschutz läuft nicht.'; FindingConfigInvalid = 'Die Konfigurationsdatei ist ungültig.'; FindingStorageIssues = '{0} Speicherproblem(e).'; FindingLowDisk = 'Nur {0} MB frei.'; FindingLowDiskCritical = 'Kritisch wenig Speicherplatz: {0} MB.'; FindingLastRestoreFailed = 'Die letzte Wiederherstellung ist fehlgeschlagen.'; FindingRestoreIncomplete = 'Die letzte Wiederherstellung hat {0} Ziel(e) nicht zurückgebracht.'; FindingNoRestoreTest = 'Noch keine Wiederherstellungsprobe ausgeführt.'
+            FindingNoSnapshots = 'Noch kein Snapshot gespeichert.'; FindingCorruptLatest = 'Der neueste Snapshot ist nicht lesbar.'; FindingSnapshotWarning = 'Der neueste Snapshot hat Warnungen.'; FindingStaleSnapshot = 'Der neueste Snapshot ist {0} Minute(n) alt.'; FindingVeryStaleSnapshot = 'Der neueste Snapshot ist {0} Stunde(n) alt.'; FindingVeryStaleSnapshotDays = 'Der neueste Snapshot ist {0} Tag(e) alt.'; FindingBeyondRestoreAge = 'Der neueste Snapshot ist älter als {0} Stunde(n).'; FindingPaused = 'Snapshots sind pausiert.'; FindingBackgroundStopped = 'Der Hintergrundschutz läuft nicht.'; FindingConfigInvalid = 'Die Konfigurationsdatei ist ungültig.'; FindingStorageIssues = '{0} Speicherproblem(e).'; FindingLowDisk = 'Nur {0} MB frei.'; FindingLowDiskCritical = 'Kritisch wenig Speicherplatz: {0} MB.'; FindingLastRestoreFailed = 'Die letzte Wiederherstellung ist fehlgeschlagen.'; FindingRestoreIncomplete = 'Die letzte Wiederherstellung hat {0} Ziel(e) nicht zurückgebracht.'; FindingNoRestoreTest = 'Noch keine Wiederherstellungsprobe ausgeführt.'
         }
         pt = @{
             HeroScoreCaption = 'PONTUAÇÃO DE RECUPERAÇÃO'; HeroScoreProvisional = 'Pontuação provisória até a verificação de armazenamento terminar.'; BadgeAtRisk = 'EM RISCO'; DiagScoreCaption = 'PONTUAÇÃO'
@@ -4619,10 +4676,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Simulação de recuperação'; DiagDrillDesc = 'Verifica o instantâneo mais recente sem abrir nada.'; DiagDrillRun = 'Executar simulação'; DiagDrillVerify = 'Verificar instantâneos'
             DiagDrillNotRun = 'Execute a simulação para ver o que voltaria.'; DiagDrillReady = 'Pronto: {0} de {1} item(ns) recuperáveis.'; DiagDrillNotReady = 'Não pronto: {0} bloqueio(s), {1} aviso(s).'; DiagDrillMissing = 'Falta: {0}'; DiagDrillFoldersOnly = 'Somente pastas; sem aplicativos ou abas.'
             DiagVerifyResult = '{0} verificados, {1} aviso(s), {2} corrompidos.'; DiagVerifyNone = 'Nenhum instantâneo para verificar.'
-            CrashRecoveryPoint = 'Última falha: ponto de recuperação {0} antes (limite superior).'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior.'
+            CrashRecoveryPoint = 'Última falha: ponto de recuperação mais recente guardado em {0}.'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior.'
             RestoreVerified = '{0} de {1} destino(s) verificados.'; RestoreNoTargets = 'Nenhum processo para verificar.'; RestoreNotChecked = 'Não verificado'; RestoreCheckFailed = 'A verificação da restauração não pôde ser executada.'
             RestoreHistoryVerified = 'Verificado {0}/{1}'; RestoreHistoryNoProcessTargets = 'Sem processos de destino'; RestoreHistoryNotChecked = 'Não verificado'
-            FindingNoSnapshots = 'Nenhum instantâneo foi salvo ainda.'; FindingCorruptLatest = 'O instantâneo mais recente não pode ser lido.'; FindingSnapshotWarning = 'O instantâneo mais recente tem avisos.'; FindingStaleSnapshot = 'O instantâneo mais recente tem {0} minuto(s).'; FindingVeryStaleSnapshot = 'O instantâneo mais recente tem {0} hora(s).'; FindingBeyondRestoreAge = 'O instantâneo mais recente excede {0} hora(s).'; FindingPaused = 'Os instantâneos estão pausados.'; FindingBackgroundStopped = 'A proteção em segundo plano não está ativa.'; FindingConfigInvalid = 'O arquivo de configuração é inválido.'; FindingStorageIssues = '{0} problema(s) de armazenamento.'; FindingLowDisk = 'Apenas {0} MB livres.'; FindingLowDiskCritical = 'Espaço em disco crítico: {0} MB.'; FindingLastRestoreFailed = 'A última restauração falhou.'; FindingRestoreIncomplete = 'A última restauração não recuperou {0} destino(s).'; FindingNoRestoreTest = 'Nenhuma simulação de recuperação foi executada ainda.'
+            FindingNoSnapshots = 'Nenhum instantâneo foi salvo ainda.'; FindingCorruptLatest = 'O instantâneo mais recente não pode ser lido.'; FindingSnapshotWarning = 'O instantâneo mais recente tem avisos.'; FindingStaleSnapshot = 'O instantâneo mais recente tem {0} minuto(s).'; FindingVeryStaleSnapshot = 'O instantâneo mais recente tem {0} hora(s).'; FindingVeryStaleSnapshotDays = 'O instantâneo mais recente tem {0} dia(s).'; FindingBeyondRestoreAge = 'O instantâneo mais recente excede {0} hora(s).'; FindingPaused = 'Os instantâneos estão pausados.'; FindingBackgroundStopped = 'A proteção em segundo plano não está ativa.'; FindingConfigInvalid = 'O arquivo de configuração é inválido.'; FindingStorageIssues = '{0} problema(s) de armazenamento.'; FindingLowDisk = 'Apenas {0} MB livres.'; FindingLowDiskCritical = 'Espaço em disco crítico: {0} MB.'; FindingLastRestoreFailed = 'A última restauração falhou.'; FindingRestoreIncomplete = 'A última restauração não recuperou {0} destino(s).'; FindingNoRestoreTest = 'Nenhuma simulação de recuperação foi executada ainda.'
         }
         ru = @{
             HeroScoreCaption = 'ОЦЕНКА ВОССТАНОВЛЕНИЯ'; HeroScoreProvisional = 'Оценка предварительная, пока не завершится проверка хранилища.'; BadgeAtRisk = 'ПОД УГРОЗОЙ'; DiagScoreCaption = 'ОЦЕНКА'
@@ -4632,10 +4689,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Проверка восстановления'; DiagDrillDesc = 'Проверяет последний снимок, ничего не запуская.'; DiagDrillRun = 'Запустить проверку'; DiagDrillVerify = 'Проверить снимки'
             DiagDrillNotRun = 'Запустите проверку, чтобы увидеть, что вернётся.'; DiagDrillReady = 'Готово: {0} из {1} элементов можно восстановить.'; DiagDrillNotReady = 'Не готово: {0} блокировок, {1} предупреждений.'; DiagDrillMissing = 'Отсутствует: {0}'; DiagDrillFoldersOnly = 'Только папки; приложений и вкладок нет.'
             DiagVerifyResult = '{0} проверено, {1} предупреждений, {2} повреждено.'; DiagVerifyNone = 'Нет снимков для проверки.'
-            CrashRecoveryPoint = 'Последний сбой: точка восстановления за {0} до него (верхняя граница).'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет.'
+            CrashRecoveryPoint = 'Последний сбой: последняя точка восстановления сохранена {0}.'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет.'
             RestoreVerified = 'Проверено {0} из {1} целей.'; RestoreNoTargets = 'Нет процессов для проверки.'; RestoreNotChecked = 'Не проверено'; RestoreCheckFailed = 'Не удалось выполнить проверку восстановления.'
             RestoreHistoryVerified = 'Проверено {0}/{1}'; RestoreHistoryNoProcessTargets = 'Нет целевых процессов'; RestoreHistoryNotChecked = 'Не проверено'
-            FindingNoSnapshots = 'Снимки ещё не сохранены.'; FindingCorruptLatest = 'Последний снимок не читается.'; FindingSnapshotWarning = 'У последнего снимка есть предупреждения.'; FindingStaleSnapshot = 'Последнему снимку {0} мин.'; FindingVeryStaleSnapshot = 'Последнему снимку {0} ч.'; FindingBeyondRestoreAge = 'Последний снимок старше {0} ч.'; FindingPaused = 'Снимки приостановлены.'; FindingBackgroundStopped = 'Фоновая защита не работает.'; FindingConfigInvalid = 'Файл конфигурации повреждён.'; FindingStorageIssues = 'Проблем хранилища: {0}.'; FindingLowDisk = 'Свободно всего {0} МБ.'; FindingLowDiskCritical = 'Критически мало места: {0} МБ.'; FindingLastRestoreFailed = 'Последнее восстановление не удалось.'; FindingRestoreIncomplete = 'Последнее восстановление не вернуло целей: {0}.'; FindingNoRestoreTest = 'Проверка восстановления ещё не запускалась.'
+            FindingNoSnapshots = 'Снимки ещё не сохранены.'; FindingCorruptLatest = 'Последний снимок не читается.'; FindingSnapshotWarning = 'У последнего снимка есть предупреждения.'; FindingStaleSnapshot = 'Последнему снимку {0} мин.'; FindingVeryStaleSnapshot = 'Последнему снимку {0} ч.'; FindingVeryStaleSnapshotDays = 'Последний снимок сделан {0} дн. назад.'; FindingBeyondRestoreAge = 'Последний снимок старше {0} ч.'; FindingPaused = 'Снимки приостановлены.'; FindingBackgroundStopped = 'Фоновая защита не работает.'; FindingConfigInvalid = 'Файл конфигурации повреждён.'; FindingStorageIssues = 'Проблем хранилища: {0}.'; FindingLowDisk = 'Свободно всего {0} МБ.'; FindingLowDiskCritical = 'Критически мало места: {0} МБ.'; FindingLastRestoreFailed = 'Последнее восстановление не удалось.'; FindingRestoreIncomplete = 'Последнее восстановление не вернуло целей: {0}.'; FindingNoRestoreTest = 'Проверка восстановления ещё не запускалась.'
         }
         zh = @{
             HeroScoreCaption = '恢复评分'; HeroScoreProvisional = '存储检查完成前，评分为临时值。'; BadgeAtRisk = '有风险'; DiagScoreCaption = '评分'
@@ -4645,10 +4702,10 @@ function Get-SRStrings {
             DiagDrillTitle = '恢复演练'; DiagDrillDesc = '检查最新快照，不启动任何内容。'; DiagDrillRun = '运行恢复演练'; DiagDrillVerify = '校验快照'
             DiagDrillNotRun = '运行演练以查看能恢复什么。'; DiagDrillReady = '就绪：{1} 项中有 {0} 项可恢复。'; DiagDrillNotReady = '未就绪：{0} 个阻碍，{1} 个警告。'; DiagDrillMissing = '缺失：{0}'; DiagDrillFoldersOnly = '仅文件夹；没有应用或标签页。'
             DiagVerifyResult = '{0} 个通过，{1} 个警告，{2} 个损坏。'; DiagVerifyNone = '没有可校验的快照。'
-            CrashRecoveryPoint = '上次崩溃：恢复点在崩溃前 {0}（上限）。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照。'
+            CrashRecoveryPoint = '上次崩溃：最近的还原点保存于 {0}。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照。'
             RestoreVerified = '已校验 {0}/{1} 个目标。'; RestoreNoTargets = '没有可校验的进程。'; RestoreNotChecked = '未校验'; RestoreCheckFailed = '无法运行恢复校验。'
             RestoreHistoryVerified = '已校验 {0}/{1}'; RestoreHistoryNoProcessTargets = '没有目标进程'; RestoreHistoryNotChecked = '未校验'
-            FindingNoSnapshots = '尚未保存任何快照。'; FindingCorruptLatest = '最新快照无法读取。'; FindingSnapshotWarning = '最新快照有警告。'; FindingStaleSnapshot = '最新快照已有 {0} 分钟。'; FindingVeryStaleSnapshot = '最新快照已有 {0} 小时。'; FindingBeyondRestoreAge = '最新快照超过 {0} 小时。'; FindingPaused = '快照已暂停。'; FindingBackgroundStopped = '后台保护未运行。'; FindingConfigInvalid = '配置文件无效。'; FindingStorageIssues = '发现 {0} 个存储问题。'; FindingLowDisk = '仅剩 {0} MB。'; FindingLowDiskCritical = '磁盘空间严重不足：{0} MB。'; FindingLastRestoreFailed = '上次恢复失败。'; FindingRestoreIncomplete = '上次恢复未找回 {0} 个目标。'; FindingNoRestoreTest = '尚未运行恢复演练。'
+            FindingNoSnapshots = '尚未保存任何快照。'; FindingCorruptLatest = '最新快照无法读取。'; FindingSnapshotWarning = '最新快照有警告。'; FindingStaleSnapshot = '最新快照已有 {0} 分钟。'; FindingVeryStaleSnapshot = '最新快照已有 {0} 小时。'; FindingVeryStaleSnapshotDays = '最新快照已有 {0} 天。'; FindingBeyondRestoreAge = '最新快照超过 {0} 小时。'; FindingPaused = '快照已暂停。'; FindingBackgroundStopped = '后台保护未运行。'; FindingConfigInvalid = '配置文件无效。'; FindingStorageIssues = '发现 {0} 个存储问题。'; FindingLowDisk = '仅剩 {0} MB。'; FindingLowDiskCritical = '磁盘空间严重不足：{0} MB。'; FindingLastRestoreFailed = '上次恢复失败。'; FindingRestoreIncomplete = '上次恢复未找回 {0} 个目标。'; FindingNoRestoreTest = '尚未运行恢复演练。'
         }
         tr = @{
             HeroScoreCaption = 'KURTARMA PUANI'; HeroScoreProvisional = 'Depolama denetimi bitene kadar puan geçicidir.'; BadgeAtRisk = 'RİSKLİ'; DiagScoreCaption = 'PUAN'
@@ -4658,10 +4715,10 @@ function Get-SRStrings {
             DiagDrillTitle = 'Kurtarma denemesi'; DiagDrillDesc = 'Hiçbir şey açmadan en yeni anlık görüntüyü denetler.'; DiagDrillRun = 'Kurtarma denemesini çalıştır'; DiagDrillVerify = 'Anlık görüntüleri doğrula'
             DiagDrillNotRun = 'Neyin geri geleceğini görmek için denemeyi çalıştırın.'; DiagDrillReady = 'Hazır: {1} öğeden {0} tanesi kurtarılabilir.'; DiagDrillNotReady = 'Hazır değil: {0} engel, {1} uyarı.'; DiagDrillMissing = 'Eksik: {0}'; DiagDrillFoldersOnly = 'Yalnızca klasörler; uygulama veya sekme yok.'
             DiagVerifyResult = '{0} doğrulandı, {1} uyarı, {2} bozuk.'; DiagVerifyNone = 'Doğrulanacak anlık görüntü yok.'
-            CrashRecoveryPoint = 'Son çökme: kurtarma noktası {0} önce (üst sınır).'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok.'
+            CrashRecoveryPoint = 'Son çökme: en yeni kurtarma noktası {0} tarihinde kaydedildi.'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok.'
             RestoreVerified = '{0}/{1} hedef doğrulandı.'; RestoreNoTargets = 'Doğrulanacak süreç yok.'; RestoreNotChecked = 'Denetlenmedi'; RestoreCheckFailed = 'Geri yükleme denetimi çalıştırılamadı.'
             RestoreHistoryVerified = 'Doğrulandı {0}/{1}'; RestoreHistoryNoProcessTargets = 'Hedef süreç yok'; RestoreHistoryNotChecked = 'Denetlenmedi'
-            FindingNoSnapshots = 'Henüz anlık görüntü kaydedilmedi.'; FindingCorruptLatest = 'En yeni anlık görüntü okunamıyor.'; FindingSnapshotWarning = 'En yeni anlık görüntüde uyarılar var.'; FindingStaleSnapshot = 'En yeni anlık görüntü {0} dakikalık.'; FindingVeryStaleSnapshot = 'En yeni anlık görüntü {0} saatlik.'; FindingBeyondRestoreAge = 'En yeni anlık görüntü {0} saatten eski.'; FindingPaused = 'Anlık görüntüler duraklatıldı.'; FindingBackgroundStopped = 'Arka plan koruması çalışmıyor.'; FindingConfigInvalid = 'Yapılandırma dosyası geçersiz.'; FindingStorageIssues = '{0} depolama sorunu bulundu.'; FindingLowDisk = 'Yalnızca {0} MB boş.'; FindingLowDiskCritical = 'Kritik derecede az disk alanı: {0} MB.'; FindingLastRestoreFailed = 'Son geri yükleme başarısız oldu.'; FindingRestoreIncomplete = 'Son geri yükleme {0} hedefi geri getirmedi.'; FindingNoRestoreTest = 'Henüz kurtarma denemesi çalıştırılmadı.'
+            FindingNoSnapshots = 'Henüz anlık görüntü kaydedilmedi.'; FindingCorruptLatest = 'En yeni anlık görüntü okunamıyor.'; FindingSnapshotWarning = 'En yeni anlık görüntüde uyarılar var.'; FindingStaleSnapshot = 'En yeni anlık görüntü {0} dakikalık.'; FindingVeryStaleSnapshot = 'En yeni anlık görüntü {0} saatlik.'; FindingVeryStaleSnapshotDays = 'En yeni anlık görüntü {0} günlük.'; FindingBeyondRestoreAge = 'En yeni anlık görüntü {0} saatten eski.'; FindingPaused = 'Anlık görüntüler duraklatıldı.'; FindingBackgroundStopped = 'Arka plan koruması çalışmıyor.'; FindingConfigInvalid = 'Yapılandırma dosyası geçersiz.'; FindingStorageIssues = '{0} depolama sorunu bulundu.'; FindingLowDisk = 'Yalnızca {0} MB boş.'; FindingLowDiskCritical = 'Kritik derecede az disk alanı: {0} MB.'; FindingLastRestoreFailed = 'Son geri yükleme başarısız oldu.'; FindingRestoreIncomplete = 'Son geri yükleme {0} hedefi geri getirmedi.'; FindingNoRestoreTest = 'Henüz kurtarma denemesi çalıştırılmadı.'
         }
     }
     foreach ($confidenceLang in @($confidenceExtra.Keys)) {
@@ -4676,49 +4733,49 @@ function Get-SRStrings {
             DiagDrillReadyWarnings = 'جاهزة مع {0} تحذير: {1} من {2} عنصرًا قابلة للاستعادة.'; DiagDrillDocumentsMissing = '{0} مستند مفقود'; DiagDrillImported = 'لقطة مستوردة: أكدها قبل الاستعادة غير التفاعلية.'
             DiagDrillFailed = 'تعذر تشغيل تمرين الاستعادة.'; DiagVerifyFailed = 'تعذر تشغيل التحقق من اللقطات.'; HeroNoReadableSnapshot = 'لا توجد لقطة قابلة للقراءة.'
             DrillReasonMissingExecutable = 'البرنامج مفقود'; DrillReasonUnsafePath = 'مسار غير آمن أو شبكي'; DrillReasonUnsafeExecutable = 'برنامج غير آمن'; DrillReasonUnsafeArguments = 'وسائط غير آمنة'; DrillReasonSomeDocumentsMissing = 'بعض المستندات مفقودة'; DrillReasonMissingFolder = 'مجلد مفقود'; DrillReasonMissingBrowserExecutable = 'متصفح مفقود'; DrillReasonNoTabsCaptured = 'لم تُلتقط تبويبات'; DrillReasonMissingWorkspaceFolder = 'مجلد مساحة العمل مفقود'; DrillReasonTerminalMissing = 'Windows Terminal غير مثبت'; DrillReasonRemoteClientMissing = 'عميل الاتصال البعيد غير مثبت'; DrillReasonSnapshotTooOld = 'اللقطة قديمة جدًا'; DrillReasonAllApplicationsMissing = 'كل التطبيقات الملتقطة مفقودة'; DrillReasonNoRestorableTargets = 'لا توجد أهداف قابلة للاستعادة'; DrillReasonNoReadableSnapshot = 'لا توجد لقطة قابلة للقراءة'; DrillReasonSnapshotStructureProblem = 'بنية اللقطة غير قابلة للقراءة'; DrillReasonImportedSnapshot = 'اللقطة المستوردة تحتاج تأكيدًا'
-            CrashRecoveryPoint = 'آخر تعطل: نقطة استعادة تصل إلى {0} دقيقة قبله (وقت الحدث يُكتب عند الإقلاع التالي).'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله (وقت الحدث يُكتب عند الإقلاع التالي).'
+            CrashRecoveryPoint = 'آخر تعطل: أحدث نقطة استعادة محفوظة في {0}.'; CrashNoRecoveryPoint = 'آخر تعطل: لا توجد لقطة قبله.'
         }
         fr = @{
             DiagDrillReadyWarnings = 'Prêt avec {0} avertissement(s) : {1} élément(s) sur {2} récupérables.'; DiagDrillDocumentsMissing = '{0} document(s) manquant(s)'; DiagDrillImported = 'Instantané importé : confirmez-le avant une restauration non interactive.'
             DiagDrillFailed = 'Le test de récupération n''a pas pu s''exécuter.'; DiagVerifyFailed = 'La vérification des instantanés n''a pas pu s''exécuter.'; HeroNoReadableSnapshot = 'Aucun instantané lisible disponible.'
             DrillReasonMissingExecutable = 'Exécutable manquant'; DrillReasonUnsafePath = 'Chemin réseau ou non sûr'; DrillReasonUnsafeExecutable = 'Exécutable non sûr'; DrillReasonUnsafeArguments = 'Arguments non sûrs'; DrillReasonSomeDocumentsMissing = 'Des documents manquent'; DrillReasonMissingFolder = 'Dossier manquant'; DrillReasonMissingBrowserExecutable = 'Navigateur manquant'; DrillReasonNoTabsCaptured = 'Aucun onglet capturé'; DrillReasonMissingWorkspaceFolder = 'Dossier d''espace de travail manquant'; DrillReasonTerminalMissing = 'Windows Terminal n''est pas installé'; DrillReasonRemoteClientMissing = 'Le client distant n''est pas installé'; DrillReasonSnapshotTooOld = 'Instantané trop ancien'; DrillReasonAllApplicationsMissing = 'Toutes les applications capturées manquent'; DrillReasonNoRestorableTargets = 'Aucune cible récupérable'; DrillReasonNoReadableSnapshot = 'Aucun instantané lisible'; DrillReasonSnapshotStructureProblem = 'Structure d''instantané illisible'; DrillReasonImportedSnapshot = 'Instantané importé à confirmer'
-            CrashRecoveryPoint = 'Dernier plantage : point de récupération jusqu''à {0} minute(s) avant (heure de l''événement écrite au prochain démarrage).'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant (heure de l''événement écrite au prochain démarrage).'
+            CrashRecoveryPoint = 'Dernier plantage : dernier point de récupération enregistré le {0}.'; CrashNoRecoveryPoint = 'Dernier plantage : aucun instantané avant.'
         }
         es = @{
             DiagDrillReadyWarnings = 'Listo con {0} aviso(s): {1} de {2} elemento(s) recuperables.'; DiagDrillDocumentsMissing = '{0} documento(s) faltante(s)'; DiagDrillImported = 'Instantánea importada: confírmala antes de una restauración no interactiva.'
             DiagDrillFailed = 'No se pudo ejecutar el simulacro.'; DiagVerifyFailed = 'No se pudo verificar las instantáneas.'; HeroNoReadableSnapshot = 'No hay una instantánea legible.'
             DrillReasonMissingExecutable = 'Falta el ejecutable'; DrillReasonUnsafePath = 'Ruta no segura o de red'; DrillReasonUnsafeExecutable = 'Ejecutable no seguro'; DrillReasonUnsafeArguments = 'Argumentos no seguros'; DrillReasonSomeDocumentsMissing = 'Faltan algunos documentos'; DrillReasonMissingFolder = 'Falta la carpeta'; DrillReasonMissingBrowserExecutable = 'Falta el navegador'; DrillReasonNoTabsCaptured = 'No se capturaron pestañas'; DrillReasonMissingWorkspaceFolder = 'Falta la carpeta del espacio de trabajo'; DrillReasonTerminalMissing = 'Windows Terminal no está instalado'; DrillReasonRemoteClientMissing = 'El cliente remoto no está instalado'; DrillReasonSnapshotTooOld = 'La instantánea es demasiado antigua'; DrillReasonAllApplicationsMissing = 'Faltan todas las aplicaciones capturadas'; DrillReasonNoRestorableTargets = 'No hay destinos recuperables'; DrillReasonNoReadableSnapshot = 'No hay instantánea legible'; DrillReasonSnapshotStructureProblem = 'La estructura de la instantánea no es legible'; DrillReasonImportedSnapshot = 'La instantánea importada necesita confirmación'
-            CrashRecoveryPoint = 'Último fallo: punto de recuperación hasta {0} minuto(s) antes (hora del evento escrita al siguiente arranque).'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior (hora del evento escrita al siguiente arranque).'
+            CrashRecoveryPoint = 'Último fallo: punto de recuperación más reciente guardado el {0}.'; CrashNoRecoveryPoint = 'Último fallo: ninguna instantánea anterior.'
         }
         de = @{
             DiagDrillReadyWarnings = 'Bereit mit {0} Warnung(en): {1} von {2} Element(en) wiederherstellbar.'; DiagDrillDocumentsMissing = '{0} Dokument(e) fehlen'; DiagDrillImported = 'Importierter Snapshot: vor einer unbeaufsichtigten Wiederherstellung bestätigen.'
             DiagDrillFailed = 'Die Wiederherstellungsprobe konnte nicht laufen.'; DiagVerifyFailed = 'Die Snapshot-Prüfung konnte nicht laufen.'; HeroNoReadableSnapshot = 'Kein lesbarer Snapshot verfügbar.'
             DrillReasonMissingExecutable = 'Programm fehlt'; DrillReasonUnsafePath = 'Unsicherer oder Netzwerkpfad'; DrillReasonUnsafeExecutable = 'Unsicheres Programm'; DrillReasonUnsafeArguments = 'Unsichere Argumente'; DrillReasonSomeDocumentsMissing = 'Einige Dokumente fehlen'; DrillReasonMissingFolder = 'Ordner fehlt'; DrillReasonMissingBrowserExecutable = 'Browser fehlt'; DrillReasonNoTabsCaptured = 'Keine Tabs erfasst'; DrillReasonMissingWorkspaceFolder = 'Arbeitsbereichsordner fehlt'; DrillReasonTerminalMissing = 'Windows Terminal ist nicht installiert'; DrillReasonRemoteClientMissing = 'Der Remote-Client ist nicht installiert'; DrillReasonSnapshotTooOld = 'Snapshot ist zu alt'; DrillReasonAllApplicationsMissing = 'Alle erfassten Apps fehlen'; DrillReasonNoRestorableTargets = 'Keine wiederherstellbaren Ziele'; DrillReasonNoReadableSnapshot = 'Kein lesbarer Snapshot'; DrillReasonSnapshotStructureProblem = 'Snapshot-Struktur ist nicht lesbar'; DrillReasonImportedSnapshot = 'Importierter Snapshot braucht Bestätigung'
-            CrashRecoveryPoint = 'Letzter Absturz: Wiederherstellungspunkt bis zu {0} Minute(n) davor (Ereigniszeit wird beim nächsten Start geschrieben).'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor (Ereigniszeit wird beim nächsten Start geschrieben).'
+            CrashRecoveryPoint = 'Letzter Absturz: Neuester Wiederherstellungspunkt gespeichert am {0}.'; CrashNoRecoveryPoint = 'Letzter Absturz: kein Snapshot davor.'
         }
         pt = @{
             DiagDrillReadyWarnings = 'Pronto com {0} aviso(s): {1} de {2} item(ns) recuperáveis.'; DiagDrillDocumentsMissing = '{0} documento(s) em falta'; DiagDrillImported = 'Instantâneo importado: confirme antes de uma restauração não interativa.'
             DiagDrillFailed = 'Não foi possível executar a simulação.'; DiagVerifyFailed = 'Não foi possível verificar os instantâneos.'; HeroNoReadableSnapshot = 'Nenhum instantâneo legível disponível.'
             DrillReasonMissingExecutable = 'Executável em falta'; DrillReasonUnsafePath = 'Caminho inseguro ou de rede'; DrillReasonUnsafeExecutable = 'Executável inseguro'; DrillReasonUnsafeArguments = 'Argumentos inseguros'; DrillReasonSomeDocumentsMissing = 'Faltam alguns documentos'; DrillReasonMissingFolder = 'Pasta em falta'; DrillReasonMissingBrowserExecutable = 'Navegador em falta'; DrillReasonNoTabsCaptured = 'Nenhum separador capturado'; DrillReasonMissingWorkspaceFolder = 'Pasta do espaço de trabalho em falta'; DrillReasonTerminalMissing = 'O Windows Terminal não está instalado'; DrillReasonRemoteClientMissing = 'O cliente remoto não está instalado'; DrillReasonSnapshotTooOld = 'O instantâneo é demasiado antigo'; DrillReasonAllApplicationsMissing = 'Faltam todas as aplicações capturadas'; DrillReasonNoRestorableTargets = 'Nenhum destino recuperável'; DrillReasonNoReadableSnapshot = 'Nenhum instantâneo legível'; DrillReasonSnapshotStructureProblem = 'A estrutura do instantâneo não é legível'; DrillReasonImportedSnapshot = 'O instantâneo importado precisa de confirmação'
-            CrashRecoveryPoint = 'Última falha: ponto de recuperação até {0} minuto(s) antes (hora do evento escrita no próximo arranque).'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior (hora do evento escrita no próximo arranque).'
+            CrashRecoveryPoint = 'Última falha: ponto de recuperação mais recente guardado em {0}.'; CrashNoRecoveryPoint = 'Última falha: nenhum instantâneo anterior.'
         }
         ru = @{
             DiagDrillReadyWarnings = 'Готово с предупреждениями ({0}): можно восстановить {1} из {2} элементов.'; DiagDrillDocumentsMissing = 'Не хватает документов: {0}'; DiagDrillImported = 'Импортированный снимок: подтвердите его перед автоматическим восстановлением.'
             DiagDrillFailed = 'Не удалось выполнить проверку восстановления.'; DiagVerifyFailed = 'Не удалось проверить снимки.'; HeroNoReadableSnapshot = 'Нет читаемого снимка.'
             DrillReasonMissingExecutable = 'Программа отсутствует'; DrillReasonUnsafePath = 'Небезопасный или сетевой путь'; DrillReasonUnsafeExecutable = 'Небезопасная программа'; DrillReasonUnsafeArguments = 'Небезопасные аргументы'; DrillReasonSomeDocumentsMissing = 'Часть документов отсутствует'; DrillReasonMissingFolder = 'Папка отсутствует'; DrillReasonMissingBrowserExecutable = 'Браузер отсутствует'; DrillReasonNoTabsCaptured = 'Вкладки не захвачены'; DrillReasonMissingWorkspaceFolder = 'Папка рабочей области отсутствует'; DrillReasonTerminalMissing = 'Windows Terminal не установлен'; DrillReasonRemoteClientMissing = 'Клиент удалённого доступа не установлен'; DrillReasonSnapshotTooOld = 'Снимок слишком старый'; DrillReasonAllApplicationsMissing = 'Все захваченные приложения отсутствуют'; DrillReasonNoRestorableTargets = 'Нет целей для восстановления'; DrillReasonNoReadableSnapshot = 'Нет читаемого снимка'; DrillReasonSnapshotStructureProblem = 'Структура снимка не читается'; DrillReasonImportedSnapshot = 'Импортированный снимок требует подтверждения'
-            CrashRecoveryPoint = 'Последний сбой: точка восстановления не более {0} мин. до него (время события записывается при следующей загрузке).'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет (время события записывается при следующей загрузке).'
+            CrashRecoveryPoint = 'Последний сбой: последняя точка восстановления сохранена {0}.'; CrashNoRecoveryPoint = 'Последний сбой: снимка до него нет.'
         }
         zh = @{
             DiagDrillReadyWarnings = '就绪，有 {0} 个警告：{2} 项中有 {1} 项可恢复。'; DiagDrillDocumentsMissing = '缺少 {0} 个文档'; DiagDrillImported = '导入的快照：无人值守恢复前需要确认。'
             DiagDrillFailed = '无法运行恢复演练。'; DiagVerifyFailed = '无法校验快照。'; HeroNoReadableSnapshot = '没有可读取的快照。'
             DrillReasonMissingExecutable = '缺少程序'; DrillReasonUnsafePath = '不安全或网络路径'; DrillReasonUnsafeExecutable = '不安全的程序'; DrillReasonUnsafeArguments = '不安全的参数'; DrillReasonSomeDocumentsMissing = '部分文档缺失'; DrillReasonMissingFolder = '缺少文件夹'; DrillReasonMissingBrowserExecutable = '缺少浏览器'; DrillReasonNoTabsCaptured = '未捕获标签页'; DrillReasonMissingWorkspaceFolder = '缺少工作区文件夹'; DrillReasonTerminalMissing = '未安装 Windows Terminal'; DrillReasonRemoteClientMissing = '未安装远程客户端'; DrillReasonSnapshotTooOld = '快照太旧'; DrillReasonAllApplicationsMissing = '所有捕获的应用都缺失'; DrillReasonNoRestorableTargets = '没有可恢复的目标'; DrillReasonNoReadableSnapshot = '没有可读取的快照'; DrillReasonSnapshotStructureProblem = '快照结构不可读'; DrillReasonImportedSnapshot = '导入的快照需要确认'
-            CrashRecoveryPoint = '上次崩溃：恢复点在崩溃前最多 {0} 分钟（事件时间在下次启动时写入）。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照（事件时间在下次启动时写入）。'
+            CrashRecoveryPoint = '上次崩溃：最近的还原点保存于 {0}。'; CrashNoRecoveryPoint = '上次崩溃：之前没有快照。'
         }
         tr = @{
             DiagDrillReadyWarnings = 'Hazır, {0} uyarı var: {2} öğeden {1} tanesi kurtarılabilir.'; DiagDrillDocumentsMissing = '{0} belge eksik'; DiagDrillImported = 'İçe aktarılan anlık görüntü: gözetimsiz geri yüklemeden önce onaylayın.'
             DiagDrillFailed = 'Kurtarma denemesi çalıştırılamadı.'; DiagVerifyFailed = 'Anlık görüntüler doğrulanamadı.'; HeroNoReadableSnapshot = 'Okunabilir anlık görüntü yok.'
             DrillReasonMissingExecutable = 'Program eksik'; DrillReasonUnsafePath = 'Güvensiz veya ağ yolu'; DrillReasonUnsafeExecutable = 'Güvensiz program'; DrillReasonUnsafeArguments = 'Güvensiz bağımsız değişkenler'; DrillReasonSomeDocumentsMissing = 'Bazı belgeler eksik'; DrillReasonMissingFolder = 'Klasör eksik'; DrillReasonMissingBrowserExecutable = 'Tarayıcı eksik'; DrillReasonNoTabsCaptured = 'Sekme yakalanmadı'; DrillReasonMissingWorkspaceFolder = 'Çalışma alanı klasörü eksik'; DrillReasonTerminalMissing = 'Windows Terminal yüklü değil'; DrillReasonRemoteClientMissing = 'Uzak istemci yüklü değil'; DrillReasonSnapshotTooOld = 'Anlık görüntü çok eski'; DrillReasonAllApplicationsMissing = 'Yakalanan tüm uygulamalar eksik'; DrillReasonNoRestorableTargets = 'Kurtarılabilir hedef yok'; DrillReasonNoReadableSnapshot = 'Okunabilir anlık görüntü yok'; DrillReasonSnapshotStructureProblem = 'Anlık görüntü yapısı okunamıyor'; DrillReasonImportedSnapshot = 'İçe aktarılan anlık görüntü onay bekliyor'
-            CrashRecoveryPoint = 'Son çökme: kurtarma noktası en fazla {0} dakika önce (olay zamanı sonraki açılışta yazılır).'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok (olay zamanı sonraki açılışta yazılır).'
+            CrashRecoveryPoint = 'Son çökme: en yeni kurtarma noktası {0} tarihinde kaydedildi.'; CrashNoRecoveryPoint = 'Son çökme: öncesinde anlık görüntü yok.'
         }
     }
     foreach ($drillLang in @($drillExtra.Keys)) {
@@ -4865,6 +4922,62 @@ function Get-SRStrings {
         }
     }
 
+    # Diagnostics report export: support-friendly text file saved next to the
+    # logs, so a user can attach it without hunting for a folder.
+    $reportExtra = @{
+        ar = @{
+            BtnSaveReport = 'حفظ التقرير'
+            ToastReportSaved = 'تم حفظ تقرير التشخيص في {0}.'
+            ToastReportSaveFailed = 'تعذر حفظ التقرير: {0}'
+        }
+        fr = @{
+            BtnSaveReport = 'Enregistrer le rapport'
+            ToastReportSaved = 'Rapport de diagnostic enregistré dans {0}.'
+            ToastReportSaveFailed = 'Impossible d''enregistrer le rapport : {0}'
+        }
+        es = @{
+            BtnSaveReport = 'Guardar informe'
+            ToastReportSaved = 'Informe de diagnóstico guardado en {0}.'
+            ToastReportSaveFailed = 'No se pudo guardar el informe: {0}'
+        }
+        de = @{
+            BtnSaveReport = 'Bericht speichern'
+            ToastReportSaved = 'Diagnosebericht gespeichert unter {0}.'
+            ToastReportSaveFailed = 'Bericht konnte nicht gespeichert werden: {0}'
+        }
+        pt = @{
+            BtnSaveReport = 'Guardar relatório'
+            ToastReportSaved = 'Relatório de diagnóstico guardado em {0}.'
+            ToastReportSaveFailed = 'Não foi possível guardar o relatório: {0}'
+        }
+        ru = @{
+            BtnSaveReport = 'Сохранить отчёт'
+            ToastReportSaved = 'Отчёт диагностики сохранён в {0}.'
+            ToastReportSaveFailed = 'Не удалось сохранить отчёт: {0}'
+        }
+        zh = @{
+            BtnSaveReport = '保存报告'
+            ToastReportSaved = '诊断报告已保存到 {0}。'
+            ToastReportSaveFailed = '无法保存报告：{0}'
+        }
+        tr = @{
+            BtnSaveReport = 'Raporu kaydet'
+            ToastReportSaved = 'Tanılama raporu {0} konumuna kaydedildi.'
+            ToastReportSaveFailed = 'Rapor kaydedilemedi: {0}'
+        }
+    }
+    foreach ($reportLang in @($reportExtra.Keys)) {
+        if ($null -eq $overlays[$reportLang]) { $overlays[$reportLang] = @{} }
+        foreach ($reportKey in @($reportExtra[$reportLang].Keys)) {
+            $overlays[$reportLang][$reportKey] = $reportExtra[$reportLang][$reportKey]
+        }
+    }
+
+    if ($RawOverlay) {
+        if ($lang -eq 'en') { return $english }
+        if ($null -eq $overlays[$lang]) { return @{} }
+        return $overlays[$lang]
+    }
     $overlay = $overlays[$lang]
     if ($null -eq $overlay) { return $english }
     $merged = @{}

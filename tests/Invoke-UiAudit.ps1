@@ -12,6 +12,8 @@
       .\tests\Invoke-UiAudit.ps1
       .\tests\Invoke-UiAudit.ps1 -Size 1024x661 -Scroll both
       .\tests\Invoke-UiAudit.ps1 -Languages en,fr,ar -Size 1160x680
+      # Real on-screen captures (needs an interactive desktop):
+      .\tests\Invoke-UiAudit.ps1 -Live -Size 1160x680 -Scroll top
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +23,13 @@ param(
     [ValidateSet('top', 'bottom', 'both')]
     [string]$Scroll = 'both',
     [string]$OutputRoot = '',
-    [int]$RenderMilliseconds = 900
+    [int]$RenderMilliseconds = 900,
+    # Seed one recent snapshot so the audit also covers the selected-snapshot
+    # states (READY TO RESTORE badge, detail pane, populated lists).
+    [switch]$SeedSnapshot,
+    # Capture the real desktop window instead of DrawToBitmap. Slower and it
+    # needs an interactive session, but it cannot drop custom-painted chrome.
+    [switch]$Live
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,6 +67,22 @@ foreach ($language in $Languages) {
         [ordered]@{ language = $language } |
             ConvertTo-Json -Depth 4 |
             Set-Content -LiteralPath (Join-Path $homeDir 'config.json') -Encoding UTF8
+        if ($SeedSnapshot) {
+            $snapDir = Join-Path $homeDir 'snapshots'
+            New-Item -ItemType Directory -Path $snapDir -Force | Out-Null
+            $captured = (Get-Date).ToString('o')
+            $snapshot = [ordered]@{
+                schemaVersion = 1
+                capturedAt    = $captured
+                apps          = @([ordered]@{ name = 'Notepad'; exe = 'C:\Windows\notepad.exe'; args = @() })
+                explorer      = @('C:\Users')
+                browsers      = @()
+                stats         = [ordered]@{ apps = 1; folders = 1; browsers = 0; tabs = 0 }
+                stateHash     = 'ui-audit'
+            }
+            $snapshot | ConvertTo-Json -Depth 8 |
+                Set-Content -LiteralPath (Join-Path $snapDir ('session-' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff') + '.json')) -Encoding UTF8
+        }
 
         $env:SESSIONRECOVERY_HOME = $homeDir
         $env:SESSIONRECOVERY_RENDER_CHECK = '1'
@@ -66,6 +90,7 @@ foreach ($language in $Languages) {
         $env:SESSIONRECOVERY_RENDER_MS = [string]$RenderMilliseconds
         $env:SESSIONRECOVERY_RENDER_SIZE = $Size
         $env:SESSIONRECOVERY_RENDER_SCROLL = $scrollMode
+        if ($Live) { $env:SESSIONRECOVERY_RENDER_LIVE = '1' } else { $env:SESSIONRECOVERY_RENDER_LIVE = '0' }
 
         Push-Location $repo
         try {

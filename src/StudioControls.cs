@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace SessionRecovery.Studio
@@ -43,6 +44,16 @@ namespace SessionRecovery.Studio
             {
                 graphics.DrawPath(pen, path);
             }
+        }
+
+        public static Color Blend(Color from, Color to, double amount)
+        {
+            double t = Math.Max(0, Math.Min(1, amount));
+            return Color.FromArgb(
+                (int)Math.Round(from.A + ((to.A - from.A) * t)),
+                (int)Math.Round(from.R + ((to.R - from.R) * t)),
+                (int)Math.Round(from.G + ((to.G - from.G) * t)),
+                (int)Math.Round(from.B + ((to.B - from.B) * t)));
         }
     }
 
@@ -107,8 +118,8 @@ namespace SessionRecovery.Studio
 
     public class StudioSnapshotRow : StudioCard
     {
-        private static readonly Font TimeFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
-        private static readonly Font MetaFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font TimeFont = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
+        private static readonly Font MetaFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
         private static readonly Font GlyphFont = new Font("Segoe MDL2 Assets", 10f, FontStyle.Regular, GraphicsUnit.Point);
         private string _timeText = "";
         private string _metaText = "";
@@ -125,6 +136,10 @@ namespace SessionRecovery.Studio
         private Color _amberColor = Color.FromArgb(245, 184, 78);
         private Color _amberSoft = Color.FromArgb(55, 45, 26);
         private Color _pinnedSoft = Color.FromArgb(31, 31, 61);
+        private Color _hoverBorderColor = Color.FromArgb(58, 72, 94);
+        private bool _hover;
+        private double _hoverAmount;
+        private System.Windows.Forms.Timer _hoverTimer;
 
         public string TimeText { get { return _timeText; } set { _timeText = value ?? ""; Invalidate(); } }
         public string MetaText { get { return _metaText; } set { _metaText = value ?? ""; Invalidate(); } }
@@ -141,14 +156,53 @@ namespace SessionRecovery.Studio
         public Color AmberColor { get { return _amberColor; } set { _amberColor = value; Invalidate(); } }
         public Color AmberSoft { get { return _amberSoft; } set { _amberSoft = value; Invalidate(); } }
         public Color PinnedSoft { get { return _pinnedSoft; } set { _pinnedSoft = value; Invalidate(); } }
+        public Color HoverBorderColor { get { return _hoverBorderColor; } set { _hoverBorderColor = value; Invalidate(); } }
 
         public StudioSnapshotRow()
         {
             Cursor = Cursors.Hand;
             CornerRadius = 10;
             Padding = new Padding(1);
-            TabStop = true;
+            // One tab stop for the list: the selected row. Up/Down/Home/End
+            // move within the list without forcing a tab through every
+            // snapshot in a long history.
+            SetStyle(ControlStyles.Selectable, true);
+            TabStop = false;
             AccessibleRole = AccessibleRole.ListItem;
+        }
+
+        private void MoveFocusBy(int delta)
+        {
+            Control parent = Parent;
+            if (parent == null) return;
+            List<StudioSnapshotRow> rows = new List<StudioSnapshotRow>();
+            foreach (Control child in parent.Controls)
+            {
+                StudioSnapshotRow row = child as StudioSnapshotRow;
+                if (row != null && row.Visible) rows.Add(row);
+            }
+            int index = rows.IndexOf(this);
+            if (index < 0 || rows.Count == 0) return;
+            int next = Math.Max(0, Math.Min(rows.Count - 1, index + delta));
+            if (next == index) return;
+            rows[next].Focus();
+            rows[next].OnClick(EventArgs.Empty);
+        }
+
+        private void MoveFocusToEdge(bool last)
+        {
+            Control parent = Parent;
+            if (parent == null) return;
+            List<StudioSnapshotRow> rows = new List<StudioSnapshotRow>();
+            foreach (Control child in parent.Controls)
+            {
+                StudioSnapshotRow row = child as StudioSnapshotRow;
+                if (row != null && row.Visible) rows.Add(row);
+            }
+            if (rows.Count == 0) return;
+            StudioSnapshotRow target = last ? rows[rows.Count - 1] : rows[0];
+            target.Focus();
+            target.OnClick(EventArgs.Empty);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -159,6 +213,10 @@ namespace SessionRecovery.Studio
                 e.Handled = true;
                 return;
             }
+            if (e.KeyCode == Keys.Down) { MoveFocusBy(1); e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Up) { MoveFocusBy(-1); e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Home) { MoveFocusToEdge(false); e.Handled = true; e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.End) { MoveFocusToEdge(true); e.Handled = true; e.SuppressKeyPress = true; return; }
             base.OnKeyDown(e);
         }
 
@@ -168,8 +226,8 @@ namespace SessionRecovery.Studio
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             int textWidth = Math.Max(80, Width - 120);
             TextRenderer.DrawText(e.Graphics, _timeText, TimeFont, new Rectangle(14, 8, textWidth, 18), _textColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(e.Graphics, _metaText, MetaFont, new Rectangle(14, 29, textWidth, 16), _mutedColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(e.Graphics, _ageText, MetaFont, new Rectangle(14, 45, 200, 14), _subtleColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, _metaText, MetaFont, new Rectangle(14, 27, textWidth, 16), _mutedColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, _ageText, MetaFont, new Rectangle(14, 44, 200, 16), _subtleColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             if (_approximate)
             {
                 int approxWidth = Math.Max(58, TextRenderer.MeasureText(_approxLabel, MetaFont, new Size(int.MaxValue, 18), TextFormatFlags.NoPadding).Width + 12);
@@ -186,6 +244,15 @@ namespace SessionRecovery.Studio
             }
             Rectangle chevron = new Rectangle(Width - 34, 22, 20, 20);
             TextRenderer.DrawText(e.Graphics, "\uE76C", GlyphFont, chevron, _subtleColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (_hoverAmount > 0.01 && !_selected)
+            {
+                Color hoverColor = Draw.Blend(BorderColor, _hoverBorderColor, _hoverAmount);
+                using (Pen hover = new Pen(hoverColor))
+                using (GraphicsPath path = Draw.RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), CornerRadius))
+                {
+                    e.Graphics.DrawPath(hover, path);
+                }
+            }
             if (_selected)
             {
                 using (Pen accent = new Pen(_accentColor, 1.5f))
@@ -201,12 +268,55 @@ namespace SessionRecovery.Studio
                 ControlPaint.DrawFocusRectangle(e.Graphics, new Rectangle(5, 5, Width - 10, Height - 10), _textColor, Color.Transparent);
             }
         }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; StartHoverAnimation(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; StartHoverAnimation(); base.OnMouseLeave(e); }
+
+        private void StartHoverAnimation()
+        {
+            if (IsDisposed || Disposing) return;
+            if (_hoverTimer == null)
+            {
+                _hoverTimer = new System.Windows.Forms.Timer();
+                _hoverTimer.Interval = 15;
+                _hoverTimer.Tick += delegate
+                {
+                    double target = _hover ? 1.0 : 0.0;
+                    double delta = target - _hoverAmount;
+                    if (Math.Abs(delta) <= 0.02)
+                    {
+                        _hoverAmount = target;
+                        _hoverTimer.Stop();
+                    }
+                    else
+                    {
+                        _hoverAmount += delta * 0.42;
+                    }
+                    Invalidate();
+                };
+            }
+            _hoverTimer.Stop();
+            _hoverTimer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _hoverTimer != null)
+            {
+                _hoverTimer.Stop();
+                _hoverTimer.Dispose();
+                _hoverTimer = null;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     public class StudioButton : Button
     {
         private bool _hover;
         private bool _pressed;
+        private double _hoverAmount;
+        private System.Windows.Forms.Timer _hoverTimer;
         private Color _fillColor = Color.FromArgb(94, 92, 230);
         private Color _gradientEndColor = Color.FromArgb(51, 181, 229);
         private Color _hoverColor = Color.FromArgb(110, 108, 245);
@@ -248,7 +358,9 @@ namespace SessionRecovery.Studio
             Color canvas = Parent != null ? Parent.BackColor : Color.FromArgb(8, 12, 18);
             e.Graphics.Clear(canvas);
             Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color fill = !Enabled ? _disabledFillColor : (_pressed ? _pressedColor : (_hover ? _hoverColor : _fillColor));
+            Color fill = Draw.Blend(_fillColor, _hoverColor, _hoverAmount);
+            if (!Enabled) fill = _disabledFillColor;
+            else if (_pressed) fill = _pressedColor;
             using (GraphicsPath path = Draw.RoundRect(rect, _cornerRadius))
             {
                 if (Enabled && !_gradientEndColor.IsEmpty && _gradientEndColor != _fillColor)
@@ -276,30 +388,71 @@ namespace SessionRecovery.Studio
 
             Color text = Enabled ? _textColor : _disabledTextColor;
             int left = 0;
+            int pressOffset = _pressed && Enabled ? 1 : 0;
             if (!String.IsNullOrEmpty(Glyph))
             {
                 using (Font glyphFont = new Font("Segoe MDL2 Assets", GlyphSize, FontStyle.Regular, GraphicsUnit.Point))
                 {
-                    Rectangle glyphRect = new Rectangle(14, 0, 20, Height);
+                    Rectangle glyphRect = new Rectangle(14, pressOffset, 20, Height);
                     TextRenderer.DrawText(e.Graphics, Glyph, glyphFont, glyphRect, text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
                 }
                 left = 34;
             }
-            Rectangle textRect = new Rectangle(left, 0, Width - left - 6, Height);
+            Rectangle textRect = new Rectangle(left, pressOffset, Width - left - 6, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textRect, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(rect, -4, -4), text, fill);
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        private void StartHoverAnimation()
+        {
+            if (IsDisposed || Disposing) return;
+            if (_hoverTimer == null)
+            {
+                _hoverTimer = new System.Windows.Forms.Timer();
+                _hoverTimer.Interval = 15;
+                _hoverTimer.Tick += delegate
+                {
+                    double target = _hover ? 1.0 : 0.0;
+                    double delta = target - _hoverAmount;
+                    if (Math.Abs(delta) <= 0.02)
+                    {
+                        _hoverAmount = target;
+                        _hoverTimer.Stop();
+                    }
+                    else
+                    {
+                        _hoverAmount += delta * 0.42;
+                    }
+                    Invalidate();
+                };
+            }
+            _hoverTimer.Stop();
+            _hoverTimer.Start();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; StartHoverAnimation(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; StartHoverAnimation(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
-        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnEnabledChanged(EventArgs e) { if (!Enabled) { _hover = false; _pressed = false; _hoverAmount = 0; } Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _hoverTimer != null)
+            {
+                _hoverTimer.Stop();
+                _hoverTimer.Dispose();
+                _hoverTimer = null;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     public class StudioNavButton : Button
     {
         private bool _hover;
+        private double _hoverAmount;
+        private System.Windows.Forms.Timer _hoverTimer;
         private bool _selected;
         private Color _selectedFill = Color.FromArgb(27, 38, 54);
         private Color _hoverFill = Color.FromArgb(20, 29, 42);
@@ -332,7 +485,11 @@ namespace SessionRecovery.Studio
             Color canvas = Parent != null ? Parent.BackColor : Color.FromArgb(11, 16, 24);
             e.Graphics.Clear(canvas);
             Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color fill = _selected ? _selectedFill : (_hover ? _hoverFill : Color.Empty);
+            Color fill = _selected ? _selectedFill : Color.Empty;
+            if (!_selected && _hoverAmount > 0.01)
+            {
+                fill = Color.FromArgb((int)Math.Round(255 * _hoverAmount), _hoverFill);
+            }
             if (!fill.IsEmpty)
             {
                 using (GraphicsPath path = Draw.RoundRect(rect, 9))
@@ -368,8 +525,46 @@ namespace SessionRecovery.Studio
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        private void StartHoverAnimation()
+        {
+            if (IsDisposed || Disposing) return;
+            if (_hoverTimer == null)
+            {
+                _hoverTimer = new System.Windows.Forms.Timer();
+                _hoverTimer.Interval = 15;
+                _hoverTimer.Tick += delegate
+                {
+                    double target = _hover ? 1.0 : 0.0;
+                    double delta = target - _hoverAmount;
+                    if (Math.Abs(delta) <= 0.02)
+                    {
+                        _hoverAmount = target;
+                        _hoverTimer.Stop();
+                    }
+                    else
+                    {
+                        _hoverAmount += delta * 0.42;
+                    }
+                    Invalidate();
+                };
+            }
+            _hoverTimer.Stop();
+            _hoverTimer.Start();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; StartHoverAnimation(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; StartHoverAnimation(); base.OnMouseLeave(e); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _hoverTimer != null)
+            {
+                _hoverTimer.Stop();
+                _hoverTimer.Dispose();
+                _hoverTimer = null;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     public class StudioToggle : CheckBox
@@ -513,9 +708,9 @@ namespace SessionRecovery.Studio
         private Color _titleColor = Color.FromArgb(130, 145, 165);
         private Color _valueColor = Color.FromArgb(238, 244, 252);
         private Color _detailColor = Color.FromArgb(116, 132, 151);
-        private Font _titleFont = new Font("Segoe UI", 8f, FontStyle.Regular, GraphicsUnit.Point);
+        private Font _titleFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
         private Font _valueFont = new Font("Segoe UI Semibold", 20f, FontStyle.Regular, GraphicsUnit.Point);
-        private Font _detailFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+        private Font _detailFont = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
         private Font _glyphFont = new Font("Segoe MDL2 Assets", 16f, FontStyle.Regular, GraphicsUnit.Point);
 
         public string Title { get { return _title; } set { _title = value; UpdateAccessibleName(); Invalidate(); } }
@@ -591,7 +786,7 @@ namespace SessionRecovery.Studio
         private string _caption = "";
         private int _thickness = 8;
         private Font _centerFont = new Font("Segoe UI Semibold", 18f, FontStyle.Regular, GraphicsUnit.Point);
-        private Font _captionFont = new Font("Segoe UI", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
+        private Font _captionFont = new Font("Segoe UI", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
 
         public int Value { get { return _value; } set { _value = Math.Max(0, Math.Min(100, value)); UpdateAccessibleName(); Invalidate(); } }
         public Color TrackColor { get { return _trackColor; } set { _trackColor = value; Invalidate(); } }
@@ -667,11 +862,28 @@ namespace SessionRecovery.Studio
         // the English original. The badge grows to fit its text instead of
         // letting the text spill over neighbouring controls.
         private const int MaxAutoWidth = 280;
-        private Font _font = new Font("Segoe UI Semibold", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
+        private int _maxWidth = MaxAutoWidth;
+        private Font _font = new Font("Segoe UI Semibold", 8f, FontStyle.Regular, GraphicsUnit.Point);
 
         public Color FillColor { get { return _fillColor; } set { _fillColor = value; Invalidate(); } }
         public Color TextColor { get { return _textColor; } set { _textColor = value; Invalidate(); } }
         public int CornerRadius { get { return _cornerRadius; } set { _cornerRadius = value; Invalidate(); } }
+        public int MaxWidth
+        {
+            get { return _maxWidth; }
+            set { _maxWidth = Math.Max(48, value); FitToText(); }
+        }
+
+        public int MeasureWidth(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            try
+            {
+                Size measured = TextRenderer.MeasureText(text, _font, new Size(int.MaxValue, Height), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                return measured.Width + 18;
+            }
+            catch { return 0; }
+        }
 
         public StudioBadge()
         {
@@ -702,7 +914,7 @@ namespace SessionRecovery.Studio
             {
                 Size measured = TextRenderer.MeasureText(Text, _font, new Size(int.MaxValue, Height), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 int wanted = measured.Width + 18;
-                if (wanted > MaxAutoWidth) wanted = MaxAutoWidth;
+                if (wanted > _maxWidth) wanted = _maxWidth;
                 if (wanted != Width && Parent != null)
                 {
                     // Badges sit at a fixed left edge; growing rightwards keeps
@@ -740,12 +952,14 @@ namespace SessionRecovery.Studio
     {
         private Color _selectionBackColor = Color.FromArgb(40, 52, 72);
         private Color _borderColor = Color.FromArgb(34, 45, 61);
+        private Color _focusColor = Color.FromArgb(108, 99, 255);
         private const int WM_PAINT = 0x000F;
         private const int WM_PRINT = 0x0317;
         private const int WM_PRINTCLIENT = 0x0318;
 
         public Color SelectionBackColor { get { return _selectionBackColor; } set { _selectionBackColor = value; Invalidate(); } }
         public Color BorderColor { get { return _borderColor; } set { _borderColor = value; Invalidate(); } }
+        public Color FocusColor { get { return _focusColor; } set { _focusColor = value; Invalidate(); } }
 
         public StudioComboBox()
         {
@@ -774,6 +988,26 @@ namespace SessionRecovery.Studio
         protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
 
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // A closed combo must not change the selected value while the
+            // user is scrolling the page. Open dropdowns keep their list
+            // scrolling.
+            if (!DroppedDown)
+            {
+                Control page = Parent;
+                while (page != null && !(page is ScrollableControl)) page = page.Parent;
+                ScrollableControl scroller = page as ScrollableControl;
+                if (scroller != null && StudioSmoothScroll.HandleWheel(scroller, e)) return;
+                // No scroll surface below: swallow the notch instead of
+                // silently changing a setting.
+                HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+                if (handled != null) handled.Handled = true;
+                return;
+            }
+            base.OnMouseWheel(e);
+        }
+
         private void PaintClosedState(Graphics target)
         {
             if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
@@ -796,11 +1030,13 @@ namespace SessionRecovery.Studio
                 using (SolidBrush fill = new SolidBrush(fillColor))
                 {
                     graphics.FillPath(fill, path);
-                    Color borderColor = Enabled ? _borderColor : SystemColors.ControlDark;
-                    if (Focused && Enabled) borderColor = _selectionBackColor;
-                    using (Pen border = new Pen(borderColor))
+                    bool focused = Focused && Enabled;
+                    Color borderColor = focused ? _focusColor : (Enabled ? _borderColor : SystemColors.ControlDark);
+                    Rectangle borderRect = focused ? Rectangle.Inflate(rect, -1, -1) : rect;
+                    using (GraphicsPath borderPath = Draw.RoundRect(borderRect, 8))
+                    using (Pen border = new Pen(borderColor, focused ? 2f : 1f))
                     {
-                        graphics.DrawPath(border, path);
+                        graphics.DrawPath(border, borderPath);
                     }
                 }
                 string text = SelectedIndex >= 0 ? GetItemText(SelectedItem) : Text;
@@ -938,6 +1174,410 @@ namespace SessionRecovery.Studio
         }
     }
 
+    public class StudioNumberBox : Control
+    {
+        private decimal _value;
+        private decimal _minimum;
+        private decimal _maximum = 100;
+        private decimal _increment = 1;
+        private TextBox _edit;
+        private bool _suppressText;
+        private bool _hoverUp;
+        private bool _hoverDown;
+        private bool _pressedUp;
+        private bool _pressedDown;
+        private int _repeatDirection;
+        private DateTime _repeatStarted;
+        private System.Windows.Forms.Timer _repeatTimer;
+        private const int StepperWidth = 24;
+
+        private Color _fillColor = Color.FromArgb(14, 20, 30);
+        private Color _borderColor = Color.FromArgb(34, 45, 61);
+        private Color _focusBorderColor = Color.FromArgb(108, 99, 255);
+        private Color _textColor = Color.FromArgb(238, 244, 252);
+        private Color _chevronColor = Color.FromArgb(130, 145, 165);
+        private Color _hoverFill = Color.FromArgb(26, 36, 51);
+        private Color _pressedFill = Color.FromArgb(40, 52, 72);
+        private Color _disabledFillColor = Color.FromArgb(44, 52, 65);
+        private Color _disabledTextColor = Color.FromArgb(131, 143, 160);
+
+        public event EventHandler ValueChanged;
+
+        public decimal Value
+        {
+            get { return _value; }
+            set
+            {
+                decimal next = Clamp(value);
+                if (next == _value)
+                {
+                    SyncEditText();
+                    return;
+                }
+                _value = next;
+                SyncEditText();
+                Invalidate();
+                OnValueChanged(EventArgs.Empty);
+            }
+        }
+
+        public decimal Minimum { get { return _minimum; } set { _minimum = value; if (_value < _minimum) { Value = _minimum; } } }
+        public decimal Maximum { get { return _maximum; } set { _maximum = value; if (_value > _maximum) { Value = _maximum; } } }
+        public decimal Increment { get { return _increment; } set { _increment = value <= 0 ? 1 : value; } }
+
+        public Color FillColor { get { return _fillColor; } set { _fillColor = value; if (_edit != null) { _edit.BackColor = value; } Invalidate(); } }
+        public Color BorderColor { get { return _borderColor; } set { _borderColor = value; Invalidate(); } }
+        public Color FocusBorderColor { get { return _focusBorderColor; } set { _focusBorderColor = value; Invalidate(); } }
+        public Color TextColor { get { return _textColor; } set { _textColor = value; if (_edit != null) { _edit.ForeColor = value; } Invalidate(); } }
+        public Color ChevronColor { get { return _chevronColor; } set { _chevronColor = value; Invalidate(); } }
+        public Color HoverFillColor { get { return _hoverFill; } set { _hoverFill = value; Invalidate(); } }
+        public Color PressedFillColor { get { return _pressedFill; } set { _pressedFill = value; Invalidate(); } }
+        public Color DisabledFillColor { get { return _disabledFillColor; } set { _disabledFillColor = value; Invalidate(); } }
+        public Color DisabledTextColor { get { return _disabledTextColor; } set { _disabledTextColor = value; Invalidate(); } }
+
+        public StudioNumberBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            Size = new Size(84, 30);
+            TabStop = true;
+            AccessibleRole = AccessibleRole.SpinButton;
+            BackColor = _fillColor;
+            _edit = new StudioWheelTextBox();
+            ((StudioWheelTextBox)_edit).WheelHandler = delegate(int delta) { return ForwardWheelDelta(delta); };
+            _edit.BorderStyle = BorderStyle.None;
+            _edit.Multiline = true;
+            _edit.WordWrap = false;
+            _edit.ScrollBars = ScrollBars.None;
+            _edit.AcceptsReturn = false;
+            _edit.ShortcutsEnabled = true;
+            _edit.TabStop = false;
+            _edit.BackColor = _fillColor;
+            _edit.ForeColor = _textColor;
+            _edit.Text = "0";
+            _edit.KeyDown += EditKeyDown;
+            _edit.KeyPress += EditKeyPress;
+            _edit.TextChanged += EditTextChanged;
+            _edit.LostFocus += EditLostFocus;
+            _edit.GotFocus += EditFocusChanged;
+            _edit.LostFocus += EditFocusChanged;
+            _edit.MouseWheel += EditMouseWheel;
+            Controls.Add(_edit);
+        }
+
+        private bool ForwardWheel(MouseEventArgs e)
+        {
+            if (ForwardWheelDelta(e.Delta))
+            {
+                HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+                if (handled != null) handled.Handled = true;
+                return true;
+            }
+            return false;
+        }
+
+        private bool ForwardWheelDelta(int delta)
+        {
+            Control page = Parent;
+            while (page != null)
+            {
+                ScrollableControl scroller = page as ScrollableControl;
+                if (scroller != null && StudioSmoothScroll.ScrollBy(scroller, delta)) return true;
+                page = page.Parent;
+            }
+            return false;
+        }
+
+        private void EditMouseWheel(object sender, MouseEventArgs e)
+        {
+            ForwardWheel(e);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (ForwardWheel(e)) return;
+            base.OnMouseWheel(e);
+        }
+
+        private decimal Clamp(decimal value)
+        {
+            if (value < _minimum) return _minimum;
+            if (value > _maximum) return _maximum;
+            return value;
+        }
+
+        private void SyncEditText()
+        {
+            if (_edit == null) return;
+            string text = _value.ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+            if (_edit.Text == text) return;
+            _suppressText = true;
+            try { _edit.Text = text; } finally { _suppressText = false; }
+        }
+
+        private void OnValueChanged(EventArgs e)
+        {
+            EventHandler handler = ValueChanged;
+            if (handler != null) handler(this, e);
+        }
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            if (_edit != null) { _edit.Font = Font; LayoutEdit(); }
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            LayoutEdit();
+        }
+
+        private void LayoutEdit()
+        {
+            if (_edit == null) return;
+            int textHeight = Math.Max(16, Math.Min(22, Height - 8));
+            int editWidth = Math.Max(12, Width - StepperWidth - 12);
+            _edit.SetBounds(10, (Height - textHeight) / 2, editWidth, textHeight);
+        }
+
+        private int ZoneAt(Point point)
+        {
+            if (point.X < Width - StepperWidth) return 0;
+            return point.Y < Height / 2 ? 1 : -1;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Color canvas = Parent != null ? Parent.BackColor : BackColor;
+            e.Graphics.Clear(canvas);
+            Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill = Enabled ? _fillColor : _disabledFillColor;
+            using (GraphicsPath path = Draw.RoundRect(rect, 8))
+            using (SolidBrush brush = new SolidBrush(fill))
+            {
+                e.Graphics.FillPath(brush, path);
+            }
+            if (Enabled && (_hoverUp || _hoverDown || _pressedUp || _pressedDown))
+            {
+                int half = Height / 2;
+                if (_hoverUp || _pressedUp)
+                {
+                    Rectangle up = new Rectangle(Width - StepperWidth + 2, 3, StepperWidth - 5, half - 4);
+                    using (GraphicsPath path = Draw.RoundRect(up, 5))
+                    using (SolidBrush brush = new SolidBrush(_pressedUp ? _pressedFill : _hoverFill))
+                    {
+                        e.Graphics.FillPath(brush, path);
+                    }
+                }
+                if (_hoverDown || _pressedDown)
+                {
+                    Rectangle down = new Rectangle(Width - StepperWidth + 2, half + 1, StepperWidth - 5, half - 4);
+                    using (GraphicsPath path = Draw.RoundRect(down, 5))
+                    using (SolidBrush brush = new SolidBrush(_pressedDown ? _pressedFill : _hoverFill))
+                    {
+                        e.Graphics.FillPath(brush, path);
+                    }
+                }
+            }
+            Color border = !Enabled ? _borderColor : (ContainsFocus ? _focusBorderColor : _borderColor);
+            using (GraphicsPath path = Draw.RoundRect(rect, 8))
+            using (Pen pen = new Pen(border))
+            {
+                e.Graphics.DrawPath(pen, path);
+            }
+            Color glyph = Enabled ? _chevronColor : _disabledTextColor;
+            int cx = Width - (StepperWidth / 2) - 1;
+            int upY = (Height / 2) - 7;
+            int downY = (Height / 2) + 7;
+            using (Pen pen = new Pen(glyph, 1.4f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                e.Graphics.DrawLine(pen, cx - 3, upY + 3, cx, upY);
+                e.Graphics.DrawLine(pen, cx, upY, cx + 3, upY + 3);
+                e.Graphics.DrawLine(pen, cx - 3, downY - 3, cx, downY);
+                e.Graphics.DrawLine(pen, cx, downY, cx + 3, downY - 3);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int zone = ZoneAt(e.Location);
+            bool up = zone > 0;
+            bool down = zone < 0;
+            if (up != _hoverUp || down != _hoverDown)
+            {
+                _hoverUp = up;
+                _hoverDown = down;
+                Cursor = up || down ? Cursors.Hand : Cursors.IBeam;
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hoverUp = false;
+            _hoverDown = false;
+            _pressedUp = false;
+            _pressedDown = false;
+            StopRepeat();
+            Cursor = Cursors.Default;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                int zone = ZoneAt(e.Location);
+                if (zone > 0) { _pressedUp = true; Step(1); }
+                else if (zone < 0) { _pressedDown = true; Step(-1); }
+                if (zone != 0) StartRepeat(zone);
+                if (_edit != null && !_edit.Focused) _edit.Focus();
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            _pressedUp = false;
+            _pressedDown = false;
+            StopRepeat();
+            Invalidate();
+            base.OnMouseUp(e);
+        }
+
+        private void StartRepeat(int direction)
+        {
+            _repeatDirection = direction;
+            _repeatStarted = DateTime.UtcNow;
+            if (_repeatTimer == null)
+            {
+                _repeatTimer = new System.Windows.Forms.Timer();
+                _repeatTimer.Interval = 80;
+                _repeatTimer.Tick += delegate
+                {
+                    if ((DateTime.UtcNow - _repeatStarted).TotalMilliseconds < 380) return;
+                    Step(_repeatDirection);
+                };
+            }
+            _repeatTimer.Stop();
+            _repeatTimer.Start();
+        }
+
+        private void StopRepeat()
+        {
+            _repeatDirection = 0;
+            if (_repeatTimer != null) _repeatTimer.Stop();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            if (_edit != null && !_edit.Focused) _edit.Focus();
+            Invalidate();
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            if (_edit != null) _edit.Enabled = Enabled;
+            Invalidate();
+            base.OnEnabledChanged(e);
+        }
+
+        private void EditFocusChanged(object sender, EventArgs e)
+        {
+            Invalidate();
+        }
+
+        private void EditKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Up) { Step(1); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Down) { Step(-1); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.PageUp) { StepBy(10); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.PageDown) { StepBy(-10); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Enter) { CommitEdit(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Escape) { SyncEditText(); e.Handled = true; e.SuppressKeyPress = true; }
+        }
+
+        private void EditKeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (char.IsControl(e.KeyChar)) return;
+            if (char.IsDigit(e.KeyChar)) return;
+            if (e.KeyChar == '-' && _minimum < 0 && _edit.SelectionStart == 0) return;
+            e.Handled = true;
+        }
+
+        private void EditTextChanged(object sender, EventArgs e)
+        {
+            if (_suppressText) return;
+            decimal parsed;
+            if (!decimal.TryParse(_edit.Text.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.CurrentCulture, out parsed)) return;
+            if (parsed < _minimum || parsed > _maximum) return;
+            if (parsed == _value) return;
+            _value = parsed;
+            Invalidate();
+            OnValueChanged(EventArgs.Empty);
+        }
+
+        private void EditLostFocus(object sender, EventArgs e)
+        {
+            if (ContainsFocus) return;
+            CommitEdit();
+        }
+
+        private void Step(int direction)
+        {
+            StepBy(direction);
+        }
+
+        private void StepBy(int steps)
+        {
+            CommitEdit();
+            Value = Clamp(_value + (steps * _increment));
+        }
+
+        private void CommitEdit()
+        {
+            if (_edit == null) return;
+            decimal parsed;
+            if (!decimal.TryParse(_edit.Text.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.CurrentCulture, out parsed))
+            {
+                parsed = _value;
+            }
+            parsed = Clamp(parsed);
+            _suppressText = true;
+            try { _edit.Text = parsed.ToString("0", System.Globalization.CultureInfo.CurrentCulture); }
+            finally { _suppressText = false; }
+            if (parsed != _value)
+            {
+                _value = parsed;
+                OnValueChanged(EventArgs.Empty);
+            }
+            Invalidate();
+        }
+
+        public void Commit()
+        {
+            CommitEdit();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _repeatTimer != null)
+            {
+                _repeatTimer.Stop();
+                _repeatTimer.Dispose();
+                _repeatTimer = null;
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     public static class StudioGuard
     {
         // Side-table markers for event-handler guards. ConditionalWeakTable
@@ -979,6 +1619,14 @@ namespace SessionRecovery.Studio
         {
             if (page == null) return NoTarget;
             int current = Math.Abs(page.AutoScrollPosition.Y);
+            int step = delta > 0 ? -90 : 90;
+            return GetScrollTargetY(page, current + step);
+        }
+
+        public static int GetScrollTargetY(ScrollableControl page, int target)
+        {
+            if (page == null) return NoTarget;
+            int current = Math.Abs(page.AutoScrollPosition.Y);
             // FlowLayoutPanel keeps AutoScrollMinSize at zero and reports its
             // real content height in DisplayRectangle, so the old maximum was
             // always zero and every wheel notch was a no-op there.
@@ -989,9 +1637,357 @@ namespace SessionRecovery.Studio
                 content = Math.Max(content, vertical.Maximum + 1);
             }
             int maximum = Math.Max(0, content - page.ClientSize.Height);
-            int step = delta > 0 ? -90 : 90;
-            int next = Math.Max(0, Math.Min(maximum, current + step));
+            int next = Math.Max(0, Math.Min(maximum, target));
             return next == current ? NoTarget : next;
+        }
+    }
+
+    public static class StudioSmoothScroll
+    {
+        private sealed class State
+        {
+            public System.Windows.Forms.Timer Timer;
+            public int Target;
+            public bool Animating;
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScrollableControl, State> States =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<ScrollableControl, State>();
+
+        // Windows Settings > Accessibility > Visual effects > Animation
+        // effects. Read each time so changing it takes effect without a
+        // restart; the P/Invoke is a few microseconds.
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SystemParametersInfo(int uiAction, int uiParam, out int pvParam, int fWinIni);
+
+        public static bool AnimationsEnabled
+        {
+            get
+            {
+                try
+                {
+                    int value;
+                    if (SystemParametersInfo(0x1042, 0, out value, 0)) return value != 0;
+                }
+                catch { }
+                return true;
+            }
+        }
+
+        private static int Maximum(ScrollableControl page)
+        {
+            int content = Math.Max(page.AutoScrollMinSize.Height, page.DisplayRectangle.Height);
+            ScrollProperties vertical = page.VerticalScroll;
+            if (vertical != null && vertical.Maximum > 0) content = Math.Max(content, vertical.Maximum + 1);
+            return Math.Max(0, content - page.ClientSize.Height);
+        }
+
+        private static int Clamp(ScrollableControl page, int value)
+        {
+            return Math.Max(0, Math.Min(Maximum(page), value));
+        }
+
+        private static State GetState(ScrollableControl page)
+        {
+            return States.GetOrCreateValue(page);
+        }
+
+        private static void EnsureTimer(ScrollableControl page, State state)
+        {
+            if (state.Timer != null) return;
+            state.Timer = new System.Windows.Forms.Timer();
+            state.Timer.Interval = 16;
+            state.Timer.Tick += delegate
+            {
+                try
+                {
+                    int current = Math.Abs(page.AutoScrollPosition.Y);
+                    int remaining = state.Target - current;
+                    if (Math.Abs(remaining) <= 1)
+                    {
+                        if (state.Target != current) page.AutoScrollPosition = new Point(0, state.Target);
+                        state.Animating = false;
+                        state.Timer.Stop();
+                        return;
+                    }
+                    int step = (int)Math.Round(remaining * 0.34);
+                    if (step == 0) step = Math.Sign(remaining);
+                    int next = Clamp(page, current + step);
+                    page.AutoScrollPosition = new Point(0, next);
+                }
+                catch
+                {
+                    state.Animating = false;
+                    state.Timer.Stop();
+                }
+            };
+        }
+
+        public static bool ScrollBy(ScrollableControl page, int delta)
+        {
+            if (page == null || delta == 0) return false;
+            int current = Math.Abs(page.AutoScrollPosition.Y);
+            State state = GetState(page);
+            int baseTarget = state.Animating ? state.Target : current;
+            int step = (int)Math.Round((-delta / 120.0) * 90.0);
+            if (step == 0) step = Math.Sign(delta);
+            int target = Clamp(page, baseTarget + step);
+            // Do not let a fast trackpad run the animation more than one
+            // viewport ahead of the finger; otherwise the surface feels
+            // rubbery and lags behind the gesture.
+            int lead = Math.Max(120, page.ClientSize.Height);
+            if (target > current + lead) target = current + lead;
+            if (target < current - lead) target = current - lead;
+            if (target == baseTarget) return false;
+            if (!AnimationsEnabled || Maximum(page) == 0)
+            {
+                if (target == current) return false;
+                page.AutoScrollPosition = new Point(0, target);
+                return true;
+            }
+            state.Target = target;
+            state.Animating = true;
+            EnsureTimer(page, state);
+            state.Timer.Stop();
+            state.Timer.Start();
+            return true;
+        }
+
+        public static bool ScrollTo(ScrollableControl page, int target)
+        {
+            if (page == null) return false;
+            int current = Math.Abs(page.AutoScrollPosition.Y);
+            int clamped = Clamp(page, target);
+            if (clamped == current)
+            {
+                Stop(page);
+                return false;
+            }
+            if (!AnimationsEnabled)
+            {
+                page.AutoScrollPosition = new Point(0, clamped);
+                return true;
+            }
+            State state = GetState(page);
+            state.Target = clamped;
+            state.Animating = true;
+            EnsureTimer(page, state);
+            state.Timer.Stop();
+            state.Timer.Start();
+            return true;
+        }
+
+        public static void Stop(ScrollableControl page)
+        {
+            if (page == null) return;
+            State state;
+            if (States.TryGetValue(page, out state) && state.Timer != null)
+            {
+                state.Animating = false;
+                state.Timer.Stop();
+            }
+        }
+
+        public static void Release(ScrollableControl page)
+        {
+            if (page == null) return;
+            State state;
+            if (States.TryGetValue(page, out state) && state.Timer != null)
+            {
+                state.Animating = false;
+                try { state.Timer.Stop(); state.Timer.Dispose(); } catch { }
+                state.Timer = null;
+            }
+        }
+
+        public static bool HandleWheel(ScrollableControl page, MouseEventArgs e)
+        {
+            if (page == null || e == null) return false;
+            if (!ScrollBy(page, e.Delta)) return false;
+            HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+            if (handled != null) handled.Handled = true;
+            return true;
+        }
+    }
+
+    public class StudioSmoothPanel : Panel
+    {
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (StudioSmoothScroll.HandleWheel(this, e)) return;
+            base.OnMouseWheel(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) StudioSmoothScroll.Release(this);
+            base.Dispose(disposing);
+        }
+    }
+
+    // A TextBox that lets its owner claim the wheel before the native edit
+    // consumes it. StudioNumberBox uses a multiline edit only for vertical
+    // centring, but a multiline edit handles WM_MOUSEWHEEL itself and never
+    // raises WinForms' MouseWheel event, which trapped the page scroll.
+    internal sealed class StudioWheelTextBox : TextBox
+    {
+        public Func<int, bool> WheelHandler;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x020A && WheelHandler != null)
+            {
+                int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                if (WheelHandler(delta)) return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    public class StudioSmoothListBox : ListBox
+    {
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            int visible = Math.Max(1, ClientSize.Height / Math.Max(1, ItemHeight));
+            int first = TopIndex;
+            bool atTop = first <= 0;
+            bool atBottom = first + visible >= Items.Count;
+            bool canMove = (e.Delta > 0 && !atTop) || (e.Delta < 0 && !atBottom);
+            if (!canMove)
+            {
+                // At the end of the list, continue the gesture on the page
+                // instead of trapping the wheel in the control.
+                Control page = Parent;
+                while (page != null)
+                {
+                    ScrollableControl scroller = page as ScrollableControl;
+                    if (scroller != null && StudioSmoothScroll.HandleWheel(scroller, e)) return;
+                    page = page.Parent;
+                }
+            }
+            base.OnMouseWheel(e);
+        }
+    }
+
+    public class StudioSmoothFlowPanel : FlowLayoutPanel
+    {
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (StudioSmoothScroll.HandleWheel(this, e)) return;
+            base.OnMouseWheel(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) StudioSmoothScroll.Release(this);
+            base.Dispose(disposing);
+        }
+    }
+
+    public static class StudioNative
+    {
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        public static void SetDarkTitleBar(IntPtr handle, bool dark)
+        {
+            if (handle == IntPtr.Zero) return;
+            try
+            {
+                int value = dark ? 1 : 0;
+                // DWMWA_USE_IMMERSIVE_DARK_MODE is 20 on current Windows and
+                // 19 on the first 1809 builds. Windows' "Show accent colour on
+                // title bars" setting still wins where it is enabled.
+                if (DwmSetWindowAttribute(handle, 20, ref value, sizeof(int)) != 0)
+                {
+                    DwmSetWindowAttribute(handle, 19, ref value, sizeof(int));
+                }
+            }
+            catch { }
+        }
+
+        private const int EM_GETFIRSTVISIBLELINE = 0xCE;
+        private const int EM_GETLINECOUNT = 0xBA;
+        private const int EM_LINESCROLL = 0xB6;
+
+        // Assigning TextBox.Text resets the scroll position. Diagnostics
+        // refresh the activity log on every check, so remember where the user
+        // was reading and restore it.
+        public static int GetFirstVisibleLine(TextBoxBase box)
+        {
+            if (box == null || !box.IsHandleCreated) return 0;
+            try { return SendMessage(box.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero).ToInt32(); }
+            catch { return 0; }
+        }
+
+        public static int GetLineCount(TextBoxBase box)
+        {
+            if (box == null || !box.IsHandleCreated) return 0;
+            try { return SendMessage(box.Handle, EM_GETLINECOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32(); }
+            catch { return 0; }
+        }
+
+        public static void ScrollToLine(TextBoxBase box, int line)
+        {
+            if (box == null || !box.IsHandleCreated || line <= 0) return;
+            try { SendMessage(box.Handle, EM_LINESCROLL, IntPtr.Zero, new IntPtr(line)); }
+            catch { }
+        }
+
+        public static void ScrollToBottom(TextBoxBase box)
+        {
+            if (box == null || !box.IsHandleCreated) return;
+            try { SendMessage(box.Handle, EM_LINESCROLL, IntPtr.Zero, new IntPtr(30000)); }
+            catch { }
+        }
+
+        // Classic WinForms scrollbars are non-client chrome and ignore BackColor.
+        // On Windows 10/11 the Explorer scrollbar theme has a dark variant, so a
+        // dark theme can ask for it instead of shipping white scrollbars.
+        public static void ThemeScrollbars(Control root, bool dark)
+        {
+            if (root == null) return;
+            ThemeOne(root, dark);
+            foreach (Control child in root.Controls)
+            {
+                ThemeScrollbars(child, dark);
+            }
+        }
+
+        private static void ThemeOne(Control control, bool dark)
+        {
+            if (control == null || !control.IsHandleCreated) return;
+            bool hasScrollbar = control is ListBox || control is TreeView || control is ListView;
+            ScrollableControl scroller = control as ScrollableControl;
+            if (scroller != null && !(control is TextBoxBase))
+            {
+                // Do not P/Invoke every card and page on every layout: only
+                // controls that actually show a scrollbar need the theme.
+                if (!scroller.AutoScroll) return;
+                bool visible = (scroller.VerticalScroll != null && scroller.VerticalScroll.Visible)
+                    || (scroller.HorizontalScroll != null && scroller.HorizontalScroll.Visible);
+                if (!visible) return;
+                hasScrollbar = true;
+            }
+            // A themed single-line TextBox lets the native edit theme repaint
+            // its background (a neutral grey) and overrides the palette. Only
+            // multiline boxes need the dark scrollbar, and there the neutral
+            // edit surface is acceptable.
+            TextBox textBox = control as TextBox;
+            if (textBox != null && textBox.Multiline && textBox.ScrollBars != ScrollBars.None) hasScrollbar = true;
+            if (!hasScrollbar) return;
+            try
+            {
+                if (dark) SetWindowTheme(control.Handle, "DarkMode_Explorer", "ScrollBar");
+                else SetWindowTheme(control.Handle, null, null);
+            }
+            catch { }
         }
     }
 }

@@ -56,6 +56,8 @@ $script:ShutdownCacheAt = [datetime]::MinValue
 $script:DiagLoadingTimer = $null
 $script:DiagPhase = 0
 $script:DiagStartedAt = [datetime]::MinValue
+$script:DiagnosticsTimeline = $null
+$script:DiagScrollBeforeRefresh = 0
 $script:SharedWorkerRunspace = $null
 $script:PageLoaded = @{}
 $script:LastSnapFlowWidth = 0
@@ -73,6 +75,7 @@ $script:DownloadedUpdate = $null
 $script:UpdateInstalling = $false
 $script:CaptureBusy = $false
 $script:CapturePollTimer = $null
+$script:ResizeLayoutTimer = $null
 $script:CaptureState = $null
 
 $modulePath = Join-Path $PSScriptRoot 'SessionRecovery.psm1'
@@ -336,15 +339,49 @@ function Update-StudioPlaceholders {
         $context = $card.Tag
         if ($null -eq $context -or $null -eq $context.Input) { continue }
         if ($context.Input.Tag -eq 'placeholder') {
-            $context.Input.Text = [string]$script:ExclusionPlaceholders[[string]$context.Input.AccessibleName]
+            $keyProperty = $context.Input.PSObject.Properties['SRPlaceholderKey']
+            $placeholderKey = if ($null -ne $keyProperty) { [string]$keyProperty.Value } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($placeholderKey) -and $script:ExclusionPlaceholders.ContainsKey($placeholderKey)) {
+                $context.Input.Text = [string]$script:ExclusionPlaceholders[$placeholderKey]
+            }
         }
+    }
+}
+
+function Update-StudioAccessibleNames {
+    # Painted controls have no Text to reverse-translate. Keep their names in
+    # sync with the visible label after every language change.
+    if ($script:Ui.RefreshButton) { $script:Ui.RefreshButton.AccessibleName = (T 'BtnRefresh' 'Refresh') }
+    $pairs = @(
+        @{ Box = $numInterval; Label = $rhythmLabel1 },
+        @{ Box = $numKeep; Label = $rhythmLabel2 },
+        @{ Box = $numDays; Label = $rhythmLabel3 },
+        @{ Box = $numMaxAge; Label = $maxAgeLabel },
+        @{ Box = $numLookback; Label = $lookbackLabel }
+    )
+    foreach ($pair in $pairs) {
+        if ($null -eq $pair.Box -or $null -eq $pair.Label) { continue }
+        $name = [string]$pair.Label.Text
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        $pair.Box.AccessibleName = $name
+        if ($pair.Box.Controls.Count -gt 0) { $pair.Box.Controls[0].AccessibleName = $name }
+    }
+    # Exclusion cards use their translated title as the accessible name for
+    # the list and the add box.
+    foreach ($card in @($script:ExclusionCards)) {
+        if ($null -eq $card -or $card.Controls.Count -eq 0) { continue }
+        $context = $card.Tag
+        if ($null -eq $context) { continue }
+        $title = [string]$card.Controls[0].Text
+        if ([string]::IsNullOrWhiteSpace($title)) { continue }
+        if ($null -ne $context.Input) { $context.Input.AccessibleName = $title }
+        if ($null -ne $context.List) { $context.List.AccessibleName = $title }
     }
 }
 
 function Initialize-StudioLanguage {
     param([string]$Language, $Root)
-    Set-StudioLanguage -Language $Language
-    # Reverse map for the tree walk: English source text -> translation.
+    Set-StudioLanguage -Language $Language    # Reverse map for the tree walk: English source text -> translation.
     $reverse = @{}
     $english = Get-SRStrings -Language 'en'
     foreach ($key in @($english.Keys)) {
@@ -383,7 +420,10 @@ try {
         $studioLanguage = [string]$languageProperty.Value
     }
 } catch { }
-Set-StudioLanguage -Language $studioLanguage
+# Build the static tree in English so Localize-StudioTexts can remember the
+# English source for every control. The target language is applied once after
+# construction by Initialize-StudioLanguage, and again on a live switch.
+Set-StudioLanguage -Language 'en'
 $script:LanguageList = @(Get-SRLanguageList)
 
 $script:FontBody = New-Object System.Drawing.Font('Segoe UI', 9)
@@ -599,6 +639,7 @@ function New-StudioCombo {
     $combo.ForeColor = $script:P.Text
     $combo.SelectionBackColor = $script:P.ComboSelection
     $combo.BorderColor = $script:P.Border
+    $combo.FocusColor = $script:P.Accent
     return $combo
 }
 
@@ -616,6 +657,7 @@ function Show-StudioToast {
     if (-not $script:Ui.Toast) { return }
     $script:Ui.Toast.Text = [string](Localize-StudioString $Text)
     $script:Ui.Toast.ForeColor = if (-not $Color.IsEmpty) { $Color } else { $script:P.Green }
+    if ($null -ne $script:StudioTip) { $script:StudioTip.SetToolTip($script:Ui.Toast, [string]$script:Ui.Toast.Text) }
     $script:Ui.Toast.Visible = $true
     if ($null -eq $script:ToastTimer) {
         $script:ToastTimer = New-Object System.Windows.Forms.Timer
@@ -745,19 +787,28 @@ function Add-StudioWheelForwarding {
     while ($stack.Count -gt 0) {
         $current = $stack.Pop()
         $typeName = $current.GetType().Name
-        if ($typeName -eq 'StudioButton' -or $typeName -eq 'StudioToggle' -or $typeName -eq 'StudioSnapshotRow' -or $current -is [System.Windows.Forms.Button] -or $current -is [System.Windows.Forms.Label]) {
+        if ($typeName -eq 'StudioButton' -or $typeName -eq 'StudioToggle' -or $typeName -eq 'StudioSnapshotRow' -or $current -is [SessionRecovery.Studio.StudioCard] -or $current -is [System.Windows.Forms.Button] -or $current -is [System.Windows.Forms.Label]) {
             if ([SessionRecovery.Studio.StudioGuard]::MarkWheel($current)) {
                 $current.Add_MouseWheel({
                     param($sender, $eventArgs)
-                    $page = $null
+                    # Walk outward until a scrollable ancestor can actually
+                    # move. A nested list that is already at its end used to
+                    # swallow the wheel, which made the Diagnostics page stop
+                    # scrolling whenever the pointer was over the Checks list.
                     $walk = $sender.Parent
                     while ($null -ne $walk) {
-                        if ($walk.AutoScroll) { $page = $walk; break }
+                        if ($walk.AutoScroll) {
+                            if ([SessionRecovery.Studio.StudioSmoothScroll]::ScrollBy($walk, $eventArgs.Delta)) {
+                                # WinForms passes HandledMouseEventArgs here.
+                                # Marking it stops the same notch from also
+                                # scrolling the page through the default path.
+                                $handledArgs = $eventArgs -as [System.Windows.Forms.HandledMouseEventArgs]
+                                if ($null -ne $handledArgs) { $handledArgs.Handled = $true }
+                                return
+                            }
+                        }
                         $walk = $walk.Parent
                     }
-                    if ($null -eq $page) { return }
-                    $next = Get-StudioWheelTarget -Page $page -Delta $eventArgs.Delta
-                    if ($null -ne $next) { $page.AutoScrollPosition = $next }
                 })
             }
         }
@@ -776,6 +827,57 @@ function Get-StudioWheelTarget {
     return New-Object System.Drawing.Point(0, $target)
 }
 
+function Get-StudioScrollPage {
+    # The one scroll surface the keyboard should move for the current page.
+    switch ($script:CurrentPage) {
+        'Snapshots' { return $script:Ui.SnapFlow }
+        'Workspaces' { return $script:Ui.WorkspacesFlow }
+        'Exclusions' { return $script:Ui.ExclusionFlow }
+        'RecoveryKit' { return $script:Ui.KitFlow }
+        'Settings' { return $script:Ui.SettingsFlow }
+        'Diagnostics' { return $script:Ui.DiagFlow }
+        'About' { return $script:Ui.AboutFlow }
+        default { return $null }
+    }
+}
+
+function Scroll-StudioCurrentPage {
+    param([ValidateSet('PageUp', 'PageDown', 'Top', 'Bottom')][string]$Mode)
+    $page = Get-StudioScrollPage
+    if ($null -eq $page) { return $false }
+    $current = [Math]::Abs($page.AutoScrollPosition.Y)
+    $viewport = [Math]::Max(80, $page.ClientSize.Height)
+    $target = switch ($Mode) {
+        'PageDown' { $current + $viewport - 48 }
+        'PageUp' { $current - $viewport + 48 }
+        'Top' { 0 }
+        'Bottom' { [int]::MaxValue }
+    }
+    $next = [SessionRecovery.Studio.StudioScroll]::GetScrollTargetY($page, [int]$target)
+    if ($next -eq [SessionRecovery.Studio.StudioScroll]::NoTarget) { return $false }
+    return [SessionRecovery.Studio.StudioSmoothScroll]::ScrollTo($page, $next)
+}
+
+function Test-StudioTextInputFocus {
+    # Page keys belong to the caret when a text field, number field, combo or
+    # list has focus. Check the whole container chain so the inner TextBox of
+    # StudioNumberBox counts too.
+    param($Form)
+    $control = $Form.ActiveControl
+    while ($null -ne $control) {
+        if ($control -is [System.Windows.Forms.TextBoxBase] -or
+            $control -is [System.Windows.Forms.ComboBox] -or
+            $control -is [System.Windows.Forms.ListBox] -or
+            $control -is [System.Windows.Forms.TreeView] -or
+            $control -is [System.Windows.Forms.ListView] -or
+            $control -is [SessionRecovery.Studio.StudioNumberBox]) {
+            return $true
+        }
+        $control = $control.Parent
+    }
+    return $false
+}
+
 function Add-StudioWheelForwardingToPages {
     # Called when a page is shown, after its cards exist.
     param($Root)
@@ -785,10 +887,9 @@ function New-StudioScrollPanel {
     # One entry point for every AutoScroll page, so the smooth panel is used
     # consistently and falls back to a plain Panel if the type cannot load.
     param([System.Windows.Forms.Padding]$Padding, [bool]$AutoScroll = $true)
-    # A plain buffered Panel has the same paint behaviour as SmoothScrollPanel
-    # (opaque, one buffered frame per scroll step) without compiling a new
-    # control type every time the Studio starts.
-    $panel = New-Object System.Windows.Forms.Panel
+    # StudioSmoothPanel owns its wheel events and eases the scroll position
+    # instead of jumping a whole notch.
+    $panel = New-Object SessionRecovery.Studio.StudioSmoothPanel
     $panel.Padding = $Padding
     $panel.AutoScroll = $AutoScroll
     $panel.BackColor = $script:P.Bg
@@ -1256,7 +1357,8 @@ function Refresh-StudioSidebar {
     if ($script:Snapshots.Count -gt 0) {
         $latestAge = ((Get-Date) - $script:Snapshots[0].CapturedAt).TotalMinutes
     }
-    $healthy = ($null -ne $latestAge -and $latestAge -le ([Math]::Max(1, [int]$script:Config.snapshotIntervalMinutes) * 2.5))
+    $protected = ($state.Running -or $state.Tasks)
+    $healthy = ($protected -and $null -ne $latestAge -and $latestAge -le ([Math]::Max(1, [int]$script:Config.snapshotIntervalMinutes) * 2.5))
     if ($healthy) {
         $script:Ui.SidebarBadge.Text = (T 'BadgeProtected' 'PROTECTED')
         $script:Ui.SidebarBadge.FillColor = $script:P.GreenSoft
@@ -1276,6 +1378,17 @@ function Refresh-StudioSidebar {
     } else {
         (T 'StatusNone' 'Background app is not running')
     }
+    # "Not running / Background app is not running" said the same thing twice.
+    # When there is no background protection, the sentence itself becomes the
+    # title and the duplicate detail line is hidden.
+    if (-not $state.Running -and -not $state.Tasks) {
+        $script:Ui.SidebarStatus.Text = $script:Ui.SidebarDetail.Text
+        $script:Ui.SidebarStatus.Height = 36
+        $script:Ui.SidebarDetail.Visible = $false
+    } else {
+        $script:Ui.SidebarStatus.Height = 18
+        $script:Ui.SidebarDetail.Visible = $true
+    }
     if ($state.Running) {
         $script:Ui.TrayButton.Text = (T 'BtnBackgroundRunning' 'Background running')
         $script:Ui.TrayButton.Enabled = $false
@@ -1290,8 +1403,12 @@ function Refresh-StudioSidebar {
 
 function Refresh-StudioData {
     $script:Config = Get-SRConfig
+    $previousNewest = if ($script:Snapshots.Count -gt 0) { [string]$script:Snapshots[0].Path } else { '' }
     $script:Snapshots = @(Get-SRSnapshots)
-    $script:LastDrill = $null
+    $newestPath = if ($script:Snapshots.Count -gt 0) { [string]$script:Snapshots[0].Path } else { '' }
+    # Keep a completed recovery drill across settings changes and refreshes;
+    # only a new or removed newest snapshot makes it stale.
+    if ($newestPath -ne $previousNewest) { $script:LastDrill = $null }
     $script:SnapshotsDirty = $true
     $script:DashboardDirty = $true
     $script:ExclusionsDirty = $true
@@ -1408,6 +1525,24 @@ foreach ($nav in $navDefs) {
     $navIndex++
 }
 
+# Shortcut hints without adding a second vocabulary of translated sentences:
+# key names are language-neutral, the label is already on the control.
+$script:StudioTip = New-Object System.Windows.Forms.ToolTip
+$script:StudioTip.InitialDelay = 450
+$script:StudioTip.ReshowDelay = 100
+$script:StudioTip.AutoPopDelay = 6000
+$script:StudioTip.BackColor = $script:P.CardAlt
+$script:StudioTip.ForeColor = $script:P.Text
+$navShortcuts = @{
+    Dashboard = 'Ctrl+1'; Snapshots = 'Ctrl+2'; Workspaces = 'Ctrl+3'; Exclusions = 'Ctrl+4'
+    RecoveryKit = 'Ctrl+8'; Settings = 'Ctrl+5'; Diagnostics = 'Ctrl+6'; About = 'Ctrl+7'
+}
+foreach ($navKey in @($navShortcuts.Keys)) {
+    if ($script:NavButtons.ContainsKey($navKey)) {
+        $script:StudioTip.SetToolTip($script:NavButtons[$navKey], [string]$navShortcuts[$navKey])
+    }
+}
+
 $restoreSidebar = New-StudioButton -Text 'Restore a session' -X 14 -Y 0 -Width 208 -Height 40 -Primary -Glyph ([string][char]0xE777)
 $restoreSidebar.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $restoreSidebar.Add_Click({ Open-StudioRestore })
@@ -1466,6 +1601,7 @@ $pageSubtitle = New-StudioLabel -Text 'Your session, exactly as you left it.' -X
 $header.Controls.Add($pageSubtitle)
 $script:Ui.PageSubtitle = $pageSubtitle
 $toastLabel = New-StudioLabel -Text '' -X 30 -Y 66 -Width 560 -Height 16 -Font $script:FontBodySmall -Color $script:P.Green
+$toastLabel.AccessibleRole = [System.Windows.Forms.AccessibleRole]::Alert
 $toastLabel.Visible = $false
 $header.Controls.Add($toastLabel)
 $script:Ui.Toast = $toastLabel
@@ -1481,6 +1617,7 @@ $refreshButton.Visible = $false
 $refreshButton.Add_Click({ Refresh-StudioDiagnostics })
 $header.Controls.Add($refreshButton)
 $script:Ui.RefreshButton = $refreshButton
+if ($null -ne $script:StudioTip) { $script:StudioTip.SetToolTip($refreshButton, 'F5') }
 
 $captureButton = New-StudioButton -Text 'Capture now' -X 0 -Y 24 -Width 184 -Height 40 -Primary -Glyph ([string][char]0xE710)
 $captureButton.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -1779,7 +1916,15 @@ function Get-StudioReadinessFindingText {
         'CorruptLatest' { return (T 'FindingCorruptLatest' 'The newest snapshot cannot be read.') }
         'SnapshotWarning' { return (T 'FindingSnapshotWarning' 'The newest snapshot has warnings.') }
         'StaleSnapshot' { return ((T 'FindingStaleSnapshot' 'The newest snapshot is {0} minute(s) old.') -f $arg) }
-        'VeryStaleSnapshot' { return ((T 'FindingVeryStaleSnapshot' 'The newest snapshot is {0} hour(s) old.') -f $arg) }
+        'VeryStaleSnapshot' {
+            # Past two days the hour count stops being meaningful ("926
+            # hour(s)"), so switch to whole days.
+            $hours = 0
+            if ([int]::TryParse($arg, [ref]$hours) -and $hours -ge 48) {
+                return ((T 'FindingVeryStaleSnapshotDays' 'The newest snapshot is {0} day(s) old.') -f [Math]::Max(2, [int][Math]::Round($hours / 24.0)))
+            }
+            return ((T 'FindingVeryStaleSnapshot' 'The newest snapshot is {0} hour(s) old.') -f $arg)
+        }
         'BeyondRestoreAge' { return ((T 'FindingBeyondRestoreAge' 'The newest snapshot is older than {0} hour(s).') -f $arg) }
         'Paused' { return (T 'FindingPaused' 'Snapshots are paused.') }
         'BackgroundStopped' { return (T 'FindingBackgroundStopped' 'Background protection is not running.') }
@@ -1883,14 +2028,6 @@ function Refresh-StudioDashboard {
     $grade = [string]$readiness.Grade
     $finding = Get-StudioReadinessTopFinding -Findings $readiness.Findings
     $findingText = Get-StudioReadinessFindingText -Finding $finding
-    $crashInsight = $readinessContext.CrashInsight
-    if ($null -ne $crashInsight -and [bool]$crashInsight.IsRecent) {
-        if ([bool]$crashInsight.Available) {
-            $findingText = ((T 'CrashRecoveryPoint' 'Last crash: recovery point {0} before it (upper bound).') -f [int][Math]::Round([double]$crashInsight.LossMinutes))
-        } elseif ([string]$crashInsight.Reason -eq 'NoSnapshotBeforeCrash') {
-            $findingText = (T 'CrashNoRecoveryPoint' 'Last crash: no snapshot before it.')
-        }
-    }
     if ([string]::IsNullOrWhiteSpace($findingText)) {
         $findingText = (T 'HeroSubLine' 'Snapshots stay on this PC. Restore apps, folders and browser tabs from any saved moment.')
     }
@@ -1929,13 +2066,22 @@ function Refresh-StudioDashboard {
             $script:Ui.HeroRing.ProgressEndColor = $script:P.Amber
             # HeroSub already carries the first-run instruction.
             $script:Ui.HeroLast.Text = ''
-        } elseif ($grade -eq 'Excellent' -or $grade -eq 'Good') {
+        } elseif ($grade -eq 'Excellent') {
             $script:Ui.HeroBadge.Text = (T 'BadgeProtected' 'PROTECTED')
             $script:Ui.HeroBadge.FillColor = $script:P.GreenSoft
             $script:Ui.HeroBadge.TextColor = $script:P.Green
             $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
             $script:Ui.HeroRing.ProgressColor = $script:P.Green
             $script:Ui.HeroRing.ProgressEndColor = $script:P.Accent2
+        } elseif ($grade -eq 'Good') {
+            # "Mostly ready" at 75-89 is not the same claim as "protected".
+            # Keep the amber vocabulary until the score clears 90.
+            $script:Ui.HeroBadge.Text = (T 'BadgeAttention' 'ATTENTION')
+            $script:Ui.HeroBadge.FillColor = $script:P.AmberSoft
+            $script:Ui.HeroBadge.TextColor = $script:P.Amber
+            $script:Ui.HeroTitle.Text = (Get-StudioReadinessGradeText -Grade $grade)
+            $script:Ui.HeroRing.ProgressColor = $script:P.Amber
+            $script:Ui.HeroRing.ProgressEndColor = $script:P.Amber
         } elseif ($grade -eq 'Fair') {
             $script:Ui.HeroBadge.Text = (T 'BadgeAttention' 'ATTENTION')
             $script:Ui.HeroBadge.FillColor = $script:P.AmberSoft
@@ -2004,6 +2150,12 @@ function Refresh-StudioDashboard {
             }
             $script:Ui.RecentEmpty.Visible = ($script:Snapshots.Count -eq 0)
             if ($script:Ui.RecentEmptyCapture) { $script:Ui.RecentEmptyCapture.Visible = ($script:Snapshots.Count -eq 0) }
+            if ($script:Snapshots.Count -eq 0) {
+                try {
+                    $script:Ui.RecentEmpty.BringToFront()
+                    if ($script:Ui.RecentEmptyCapture) { $script:Ui.RecentEmptyCapture.BringToFront() }
+                } catch { }
+            }
             Add-StudioFocusKeepScroll -Root $script:Ui.RecentFlow
             Add-StudioWheelForwardingToPages -Root $script:Ui.RecentFlow
         } finally {
@@ -2018,6 +2170,7 @@ function Refresh-StudioDashboard {
         [array]::Reverse($values)
         $script:Ui.RecentSpark.Values = [int[]]$values
     }
+    Set-StudioTabOrder -Root $dashboard
     $script:DashboardDirty = $false
 }
 
@@ -2172,7 +2325,7 @@ $snapImport.Add_Click({
 $snapListCard.Controls.Add($snapImport)
 $script:Ui.SnapImport = $snapImport
 
-$snapFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$snapFlow = New-Object SessionRecovery.Studio.StudioSmoothFlowPanel
 $snapFlow.Location = New-Object System.Drawing.Point(14, 54)
 $snapFlow.Size = New-Object System.Drawing.Size(508, 510)
 $snapFlow.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -2184,10 +2337,25 @@ $snapFlow.Padding = New-Object System.Windows.Forms.Padding(0)
 $snapListCard.Controls.Add($snapFlow)
 $script:Ui.SnapFlow = $snapFlow
 
-$snapEmpty = New-StudioLabel -Text (T 'NoSnapshotsMatch' 'No snapshots match this view.') -X 18 -Y 60 -Width 400 -Height 30 -Font $script:FontBody -Color $script:P.Muted
+$snapEmptyIcon = New-StudioCard -X 18 -Y 92 -Width 76 -Height 76 -Fill $script:P.AccentSoft -Border $script:P.BorderSoft -Radius 18
+$snapEmptyIcon.CanvasColor = $script:P.Card
+$snapEmptyIcon.Tag = 'studio-glyph'
+$snapEmptyIcon.Visible = $false
+$snapEmptyGlyph = New-StudioLabel -Text ([string][char]0xE81C) -X 0 -Y 0 -Width 76 -Height 76 -Font (New-Object System.Drawing.Font('Segoe MDL2 Assets', 26)) -Color $script:P.AccentInk -Align 'MiddleCenter'
+$snapEmptyIcon.Controls.Add($snapEmptyGlyph)
+$snapListCard.Controls.Add($snapEmptyIcon)
+$script:Ui.SnapEmptyIcon = $snapEmptyIcon
+
+$snapEmpty = New-StudioLabel -Text (T 'NoSnapshotsMatch' 'No snapshots match this view.') -X 18 -Y 184 -Width 400 -Height 24 -Font $script:FontSemibold -Color $script:P.Muted -Align 'MiddleCenter'
 $snapEmpty.Visible = $false
 $snapListCard.Controls.Add($snapEmpty)
 $script:Ui.SnapEmpty = $snapEmpty
+
+$snapEmptyCapture = New-StudioButton -Text (T 'BtnCaptureNow' 'Capture now') -X 18 -Y 222 -Width 150 -Height 32 -Glyph ''
+$snapEmptyCapture.Visible = $false
+$snapEmptyCapture.Add_Click({ Invoke-StudioCapture })
+$snapListCard.Controls.Add($snapEmptyCapture)
+$script:Ui.SnapEmptyCapture = $snapEmptyCapture
 
 $detailCard = New-StudioCard -X 0 -Y 0 -Width 376 -Height 580
 $detailCard.Dock = [System.Windows.Forms.DockStyle]::Fill
@@ -2245,13 +2413,17 @@ $detailText.ReadOnly = $true
 # ReadOnly switches the TextBox back to the system color, so the theme
 # background must be applied after ReadOnly or the box renders white.
 $detailText.BackColor = $script:P.CardAlt
-$detailText.ScrollBars = [System.Windows.Forms.ScrollBars]::Both
-$detailText.WordWrap = $false
+$detailText.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
+# Long paths wrap instead of forcing a horizontal scrollbar across the pane.
+$detailText.WordWrap = $true
 $detailText.Font = $script:FontMono
 $detailText.BackColor = $script:P.CardAlt
 $detailText.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $detailCard.Controls.Add($detailText)
 $script:Ui.DetailText = $detailText
+# Start in the "no snapshot selected" state; Update-StudioSnapshotDetails
+# reveals the text box once there is a moment to inspect.
+$detailText.Visible = $false
 
 # Compare: pick an older moment and append a side-by-side diff to the detail
 # text. The picker lives in its own band between the summary and the text so
@@ -2267,6 +2439,32 @@ $script:Ui.DetailCompareLabel = $detailCompareLabel
 # The label is a bare decorative caption, not a boxed field, so it sits
 # flush with the summary above it instead of clearing a caption band.
 $detailCompareLabel.Tag = 'studio-glyph'
+
+function Update-StudioDetailBadge {
+    # The status badge grows to fit its translated label. When the full label
+    # no longer fits before the Note button, switch to its compact form rather
+    # than clipping it or overlapping the actions.
+    $badge = $script:Ui.DetailBadge
+    $note = $script:Ui.DetailNote
+    if ($null -eq $badge -or $null -eq $note -or $null -eq $badge.Tag) { return }
+    $max = [Math]::Max(96, $note.Left - $badge.Left - 8)
+    if ($badge.MaxWidth -ne $max) { $badge.MaxWidth = $max }
+    $full = [string]$badge.Tag.Full
+    $compact = [string]$badge.Tag.Compact
+    $text = $full
+    if (-not [string]::IsNullOrWhiteSpace($compact) -and $badge.MeasureWidth($full) -gt $max) {
+        $text = $compact
+    }
+    if ($badge.Text -ne $text) { $badge.Text = $text }
+}
+
+function Set-StudioDetailBadgeState {
+    param([string]$FullText, [string]$CompactText)
+    $badge = $script:Ui.DetailBadge
+    if ($null -eq $badge) { return }
+    $badge.Tag = [pscustomobject]@{ Full = $FullText; Compact = $CompactText }
+    Update-StudioDetailBadge
+}
 
 function Set-StudioDetailLayout {
     # One place decides the vertical rhythm of the snapshot detail card:
@@ -2294,6 +2492,7 @@ function Set-StudioDetailLayout {
     if ($script:Ui.DetailText.Top -ne $top) { $script:Ui.DetailText.Top = $top }
     $script:Ui.DetailText.Width = $card.ClientSize.Width - 36
     $script:Ui.DetailText.Height = [Math]::Max(120, $card.ClientSize.Height - $top - 62)
+    Update-StudioDetailBadge
 }
 
 function Format-StudioCompareText {
@@ -2553,13 +2752,14 @@ function Update-StudioSnapshotDetails {
         # One layout pass keeps the text box inside the card whether or not a
         # thumbnail strip or compare picker is showing.
         Set-StudioDetailLayout
-        $script:Ui.DetailBadge.Text = (T 'BadgeNoSnapshot' 'NO SNAPSHOT')
         $script:Ui.DetailBadge.FillColor = $script:P.CardAlt
         $script:Ui.DetailBadge.TextColor = $script:P.Muted
+        Set-StudioDetailBadgeState -FullText (T 'BadgeNoSnapshot' 'NO SNAPSHOT') -CompactText (T 'BadgeNoSnapshotShort' 'NONE')
         $script:Ui.DetailTitle.Text = (T 'SelectSnapshot' 'Select a snapshot')
         $script:Ui.DetailMeta.Text = ''
         $script:Ui.DetailSummary.Text = (T 'CaptureMomentHint' 'Capture a moment, then select it here to inspect and restore it.')
         $script:Ui.DetailText.Text = ''
+        $script:Ui.DetailText.Visible = $false
         $script:Ui.DetailRestore.Enabled = $false
         $script:Ui.DetailOpen.Enabled = $false
         $script:Ui.DetailDelete.Enabled = $false
@@ -2624,7 +2824,11 @@ function Update-StudioSnapshotDetails {
 
     $bytes = Get-StudioSnapshotBytes -Entry $entry
     $isPinned = ($script:SnapshotPinnedNames -and $script:SnapshotPinnedNames.Contains((Split-Path -Leaf $entry.Path)))
-    $script:Ui.DetailBadge.Text = if ($isPinned) { (T 'BadgePinned' 'PINNED') } else { (T 'BadgeReady' 'READY TO RESTORE') }
+    if ($isPinned) {
+        Set-StudioDetailBadgeState -FullText (T 'BadgePinned' 'PINNED') -CompactText (T 'BadgePinned' 'PINNED')
+    } else {
+        Set-StudioDetailBadgeState -FullText (T 'BadgeReady' 'READY TO RESTORE') -CompactText (T 'BadgeReadyShort' 'READY')
+    }
     $script:Ui.DetailBadge.FillColor = if ($isPinned) { $script:P.AccentSoft } else { $script:P.GreenSoft }
     $script:Ui.DetailBadge.TextColor = if ($isPinned) { $script:P.AccentInk } else { $script:P.Green }
     $script:Ui.DetailTitle.Text = Format-StudioDate -Date $entry.CapturedAt -Format 'dddd, MMM d  •  HH:mm:ss'
@@ -2829,6 +3033,7 @@ function Update-StudioSnapshotDetails {
         }
     }
     $script:Ui.DetailText.Text = ($lines -join "`r`n")
+    if ($script:Ui.DetailText) { $script:Ui.DetailText.Visible = $true }
     $script:Ui.DetailText.SelectionStart = 0
     $script:Ui.DetailText.SelectionLength = 0
 
@@ -2846,6 +3051,7 @@ function Select-StudioSnapshotRow {
         if ($null -eq $row) { continue }
         $isSelected = ([string]$row.Tag -eq $Path)
         $row.Selected = $isSelected
+        $row.TabStop = $isSelected
         if ($isSelected) {
             $row.BorderColor = $script:P.Accent
         } else {
@@ -2886,6 +3092,7 @@ function New-StudioSnapshotRowControl {
     $row.Size = New-Object System.Drawing.Size($Width, 66)
     $row.FillColor = $script:P.CardAlt
     $row.BorderColor = $script:P.BorderSoft
+    $row.HoverBorderColor = $script:P.Border
     $row.CanvasColor = $script:P.Card
     $row.TextColor = $script:P.Text
     $row.MutedColor = $script:P.Muted
@@ -2945,6 +3152,9 @@ function Add-StudioSnapshotBatch {
         $flow.ResumeLayout($true)
     }
     if ($firstBatch -or $script:SnapshotBuildIndex -ge $total) {
+        # One pass after the final batch; sorting the flow on every 8-row batch
+        # would be quadratic on a 1,000-snapshot history.
+        Set-StudioTabOrder -Root $flow
         Select-StudioSnapshotRow -Path $script:SelectedSnapshotPath
     }
     if ($script:SnapshotBuildIndex -lt $total) {
@@ -3047,12 +3257,21 @@ function Refresh-StudioSnapshotRows {
         $script:SnapshotClickHandler = {
             param($sender, $eventArgs)
             Select-StudioSnapshotRow -Path ([string]$sender.Tag)
+            try { $sender.Focus() } catch { }
         }
         if ($filtered.Count -eq 0) {
             $script:Ui.SnapEmpty.Visible = $true
-            $script:Ui.SnapEmpty.Top = 70
+            $script:Ui.SnapEmptyIcon.Visible = $true
+            $script:Ui.SnapEmptyCapture.Visible = $true
+            try {
+                $script:Ui.SnapEmptyIcon.BringToFront()
+                $script:Ui.SnapEmpty.BringToFront()
+                $script:Ui.SnapEmptyCapture.BringToFront()
+            } catch { }
         } else {
             $script:Ui.SnapEmpty.Visible = $false
+            $script:Ui.SnapEmptyIcon.Visible = $false
+            $script:Ui.SnapEmptyCapture.Visible = $false
         }
         $script:Ui.SnapCount.Text = if ($filtered.Count -eq 1) { T 'SnapCountOne' '1 snapshot' } else { (T 'SnapCount' '{0} snapshots') -f $filtered.Count }
         $selected = Get-StudioSelectedSnapshotEntry
@@ -3156,7 +3375,7 @@ function New-StudioExclusionCard {
     $descriptionLabel.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
     $card.Controls.Add($descriptionLabel)
 
-    $list = New-Object System.Windows.Forms.ListBox
+    $list = New-Object SessionRecovery.Studio.StudioSmoothListBox
     $list.Location = New-Object System.Drawing.Point(20, 63)
     $list.Size = New-Object System.Drawing.Size(($card.Width - 40), 82)
     $list.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -3165,6 +3384,7 @@ function New-StudioExclusionCard {
     $list.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
     $list.Font = $script:FontBody
     $list.IntegralHeight = $false
+    $list.AccessibleName = $Title
     $card.Controls.Add($list)
 
     $input = New-StudioTextBox -X 20 -Y 156 -Width 440 -Height 28
@@ -3174,6 +3394,10 @@ function New-StudioExclusionCard {
     # Left-anchored only: a right-anchored input stretched with the card on
     # resize and ran underneath the Add/Remove buttons.
     $input.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left
+    $input.AccessibleName = $Title
+    # AccessibleName is the human label now; keep the config property in its
+    # own slot so the placeholder can still be restored after a lost focus.
+    $input | Add-Member -NotePropertyName 'SRPlaceholderKey' -NotePropertyValue $PropertyName -Force
     $input.Add_GotFocus({
         param($sender, $eventArgs)
         if ($sender.Tag -eq 'placeholder') {
@@ -3185,12 +3409,15 @@ function New-StudioExclusionCard {
     $input.Add_LostFocus({
         param($sender, $eventArgs)
         if ([string]::IsNullOrWhiteSpace($sender.Text)) {
-            $sender.Text = $script:ExclusionPlaceholders[$sender.AccessibleName]
+            $keyProperty = $sender.PSObject.Properties['SRPlaceholderKey']
+            $placeholderKey = if ($null -ne $keyProperty) { [string]$keyProperty.Value } else { '' }
+            if (-not [string]::IsNullOrWhiteSpace($placeholderKey) -and $script:ExclusionPlaceholders.ContainsKey($placeholderKey)) {
+                $sender.Text = $script:ExclusionPlaceholders[$placeholderKey]
+            }
             $sender.ForeColor = $script:P.Subtle
             $sender.Tag = 'placeholder'
         }
     })
-    $input.AccessibleName = $PropertyName
     $card.Controls.Add($input)
 
     $add = New-StudioButton -Text 'Add' -X ($card.Width - 246) -Y 154 -Width 84 -Height 32 -Primary -Glyph ''
@@ -3375,7 +3602,7 @@ function Complete-StudioPrivacyScanWorker {
         $script:PrivacyFindings = @($report.Findings)
         Render-StudioPrivacyFindings
         if (@($script:PrivacyFindings).Count -eq 0) {
-            Show-StudioToast (T 'ToastPrivacyNone' 'No sensitive windows or tabs were found.') $script:P.Green
+            Show-StudioToast (T 'PrivacyScanEmpty' 'No sensitive apps or sites are currently captured.') $script:P.Green
         }
     } catch {
         $script:PrivacyFindings = @()
@@ -3409,8 +3636,8 @@ $exFlow.BackColor = $script:P.Bg
 $exclusionsPage.Controls.Add($exFlow)
 $script:Ui.ExclusionFlow = $exFlow
 
-$exIntro = New-StudioLabel -Text (T 'ExclIntro' 'Exclusions keep private or noisy windows out of every new snapshot. Changes apply immediately.') -X 0 -Y 0 -Width 800 -Height 22 -Font $script:FontBody -Color $script:P.Muted
-$exIntro.AutoEllipsis = $true
+$exIntro = New-StudioLabel -Text (T 'ExclIntro' 'Exclusions keep private or noisy windows out of every new snapshot. Changes apply immediately.') -X 0 -Y 0 -Width 800 -Height 36 -Font $script:FontBody -Color $script:P.Muted
+$exIntro.AutoEllipsis = $false
 $exIntro.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
 $exFlow.Controls.Add($exIntro)
 
@@ -3433,7 +3660,7 @@ $privacyScan.Add_Click({ Start-StudioPrivacyScan })
 $script:PrivacyCard.Controls.Add($privacyScan)
 $script:Ui.PrivacyScan = $privacyScan
 
-$privacyList = New-Object System.Windows.Forms.ListBox
+$privacyList = New-Object SessionRecovery.Studio.StudioSmoothListBox
 $privacyList.Location = New-Object System.Drawing.Point(20, 80)
 $privacyList.Size = New-Object System.Drawing.Size(760, 110)
 $privacyList.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -3535,15 +3762,21 @@ function New-StudioSettingsCard {
 
 function New-StudioNumeric {
     param([int]$X, [int]$Y, [int]$Value, [int]$Min, [int]$Max, [int]$Width = 84)
-    $numeric = New-Object System.Windows.Forms.NumericUpDown
+    $numeric = New-Object SessionRecovery.Studio.StudioNumberBox
     $numeric.Location = New-Object System.Drawing.Point($X, $Y)
-    $numeric.Size = New-Object System.Drawing.Size($Width, 28)
+    $numeric.Size = New-Object System.Drawing.Size($Width, 30)
     $numeric.Minimum = $Min
     $numeric.Maximum = $Max
     $numeric.Value = [Math]::Max($Min, [Math]::Min($Max, $Value))
-    $numeric.BackColor = $script:P.CardAlt
-    $numeric.ForeColor = $script:P.Text
-    $numeric.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+    $numeric.FillColor = $script:P.CardAlt
+    $numeric.BorderColor = $script:P.Border
+    $numeric.FocusBorderColor = $script:P.Accent
+    $numeric.TextColor = $script:P.Text
+    $numeric.ChevronColor = $script:P.Muted
+    $numeric.HoverFillColor = $script:P.CardHover
+    $numeric.PressedFillColor = $script:P.Pressed
+    $numeric.DisabledFillColor = $script:P.DisabledFill
+    $numeric.DisabledTextColor = $script:P.DisabledText
     $numeric.Font = $script:FontBody
     return $numeric
 }
@@ -3685,6 +3918,7 @@ function Refresh-StudioWorkspaces {
         $wsListFlow.ResumeLayout()
     }
     Layout-StudioWorkspaces
+    if ($workspacesPage) { Set-StudioTabOrder -Root $workspacesPage }
 }
 
 
@@ -3755,6 +3989,7 @@ $settingsSave = New-StudioButton -Text 'Save changes' -X 792 -Y 16 -Width 160 -H
 $settingsSave.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $settingsSave.Add_Click({ Save-StudioSettings })
 $settingsBar.Controls.Add($settingsSave)
+if ($null -ne $script:StudioTip) { $script:StudioTip.SetToolTip($settingsSave, 'Ctrl+S') }
 $script:Ui.SettingsSave = $settingsSave
 
 $settingsCards = New-Object System.Collections.Generic.List[object]
@@ -3855,7 +4090,7 @@ $toggleRedact.AccessibleName = 'Strip query strings from captured URLs'
 $browserCard.Controls.Add($toggleRedact)
 $redactLabel = New-StudioLabel -Text 'Strip query strings from captured URLs' -X 76 -Y 202 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($redactLabel)
-$redactHint = New-StudioLabel -Text 'Tokens and search terms in ?query strings never reach the snapshot files.' -X 76 -Y 222 -Width 440 -Height 18 -Font $script:FontBodySmall -Color $script:P.Subtle
+$redactHint = New-StudioLabel -Text 'Tokens and search terms in ?query strings never reach the snapshot files.' -X 76 -Y 222 -Width 440 -Height 32 -Font $script:FontBodySmall -Color $script:P.Subtle
 $browserCard.Controls.Add($redactHint)
 
 $toggleRedactSafe = New-StudioToggle -X 20 -Y 250 -Checked $false
@@ -3863,7 +4098,7 @@ $toggleRedactSafe.AccessibleName = 'Keep the rest of the address bar'
 $browserCard.Controls.Add($toggleRedactSafe)
 $redactSafeLabel = New-StudioLabel -Text 'Keep the rest of the address bar' -X 76 -Y 254 -Width 420 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $browserCard.Controls.Add($redactSafeLabel)
-$redactSafeHint = New-StudioLabel -Text 'Keeps ?page= and search parameters so a restore reopens the same page, and only blanks values that look like tokens or passwords. Fragments are still always removed.' -X 76 -Y 274 -Width 440 -Height 32 -Font $script:FontBodySmall -Color $script:P.Subtle
+$redactSafeHint = New-StudioLabel -Text 'Keeps ?page= and search parameters so a restore reopens the same page, and only blanks values that look like tokens or passwords. Fragments are still always removed.' -X 76 -Y 274 -Width 440 -Height 44 -Font $script:FontBodySmall -Color $script:P.Subtle
 $browserCard.Controls.Add($redactSafeHint)
 $toggleRedactSafe.Add_CheckedChanged({ $redactSafeHint.ForeColor = if ($toggleRedactSafe.Checked) { $script:P.Subtle } else { $script:P.DisabledText } })
 
@@ -3890,30 +4125,30 @@ $mediaHint = New-StudioLabel -Text 'VLC, MPC-HC, MPC-BE, mpv, PotPlayer and Wind
 $mediaCard.Controls.Add($mediaHint)
 
 # Card: background and desktop
-$backgroundCard = New-StudioSettingsCard -Title 'Background & desktop' -Description 'Keep Session Recovery close without leaving windows open.' -Height 250
+$backgroundCard = New-StudioSettingsCard -Title 'Background & desktop' -Description 'Keep Session Recovery close without leaving windows open.' -Height 280
 $settingsFlow.Controls.Add($backgroundCard)
 $settingsCards.Add($backgroundCard)
 
 $toggleStartup = New-StudioToggle -X 20 -Y 76 -Checked $true
 $toggleStartup.AccessibleName = 'Start the background app with Windows'
 $backgroundCard.Controls.Add($toggleStartup)
-$startupLabel = New-StudioLabel -Text 'Start the background app with Windows' -X 76 -Y 80 -Width 360 -Height 20 -Font $script:FontBody -Color $script:P.Text
+$startupLabel = New-StudioLabel -Text 'Start the background app with Windows' -X 76 -Y 80 -Width 360 -Height 32 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($startupLabel)
-$startupHint = New-StudioLabel -Text 'Creates a shortcut in your Startup folder. No scheduled task or admin rights required.' -X 76 -Y 100 -Width 360 -Height 18 -Font $script:FontBodySmall -Color $script:P.Subtle
+$startupHint = New-StudioLabel -Text 'Creates a shortcut in your Startup folder. No scheduled task or admin rights required.' -X 76 -Y 116 -Width 360 -Height 32 -Font $script:FontBodySmall -Color $script:P.Subtle
 $backgroundCard.Controls.Add($startupHint)
 
-$toggleDesktop = New-StudioToggle -X 20 -Y 132 -Checked $true
+$toggleDesktop = New-StudioToggle -X 20 -Y 160 -Checked $true
 $toggleDesktop.AccessibleName = 'Show a Session Recovery icon on the desktop'
 $backgroundCard.Controls.Add($toggleDesktop)
-$desktopLabel = New-StudioLabel -Text 'Show a Session Recovery icon on the desktop' -X 76 -Y 136 -Width 360 -Height 20 -Font $script:FontBody -Color $script:P.Text
+$desktopLabel = New-StudioLabel -Text 'Show a Session Recovery icon on the desktop' -X 76 -Y 164 -Width 360 -Height 32 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($desktopLabel)
 
-$toggleNotifications = New-StudioToggle -X 20 -Y 188 -Checked $true
+$toggleNotifications = New-StudioToggle -X 20 -Y 208 -Checked $true
 $toggleNotifications.AccessibleName = 'Show tray notifications'
 $backgroundCard.Controls.Add($toggleNotifications)
-$notificationsLabel = New-StudioLabel -Text 'Show tray notifications' -X 76 -Y 192 -Width 300 -Height 20 -Font $script:FontBody -Color $script:P.Text
+$notificationsLabel = New-StudioLabel -Text 'Show tray notifications' -X 76 -Y 212 -Width 300 -Height 20 -Font $script:FontBody -Color $script:P.Text
 $backgroundCard.Controls.Add($notificationsLabel)
-$notificationsHint = New-StudioLabel -Text 'Automatic snapshots stay silent. Manual tray actions and errors can still notify.' -X 76 -Y 212 -Width 420 -Height 18 -Font $script:FontBodySmall -Color $script:P.Subtle
+$notificationsHint = New-StudioLabel -Text 'Automatic snapshots stay silent. Manual tray actions and errors can still notify.' -X 76 -Y 234 -Width 420 -Height 44 -Font $script:FontBodySmall -Color $script:P.Subtle
 $backgroundCard.Controls.Add($notificationsHint)
 
 $startNow = New-StudioButton -Text 'Start background now' -X 470 -Y 74 -Width 300 -Height 34 -Glyph ([string][char]0xE768)
@@ -4172,6 +4407,11 @@ function Load-StudioSettings {
 
 function Save-StudioSettings {
     try {
+        # Commit any text still being typed into a numeric field before
+        # reading .Value; Ctrl+S does not move focus first.
+        foreach ($box in @($numInterval, $numKeep, $numDays, $numMaxAge, $numLookback)) {
+            if ($null -ne $box) { try { $box.Commit() } catch { } }
+        }
         $config = Get-SRConfig
         $config.snapshotIntervalMinutes = [int]$numInterval.Value
         $config.keepSnapshots = [int]$numKeep.Value
@@ -4228,6 +4468,7 @@ function Save-StudioSettings {
             # English to the new language, mirror the layout for RTL, and
             # refresh the dynamic labels.
             Initialize-StudioLanguage -Language $selectedLanguage -Root $form
+            Update-StudioAccessibleNames
             Refresh-StudioData
             Show-StudioPage -Name $script:CurrentPage -Force
         }
@@ -4303,6 +4544,15 @@ function Layout-StudioSettings {
     $settingsBar.Top = $settingsPage.ClientSize.Height - 70
     $settingsBar.Width = $settingsPage.ClientSize.Width
     [void](Set-StudioVerticalStack -Panel $flow -Cards $settingsCards -Padding 24 -BottomPadding 82 -MinWidth 620)
+    # The background card keeps its action buttons in a right column. Give
+    # the labels the remaining width and let them wrap, otherwise their
+    # transparent boxes repaint the buttons at the minimum window size.
+    $backgroundCard.PerformLayout()
+    $bgButtonLeft = $startNow.Left
+    $bgTextWidth = [Math]::Max(220, $bgButtonLeft - 76 - 20)
+    foreach ($bgLabel in @($startupLabel, $startupHint, $desktopLabel, $notificationsLabel, $notificationsHint)) {
+        $bgLabel.Width = $bgTextWidth
+    }
     $settingsSave.Left = $settingsPage.ClientSize.Width - 184
     $settingsReset.Left = $settingsSave.Left - 150
     $settingsStatus.Width = [Math]::Max(200, $settingsReset.Left - 48)
@@ -4331,6 +4581,12 @@ $script:Ui.DiagHealthTitle = $diagHealthTitle
 $diagHealthDetail = New-StudioLabel -Text (T 'ReadingStatus' 'Reading local status...') -X 20 -Y 122 -Width 520 -Height 34 -Font $script:FontBodySmall -Color $script:P.Muted
 $diagHealthCard.Controls.Add($diagHealthDetail)
 $script:Ui.DiagHealthDetail = $diagHealthDetail
+# Keep the card's description label addressable. The first layout used to find
+# it by its Right anchor and then remove that anchor, so later layouts could
+# never resize it and it overlapped the score ring at the minimum width.
+$script:Ui.DiagHealthDescription = @($diagHealthCard.Controls | Where-Object {
+    $_ -is [System.Windows.Forms.Label] -and $_.Top -eq 38
+}) | Select-Object -First 1
 
 $diagRing = New-Object SessionRecovery.Studio.StudioRing
 $diagRing.Location = New-Object System.Drawing.Point(640, 20)
@@ -4353,22 +4609,22 @@ $diagRefresh.Add_Click({ Refresh-StudioDiagnostics })
 $diagHealthCard.Controls.Add($diagRefresh)
 $script:Ui.DiagRefresh = $diagRefresh
 
-$diagDrillCard = New-StudioSettingsCard -Title (T 'DiagDrillTitle' 'Recovery drill') -Description (T 'DiagDrillDesc' 'Checks the newest snapshot without launching anything.') -Height 196 -WrapDescription
+$diagDrillCard = New-StudioSettingsCard -Title (T 'DiagDrillTitle' 'Recovery drill') -Description (T 'DiagDrillDesc' 'Checks the newest snapshot without launching anything.') -Height 246 -WrapDescription
 $diagFlow.Controls.Add($diagDrillCard)
 $diagDrillSummary = New-StudioLabel -Text (T 'DiagDrillNotRun' 'Run the drill to see what would come back.') -X 20 -Y 78 -Width 700 -Height 38 -Font $script:FontBody -Color $script:P.Text
 $diagDrillSummary.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagDrillCard.Controls.Add($diagDrillSummary)
 $script:Ui.DiagDrillSummary = $diagDrillSummary
-$diagDrillDetail = New-StudioLabel -Text '' -X 20 -Y 116 -Width 700 -Height 42 -Font $script:FontBodySmall -Color $script:P.Muted
+$diagDrillDetail = New-StudioLabel -Text '' -X 20 -Y 116 -Width 700 -Height 84 -Font $script:FontBodySmall -Color $script:P.Muted
 $diagDrillDetail.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagDrillCard.Controls.Add($diagDrillDetail)
 $script:Ui.DiagDrillDetail = $diagDrillDetail
-$diagDrillRun = New-StudioButton -Text (T 'DiagDrillRun' 'Run recovery drill') -X 360 -Y 154 -Width 200 -Height 32 -Primary -Glyph ''
+$diagDrillRun = New-StudioButton -Text (T 'DiagDrillRun' 'Run recovery drill') -X 360 -Y 206 -Width 200 -Height 32 -Primary -Glyph ''
 $diagDrillRun.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagDrillRun.Add_Click({ Run-StudioRecoveryDrill })
 $diagDrillCard.Controls.Add($diagDrillRun)
 $script:Ui.DiagDrillRun = $diagDrillRun
-$diagDrillVerify = New-StudioButton -Text (T 'DiagDrillVerify' 'Verify snapshots') -X 572 -Y 154 -Width 188 -Height 32 -Glyph ''
+$diagDrillVerify = New-StudioButton -Text (T 'DiagDrillVerify' 'Verify snapshots') -X 572 -Y 206 -Width 188 -Height 32 -Glyph ''
 $diagDrillVerify.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagDrillVerify.Add_Click({ Verify-StudioSnapshots })
 $diagDrillCard.Controls.Add($diagDrillVerify)
@@ -4379,10 +4635,12 @@ $diagFlow.Controls.Add($diagChecksCard)
 $diagCheckFlow = New-Object System.Windows.Forms.FlowLayoutPanel
 $diagCheckFlow.Location = New-Object System.Drawing.Point(20, 60)
 $diagCheckFlow.Size = New-Object System.Drawing.Size(760, 154)
-$diagCheckFlow.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+# The checks are part of the page, not a second scrolling window. The card
+# grows to fit every row so the wheel always scrolls the Diagnostics page.
+$diagCheckFlow.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $diagCheckFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::TopDown
 $diagCheckFlow.WrapContents = $false
-$diagCheckFlow.AutoScroll = $true
+$diagCheckFlow.AutoScroll = $false
 $diagCheckFlow.BackColor = $script:P.Card
 $diagChecksCard.Controls.Add($diagCheckFlow)
 $script:Ui.DiagCheckFlow = $diagCheckFlow
@@ -4464,6 +4722,7 @@ function Update-StudioRestoreHistory {
     $items = @($Entries | Where-Object { $null -ne $_ } | Select-Object -First 5)
     $diagHistoryFlow.SuspendLayout()
     try {
+        foreach ($control in @($diagHistoryFlow.Controls)) { $control.Dispose() }
         $diagHistoryFlow.Controls.Clear()
         foreach ($entry in $items) {
             $row = New-StudioCard -X 0 -Y 0 -Width 600 -Height 54 -Fill $script:P.CardAlt -Border $script:P.BorderSoft -Radius 10
@@ -4524,18 +4783,19 @@ function Update-StudioRestoreHistory {
     }
 }
 
-$diagStorageCard = New-StudioSettingsCard -Title (T 'DiagStorageHealth' 'Storage health') -Description (T 'DiagStorageDesc' 'Unreadable snapshots, orphaned thumbnails and leftover temporary files are found here. Everything stays local.') -Height 196 -WrapDescription
+$diagStorageCard = New-StudioSettingsCard -Title (T 'DiagStorageHealth' 'Storage health') -Description (T 'DiagStorageDesc' 'Unreadable snapshots, orphaned thumbnails and leftover temporary files are found here. Everything stays local.') -Height 210 -WrapDescription
 $diagFlow.Controls.Add($diagStorageCard)
 
 $diagStorageTitle = New-StudioLabel -Text (T 'CheckingWord' 'Checking...') -X 20 -Y 76 -Width 520 -Height 24 -Font $script:FontSemiboldLarge -Color $script:P.Text
 $diagStorageCard.Controls.Add($diagStorageTitle)
 $script:Ui.DiagStorageTitle = $diagStorageTitle
-$diagStorageDetail = New-StudioLabel -Text '' -X 20 -Y 104 -Width 520 -Height 52 -Font $script:FontBodySmall -Color $script:P.Muted
+$diagStorageDetail = New-StudioLabel -Text '' -X 20 -Y 104 -Width 520 -Height 58 -Font $script:FontBodySmall -Color $script:P.Muted
 $diagStorageCard.Controls.Add($diagStorageDetail)
 $script:Ui.DiagStorageDetail = $diagStorageDetail
-$diagStorageHint = New-StudioLabel -Text (T 'StorageQuarantineHint' 'Unreadable files are moved to the quarantine folder, not deleted.') -X 20 -Y 156 -Width 520 -Height 18 -Font $script:FontBodySmall -Color $script:P.Subtle
+$diagStorageHint = New-StudioLabel -Text (T 'StorageQuarantineHint' 'Unreadable files are moved to the quarantine folder, not deleted.') -X 20 -Y 166 -Width 520 -Height 18 -Font $script:FontBodySmall -Color $script:P.Subtle
 $diagStorageCard.Controls.Add($diagStorageHint)
 $diagStorageCleanup = New-StudioButton -Text (T 'StorageCleanup' 'Clean up') -X 560 -Y 76 -Width 180 -Height 34 -Glyph ([string][char]0xE74D)
+$diagStorageCleanup.Enabled = $false
 $diagStorageCleanup.Add_Click({
     $answer = [System.Windows.Forms.MessageBox]::Show(
         (T 'StorageCleanupText' 'Apply your retention settings and remove orphaned thumbnails and temporary files? Unreadable snapshots are moved to a quarantine folder.'),
@@ -4711,16 +4971,27 @@ function Format-StudioTimelineText {
 function Update-StudioTimeline {
     if (-not $script:Ui.DiagTimeline) { return }
     try {
-        $entries = @(Get-SRRecoveryTimeline -Days 30 -MaxEvents 40)
+        $entries = if ($null -ne $script:DiagnosticsTimeline) {
+        @($script:DiagnosticsTimeline)
+    } else {
+        @(Get-SRRecoveryTimeline -Days 30 -MaxEvents 40)
+    }
         $text = Format-StudioTimelineText -Entries $entries
         $prefix = @()
         if ($null -ne $script:Diagnostics -and $null -ne $script:Diagnostics.CrashInsight) {
             $crash = $script:Diagnostics.CrashInsight
             if ([bool]$crash.IsRecent) {
                 if ([bool]$crash.Available) {
-                    $prefix += ((T 'CrashRecoveryPoint' 'Last crash: recovery point up to {0} minute(s) before it (event time written at next boot).') -f [int][Math]::Round([double]$crash.LossMinutes))
+                    $recoveryAt = $null
+                    try { if ($null -ne $crash.RecoveryPointAt) { $recoveryAt = [datetime]$crash.RecoveryPointAt } } catch { }
+                    if ($null -ne $recoveryAt) {
+                        # The loss is exposed as an upper-bound minute count.
+                        # A saved-at timestamp is both kinder to read and more
+                        # precise than "53918 minute(s) before it".
+                        $prefix += ((T 'CrashRecoveryPoint' 'Last crash: newest recovery point saved {0}.') -f (Format-StudioDate -Date $recoveryAt -Format 'MMM d, HH:mm'))
+                    }
                 } elseif ([string]$crash.Reason -eq 'NoSnapshotBeforeCrash') {
-                    $prefix += (T 'CrashNoRecoveryPoint' 'Last crash: no snapshot before it (event time written at next boot).')
+                    $prefix += (T 'CrashNoRecoveryPoint' 'Last crash: no snapshot before it.')
                 }
             }
         }
@@ -4758,6 +5029,7 @@ $diagOpenLogs.Add_Click({ Open-StudioPath (Get-SRLogDirectory) })
 $diagLogCard.Controls.Add($diagOpenLogs)
 $diagCopy = New-StudioButton -Text (T 'BtnCopyReport' 'Copy report') -X 200 -Y 252 -Width 132 -Height 32 -Glyph ''
 $diagCopy.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left
+$diagCopy.Enabled = $false
 $diagCopy.Add_Click({
     try {
         [System.Windows.Forms.Clipboard]::SetText([string]$script:DiagnosticsReport)
@@ -4767,6 +5039,25 @@ $diagCopy.Add_Click({
     }
 })
 $diagLogCard.Controls.Add($diagCopy)
+$script:Ui.DiagCopy = $diagCopy
+
+$diagSaveReport = New-StudioButton -Text (T 'BtnSaveReport' 'Save report') -X 340 -Y 252 -Width 190 -Height 32 -Glyph ([string][char]0xE74E)
+$diagSaveReport.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left
+$diagSaveReport.Enabled = $false
+$diagSaveReport.Add_Click({
+    if ([string]::IsNullOrWhiteSpace([string]$script:DiagnosticsReport)) { return }
+    try {
+        $logDirectory = Get-SRLogDirectory
+        if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
+        $path = Join-Path $logDirectory ('diagnostics-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+        [System.IO.File]::WriteAllText($path, [string]$script:DiagnosticsReport, (New-Object System.Text.UTF8Encoding($true)))
+        Show-StudioToast ((T 'ToastReportSaved' 'Diagnostics report saved to {0}.') -f $path) $script:P.Green
+    } catch {
+        Show-StudioToast ((T 'ToastReportSaveFailed' 'Could not save the report: {0}') -f $_.Exception.Message) $script:P.Red
+    }
+})
+$diagLogCard.Controls.Add($diagSaveReport)
+$script:Ui.DiagSaveReport = $diagSaveReport
 
 $diagnosticsPage.Add_Resize({ Layout-StudioDiagnostics })
 
@@ -4812,10 +5103,14 @@ function Add-StudioDiagnosticRow {
     $row.Controls.Add($icon)
     $message = $Text
     if (-not [string]::IsNullOrWhiteSpace($Detail)) { $message += '  —  ' + $Detail }
-    $label = New-StudioLabel -Text $message -X 28 -Y 2 -Width ($row.Width - 32) -Height 20 -Font $script:FontBodySmall -Color $script:P.Text
+    # A long absolute path is one unbreakable word to GDI. Insert a zero-width
+    # break after each separator so the row wraps the path instead of clipping
+    # its tail.
+    $displayMessage = [regex]::Replace($message, '([\\/])', ('$1' + [string][char]0x200B))
+    $label = New-StudioLabel -Text $displayMessage -X 28 -Y 2 -Width ($row.Width - 32) -Height 20 -Font $script:FontBodySmall -Color $script:P.Text
     $label.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
     $row.Controls.Add($label)
-    $row.Tag = $message
+    $row.Tag = $displayMessage
     Update-StudioDiagnosticRowLayout -Row $row
     [void]$script:Ui.DiagCheckFlow.Controls.Add($row)
     $script:DiagnosticRows += $row
@@ -4846,7 +5141,9 @@ function Show-StudioDiagnosticsLoading {
         $script:DiagnosticRows += $row
     }
     $script:Ui.DiagBrowserLabel.Text = (T 'BrowsersChecking' 'Checking installed browsers...')
-    $script:Ui.DiagLogText.Text = (T 'LogReading' 'Reading recent activity...')
+    if ([string]::IsNullOrWhiteSpace([string]$script:Ui.DiagLogText.Text)) {
+        $script:Ui.DiagLogText.Text = (T 'LogReading' 'Reading recent activity...')
+    }
 }
 
 function Render-StudioDiagnostics {
@@ -4857,6 +5154,13 @@ function Render-StudioDiagnostics {
         if ($null -eq $diag) { throw 'Diagnostics returned no data.' }
         $script:Diagnostics = $diag
         $script:DiagnosticsDirty = $false
+        $script:DiagnosticsTimeline = $null
+        try {
+            $timelineProperty = $diag.PSObject.Properties['Timeline']
+            if ($null -ne $timelineProperty -and $null -ne $timelineProperty.Value) {
+                $script:DiagnosticsTimeline = @($timelineProperty.Value)
+            }
+        } catch { }
         $interval = [Math]::Max(1, [int]$script:Config.snapshotIntervalMinutes)
         $age = $null
         if ($null -ne $diag.LatestSnapshotAgeMinutes) { $age = [double]$diag.LatestSnapshotAgeMinutes }
@@ -5000,12 +5304,31 @@ function Render-StudioDiagnostics {
         }
 
         $logPath = [string]$diag.LogPath
+        $logBox = $script:Ui.DiagLogText
+        $logFirst = 0
+        $logCount = 0
+        try {
+            $logFirst = [SessionRecovery.Studio.StudioNative]::GetFirstVisibleLine($logBox)
+            $logCount = [SessionRecovery.Studio.StudioNative]::GetLineCount($logBox)
+        } catch { }
+        $logVisible = [Math]::Max(4, [int]($logBox.ClientSize.Height / 14))
+        $logAtBottom = ($logCount -le 0 -or ($logFirst + $logVisible) -ge $logCount)
         if (Test-Path -LiteralPath $logPath) {
             $log = @(Get-Content -LiteralPath $logPath -Tail 160 -ErrorAction SilentlyContinue)
-            $script:Ui.DiagLogText.Text = ($log -join "`r`n")
+            $logBox.Text = ($log -join "`r`n")
         } else {
-            $script:Ui.DiagLogText.Text = (T 'NoLogYet' 'No log file yet. Once a snapshot or restore runs, activity appears here.')
+            $logBox.Text = (T 'NoLogYet' 'No log file yet. Once a snapshot or restore runs, activity appears here.')
         }
+        try {
+            if ($logAtBottom) { [SessionRecovery.Studio.StudioNative]::ScrollToBottom($logBox) }
+            elseif ($logFirst -gt 0) {
+                # EM_LINESCROLL moves by a delta. Reassigning identical text
+                # already preserves the line, so only scroll the difference.
+                $newFirst = [SessionRecovery.Studio.StudioNative]::GetFirstVisibleLine($logBox)
+                $delta = $logFirst - $newFirst
+                if ($delta -ne 0) { [SessionRecovery.Studio.StudioNative]::ScrollToLine($logBox, $delta) }
+            }
+        } catch { }
         $script:DiagnosticsReport = @(
             'Session Recovery diagnostics',
             'Generated: ' + $diag.GeneratedAt,
@@ -5023,8 +5346,13 @@ function Render-StudioDiagnostics {
             ((T 'DiagShutdownSnapshots' 'Shutdown snapshots') + ': ' + $shutdownSnapshotDetail),
             'Log: ' + $diag.LogPath
         ) -join "`r`n"
+        if ($script:Ui.DiagSaveReport) { $script:Ui.DiagSaveReport.Enabled = $true }
+        if ($script:Ui.DiagCopy) { $script:Ui.DiagCopy.Enabled = $true }
         Update-StudioInsights
         Layout-StudioDiagnostics
+        if ($script:DiagScrollBeforeRefresh -gt 0) {
+            try { $script:Ui.DiagFlow.AutoScrollPosition = New-Object System.Drawing.Point(0, $script:DiagScrollBeforeRefresh) } catch { }
+        }
     } catch {
         $script:Ui.DiagHealthTitle.Text = (T 'DiagFailed' 'Diagnostics could not run')
         $script:Ui.DiagHealthTitle.ForeColor = $script:P.Red
@@ -5050,13 +5378,20 @@ function Start-StudioDiagnosticsRefresh {
     $script:DiagnosticsDirty = $true
     $script:DiagnosticsLoading = $true
     $script:DiagStartedAt = Get-Date
+    try { $script:DiagScrollBeforeRefresh = [Math]::Abs($script:Ui.DiagFlow.AutoScrollPosition.Y) } catch { $script:DiagScrollBeforeRefresh = 0 }
+    $script:DiagnosticsReport = ''
+    if ($script:Ui.DiagSaveReport) { $script:Ui.DiagSaveReport.Enabled = $false }
+    if ($script:Ui.DiagCopy) { $script:Ui.DiagCopy.Enabled = $false }
+    if ($script:Ui.DiagStorageCleanup) { $script:Ui.DiagStorageCleanup.Enabled = $false }
     $script:DiagTitleBase = (T 'CheckingHealth' 'Checking local health')
     $script:Ui.DiagHealthTitle.Text = $script:DiagTitleBase
     $script:Ui.DiagHealthTitle.ForeColor = $script:P.Text
     $script:Ui.DiagHealthDetail.Text = (T 'ReadingChecks' 'Reading snapshots, tasks and browser information in the background.')
     $script:Ui.DiagRing.Value = 8
     $script:Ui.DiagRing.CenterText = '...'
-    if ($script:Ui.DiagRefresh) { $script:Ui.DiagRefresh.Enabled = $false }
+    # Keep the button enabled. Disabling the focused button makes WinForms move
+    # focus to the first control and scroll the page to the top.
+    if ($script:Ui.DiagRefresh) { $script:Ui.DiagRefresh.Enabled = $true }
     Show-StudioDiagnosticsLoading
 
     # Keep the wait visibly alive: sweep the health ring and cycle the dots,
@@ -5099,7 +5434,12 @@ function Start-StudioDiagnosticsRefresh {
             if (-not (Get-Module -Name SessionRecovery -ErrorAction SilentlyContinue)) {
                 Import-Module $modulePath -Force -ErrorAction Stop | Out-Null
             }
-            Get-SRDiagnostics | ConvertTo-Json -Depth 10 -Compress
+            $diag = Get-SRDiagnostics
+            try {
+                $timeline = @(Get-SRRecoveryTimeline -Days 30 -MaxEvents 40)
+                $diag | Add-Member -NotePropertyName Timeline -NotePropertyValue $timeline -Force
+            } catch { }
+            $diag | ConvertTo-Json -Depth 10 -Compress
         } -Arguments @($modulePath)
     } catch {
         $script:DiagnosticsLoading = $false
@@ -5145,9 +5485,44 @@ function Complete-StudioDiagnosticsWorker {
     }
 }
 
+function Resize-StudioDiagnosticChecks {
+    # The checks are a single vertical page section, not a nested scrolling
+    # list. Size the flow to the real height of its rows (wrapped rows can be
+    # taller than 24 px) and let the page own the scrollbar.
+    param([int]$CardWidth = 0)
+    $flow = $script:Ui.DiagCheckFlow
+    if ($null -eq $flow) { return $false }
+    if ($CardWidth -gt 0) { $flow.Width = [Math]::Max(200, $CardWidth - 40) }
+    if (@($script:DiagnosticRows).Count -eq 0) {
+        # Keep the loading-state card roomy: the three "checking" rows are
+        # added after this layout pass and must not be clipped.
+        $flow.Height = 154
+        if ($diagChecksCard.Height -ne 230) { $diagChecksCard.Height = 230; return $true }
+        return $false
+    }
+    $contentHeight = 0
+    foreach ($row in @($script:DiagnosticRows)) {
+        if ($null -eq $row -or $row.IsDisposed) { continue }
+        $row.Width = [Math]::Max(200, $flow.ClientSize.Width - 8)
+        Update-StudioDiagnosticRowLayout -Row $row
+        $contentHeight += $row.Height + $row.Margin.Top + $row.Margin.Bottom
+    }
+    $flow.Height = [Math]::Max(48, $contentHeight + 4)
+    $wantedHeight = 60 + $flow.Height + 20
+    if ($diagChecksCard.Height -eq $wantedHeight) { return $false }
+    $diagChecksCard.Height = $wantedHeight
+    return $true
+}
+
 function Layout-StudioDiagnostics {
     if (-not $script:Ui.DiagFlow) { return }
+    [void](Resize-StudioDiagnosticChecks)
     $width = Set-StudioVerticalStack -Panel $script:Ui.DiagFlow -Cards @($diagHealthCard, $diagDrillCard, $diagChecksCard, $diagHistoryCard, $diagStorageCard, $diagInsightsCard, $diagTimelineCard, $diagBrowserCard, $diagLogCard) -Padding 24 -BottomPadding 24 -MinWidth 620
+    # A narrower window can wrap check rows onto a second line, which changes
+    # the card height; stack once more so the cards below follow it.
+    if (Resize-StudioDiagnosticChecks -CardWidth $width) {
+        $width = Set-StudioVerticalStack -Panel $script:Ui.DiagFlow -Cards @($diagHealthCard, $diagDrillCard, $diagChecksCard, $diagHistoryCard, $diagStorageCard, $diagInsightsCard, $diagTimelineCard, $diagBrowserCard, $diagLogCard) -Padding 24 -BottomPadding 24 -MinWidth 620
+    }
     # Ring at the right edge, with the Run checks button beneath it. The
     # headline and description may use the full width beside the ring, so
     # every translated headline still fits on one line. The detail summary
@@ -5160,19 +5535,12 @@ function Layout-StudioDiagnostics {
     $fullTextWidth = [Math]::Max(200, $diagRing.Left - 40)
     $diagHealthTitle.Width = $fullTextWidth
     $diagHealthDetail.Width = $textWidth
-    # The health card's static description is anchored left/right by the
-    # card helper; detach the right anchor so the ring's width is genuinely
-    # reserved.
-    $healthDescription = $null
-    foreach ($child in @($diagHealthCard.Controls)) {
-        if ($child -is [System.Windows.Forms.Label] -and (($child.Anchor -band [System.Windows.Forms.AnchorStyles]::Right) -eq [System.Windows.Forms.AnchorStyles]::Right)) {
-            $healthDescription = $child
-            break
-        }
-    }
-    if ($null -ne $healthDescription) {
-        $healthDescription.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left
-        $healthDescription.Width = $fullTextWidth
+    # The health card's static description is anchored left/right by the card
+    # helper; detach the right anchor so the ring's width is genuinely
+    # reserved, and keep the reference so every resize updates it.
+    if ($null -ne $script:Ui.DiagHealthDescription) {
+        $script:Ui.DiagHealthDescription.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left
+        $script:Ui.DiagHealthDescription.Width = $fullTextWidth
     }
     $diagHealthTitle.Top = 76
     $diagHealthDetail.Top = 140
@@ -5180,8 +5548,8 @@ function Layout-StudioDiagnostics {
     $diagDrillDetail.Width = [Math]::Max(200, $width - 40)
     $diagDrillVerify.Left = $width - $diagDrillVerify.Width - 20
     $diagDrillRun.Left = $diagDrillVerify.Left - $diagDrillRun.Width - 12
-    $diagDrillRun.Top = 154
-    $diagDrillVerify.Top = 154
+    $diagDrillRun.Top = 206
+    $diagDrillVerify.Top = 206
     $insightWidth = [Math]::Max(200, $width - 40)
     $halfWidth = [Math]::Max(180, [int](($insightWidth - 16) / 2))
     $diagInsightSummary.Width = $insightWidth
@@ -5207,17 +5575,21 @@ function Layout-StudioDiagnostics {
         $headlineLabel.Width = [Math]::Max(120, $undoButton.Left - 26)
         $detailLabel.Width = [Math]::Max(120, $undoButton.Left - 26)
     }
-    $diagStorageTitle.Width = [Math]::Max(200, $width - 40)
-    $diagStorageDetail.Width = [Math]::Max(200, $width - 40)
-    $diagStorageHint.Width = [Math]::Max(200, $width - 40)
     $diagStorageCleanup.Left = $width - $diagStorageCleanup.Width - 20
-    $diagStorageCleanup.Top = [Math]::Max(76, $diagStorageCard.Height - 58)
+    $diagStorageCleanup.Top = 76
+    # Keep the title/summary/hint clear of the button column; these labels are
+    # transparent, so an overlap would repaint the button's lower half away.
+    $storageTextWidth = [Math]::Max(200, $diagStorageCleanup.Left - 40)
+    $diagStorageTitle.Width = $storageTextWidth
+    $diagStorageDetail.Width = $storageTextWidth
+    $diagStorageHint.Width = $storageTextWidth
     $diagTimelineLabel.Width = [Math]::Max(200, $width - 40)
     $diagBrowserLabel.Width = [Math]::Max(200, $width - 40)
     $diagLogText.Width = [Math]::Max(200, $width - 40)
     $diagLogText.Height = [Math]::Max(100, $diagLogCard.Height - 130)
     $diagOpenLogs.Top = $diagLogCard.Height - 42
     $diagCopy.Top = $diagLogCard.Height - 42
+    if ($script:Ui.DiagSaveReport) { $script:Ui.DiagSaveReport.Top = $diagLogCard.Height - 42 }
     foreach ($row in $script:DiagnosticRows) {
         $row.Width = [Math]::Max(200, $diagCheckFlow.ClientSize.Width - 8)
         Update-StudioDiagnosticRowLayout -Row $row
@@ -5504,7 +5876,7 @@ $aboutName = New-StudioLabel -Text 'Session Recovery' -X 106 -Y 22 -Width 520 -H
 $aboutHero.Controls.Add($aboutName)
 $aboutTagline = New-StudioLabel -Text (T 'SubAbout' 'Local, fast and private by design.') -X 108 -Y 62 -Width 520 -Height 20 -Font $script:FontBody -Color $script:P.Muted
 $aboutHero.Controls.Add($aboutTagline)
-$aboutVersion = New-StudioBadge -Text ((T 'AboutVersionCard' 'Version {0}') -f $script:AppVersion) -Width 148 -Height 24 -Fill $script:P.AccentSoft -TextColor $script:P.Accent
+$aboutVersion = New-StudioBadge -Text ((T 'AboutVersionCard' 'Version {0}') -f $script:AppVersion) -Width 148 -Height 24 -Fill $script:P.AccentSoft -TextColor $script:P.AccentInk
 $aboutVersion.Location = New-Object System.Drawing.Point(108, 92)
 $aboutHero.Controls.Add($aboutVersion)
 $script:Ui.AboutVersion = $aboutVersion
@@ -5515,7 +5887,13 @@ $aboutGithub.Add_Click({
     catch { Show-StudioToast ((T 'AboutCopyFail' 'Could not copy: {0}') -f $_.Exception.Message) $script:P.Red }
 })
 $aboutHero.Controls.Add($aboutGithub)
-$aboutCopy = New-StudioButton -Text (T 'AboutCopyVersion' 'Copy version info') -X 200 -Y 124 -Width 190 -Height 34 -Glyph ''
+$aboutWebsite = New-StudioButton -Text (T 'BtnWebsite' 'Website') -X 204 -Y 124 -Width 150 -Height 34 -Glyph ''
+$aboutWebsite.Add_Click({
+    try { Start-Process 'https://bilalmesk.github.io/session-recovery/' | Out-Null }
+    catch { }
+})
+$aboutHero.Controls.Add($aboutWebsite)
+$aboutCopy = New-StudioButton -Text (T 'AboutCopyVersion' 'Copy version info') -X 366 -Y 124 -Width 190 -Height 34 -Glyph ''
 $aboutCopy.Add_Click({
     try {
         $lines = @(
@@ -5576,6 +5954,7 @@ $aboutSystemLogs.Add_Click({ Open-StudioPath (Get-SRLogDirectory) })
 $aboutSystem.Controls.Add($aboutSystemLogs)
 $script:Ui.AboutSystemText = $aboutSystemText
 $script:Ui.AboutGithub = $aboutGithub
+$script:Ui.AboutWebsite = $aboutWebsite
 $script:Ui.AboutSystemOpen = $aboutSystemOpen
 $script:Ui.AboutSystemLogs = $aboutSystemLogs
 
@@ -5978,7 +6357,18 @@ function Layout-StudioSnapshots {
     # The empty-state text belongs to the list panel. Keep it inside the
     # splitter at the minimum window size instead of letting it run under the
     # detail card.
-    if ($script:Ui.SnapEmpty) { $script:Ui.SnapEmpty.Width = [Math]::Max(160, $listWidth - 36) }
+    if ($script:Ui.SnapEmpty) {
+        $emptyWidth = [Math]::Max(160, $listWidth - 36)
+        $script:Ui.SnapEmpty.Width = $emptyWidth
+        $script:Ui.SnapEmpty.Left = 18
+        if ($script:Ui.SnapEmptyIcon) {
+            $script:Ui.SnapEmptyIcon.Left = [Math]::Max(18, [int](($listWidth - $script:Ui.SnapEmptyIcon.Width) / 2))
+        }
+        if ($script:Ui.SnapEmptyCapture) {
+            $script:Ui.SnapEmptyCapture.Left = [Math]::Max(18, [int](($listWidth - $script:Ui.SnapEmptyCapture.Width) / 2))
+        }
+    }
+    Update-StudioDetailBadge
     if ($script:LastSnapFlowWidth -eq $rowWidth) { return }
     $script:LastSnapFlowWidth = $rowWidth
     if ($script:CurrentPage -eq 'Snapshots') {
@@ -6019,6 +6409,32 @@ function Layout-Studio {
     Layout-StudioSidebar
     Layout-StudioHeader
     if ($script:Pages.Contains($current)) { Layout-StudioPage -Name $current }
+    if ($script:Pages.Contains($current) -and -not $script:FormResizing) {
+        Update-StudioNativeChrome -Root $script:Pages[$current]
+    }
+}
+
+function Set-StudioTabOrder {
+    # Creation order is not reading order: a card built late can sit at the top
+    # of the page, and dynamic rows are appended after the header actions. Walk
+    # each visible container and assign TabIndex by visual position (top, then
+    # left). WinForms still honours the container hierarchy, so this only fixes
+    # the order inside each container.
+    param($Root)
+    if ($null -eq $Root) { return }
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($Root)
+    while ($stack.Count -gt 0) {
+        $container = $stack.Pop()
+        $children = @($container.Controls | Where-Object { $null -ne $_ -and $_.Visible })
+        $ordered = @($children | Sort-Object -Property @{ Expression = { $_.Top } }, @{ Expression = { $_.Left } }, @{ Expression = { $_.TabIndex } })
+        for ($index = 0; $index -lt $ordered.Count; $index++) {
+            try { $ordered[$index].TabIndex = $index } catch { }
+        }
+        foreach ($child in $ordered) {
+            if ($child.HasChildren) { $stack.Push($child) }
+        }
+    }
 }
 
 function Show-StudioPage {
@@ -6102,6 +6518,8 @@ function Show-StudioPage {
     # (workspaces, recent snapshots) did not exist when the page was shown.
     Add-StudioFocusKeepScroll -Root $target
     Add-StudioWheelForwardingToPages -Root $target
+    Update-StudioNativeChrome -Root $target
+    Set-StudioTabOrder -Root $target
     if ($firstShow) {
         # WinForms can scroll a fresh AutoScroll panel to the last control
         # that was added or focused. Reset after the page's own loading code so
@@ -6154,33 +6572,34 @@ function Test-StudioLayout {
             if (-not [string]::IsNullOrWhiteSpace($text) -or $typeName -like '*TextBox*' -or $typeName -like '*NumericUpDown*' -or $typeName -like '*ComboBox*' -or $typeName -like '*StatCard*' -or $typeName -like '*Ring*') {
                 $screenRect = $current.RectangleToScreen($current.ClientRectangle)
                 $formRect = $Root.RectangleToClient($screenRect)
-                # Controls scrolled out of an AutoScroll panel are clipped by
-                # the panel and not visible; auditing them reports phantom
-                # overlaps with neighbouring pages and bars.
-                $scrollClipped = $false
+                # Compare pops from the same scroll surface in content
+                # coordinates. This includes cards above or below the current
+                # viewport (the top/bottom screenshot passes each miss the
+                # middle of a long page) without creating cross-page phantom
+                # overlaps.
+                $scrollAncestor = $null
                 $walk = $current
                 while ($parents.ContainsKey($walk)) {
                     $ancestor = $parents[$walk]
-                    try {
-                        if ($ancestor.AutoScroll) {
-                            $ancestorRect = $Root.RectangleToClient($ancestor.RectangleToScreen($ancestor.ClientRectangle))
-                            if ($formRect.Bottom -gt ($ancestorRect.Bottom + 4) -or $formRect.Right -gt ($ancestorRect.Right + 4) -or
-                                $formRect.Top -lt ($ancestorRect.Top - 4) -or $formRect.Left -lt ($ancestorRect.Left - 4)) {
-                                $scrollClipped = $true
-                                break
-                            }
-                        }
-                    } catch { }
+                    if ($ancestor.AutoScroll) { $scrollAncestor = $ancestor; break }
                     $walk = $ancestor
                 }
-                if (-not $scrollClipped) {
-                    $textual.Add([pscustomobject]@{
-                        Control = $current
-                        Type    = $typeName
-                        Text    = $text
-                        Rect    = $formRect
-                    })
+                $contentRect = $formRect
+                if ($null -ne $scrollAncestor) {
+                    try {
+                        $contentRect = New-Object System.Drawing.Rectangle(
+                            ($formRect.X + [Math]::Abs($scrollAncestor.AutoScrollPosition.X)),
+                            ($formRect.Y + [Math]::Abs($scrollAncestor.AutoScrollPosition.Y)),
+                            $formRect.Width, $formRect.Height)
+                    } catch { }
                 }
+                $textual.Add([pscustomobject]@{
+                    Control = $current
+                    Type    = $typeName
+                    Text    = $text
+                    Rect    = $contentRect
+                    Group   = $scrollAncestor
+                })
             }
         }
     }
@@ -6205,6 +6624,7 @@ function Test-StudioLayout {
                 }
             }
             if ($contained) { continue }
+            if (-not [object]::ReferenceEquals($a.Group, $b.Group)) { continue }
             $r1 = $a.Rect; $r2 = $b.Rect
             $overlapWidth = [Math]::Min($r1.Right, $r2.Right) - [Math]::Max($r1.X, $r2.X)
             $overlapHeight = [Math]::Min($r1.Bottom, $r2.Bottom) - [Math]::Max($r1.Y, $r2.Y)
@@ -6263,7 +6683,7 @@ function Test-StudioLayout {
                 if ([string]::IsNullOrWhiteSpace($caption)) { continue }
                 $ringSize = [Math]::Min($control.Width, $control.Height)
                 $captionWidth = [Math]::Max(1, $ringSize - [int]$control.Thickness - 4)
-                $captionFont = New-Object System.Drawing.Font('Segoe UI', 7.5)
+                $captionFont = New-Object System.Drawing.Font('Segoe UI', 8.25)
                 $upper = $caption.ToUpperInvariant()
                 $measured = [System.Windows.Forms.TextRenderer]::MeasureText($upper, $captionFont, (New-Object System.Drawing.Size($captionWidth, [int]::MaxValue)), $wordBreak)
                 $single = [System.Windows.Forms.TextRenderer]::MeasureText($upper, $captionFont, (New-Object System.Drawing.Size([int]::MaxValue, 18)), $singleLine)
@@ -6278,9 +6698,9 @@ function Test-StudioLayout {
                 # real paint rectangles fit instead of letting long
                 # translations disappear behind an ellipsis.
                 $checks = @(
-                    @{ Name = 'title'; Text = [string]$control.Title; Font = (New-Object System.Drawing.Font('Segoe UI', 8)); Width = [Math]::Max(1, $control.Width - 70); Height = 30; Wrap = $true; Upper = $true },
+                    @{ Name = 'title'; Text = [string]$control.Title; Font = (New-Object System.Drawing.Font('Segoe UI', 8.25)); Width = [Math]::Max(1, $control.Width - 70); Height = 30; Wrap = $true; Upper = $true },
                     @{ Name = 'value'; Text = [string]$control.Value; Font = (New-Object System.Drawing.Font('Segoe UI Semibold', 20)); Width = [Math]::Max(1, $control.Width - 72); Height = 34; Wrap = $false; Upper = $false },
-                    @{ Name = 'detail'; Text = [string]$control.Detail; Font = (New-Object System.Drawing.Font('Segoe UI', 8.25)); Width = [Math]::Max(1, $control.Width - 36); Height = 36; Wrap = $true; Upper = $false }
+                    @{ Name = 'detail'; Text = [string]$control.Detail; Font = (New-Object System.Drawing.Font('Segoe UI', 8.5)); Width = [Math]::Max(1, $control.Width - 36); Height = 36; Wrap = $true; Upper = $false }
                 )
                 foreach ($check in $checks) {
                     if ([string]::IsNullOrWhiteSpace($check.Text)) { continue }
@@ -6340,6 +6760,40 @@ function New-StudioClientBitmap {
     }
 }
 
+function New-StudioScreenBitmap {
+    # A real on-screen capture. DrawToBitmap can silently skip custom-painted
+    # chrome (headers, card surfaces) on some pages, which makes a layout audit
+    # look green while the pixels are wrong. The opt-in live pass renders the
+    # window on the desktop and copies what the display actually shows, so a
+    # screenshot can be trusted as visual evidence.
+    param($Form)
+    $origin = $Form.PointToScreen([System.Drawing.Point]::Empty)
+    $size = $Form.ClientSize
+    $bitmap = New-Object System.Drawing.Bitmap($size.Width, $size.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($origin, [System.Drawing.Point]::Empty, $size, [System.Drawing.CopyPixelOperation]::SourceCopy)
+    } finally {
+        $graphics.Dispose()
+    }
+    return $bitmap
+}
+
+function New-StudioWindowBitmap {
+    # Includes the title bar, for verifying DWM dark-title-bar and rounded
+    # frame behaviour in live captures.
+    param($Form)
+    $bounds = $Form.Bounds
+    $bitmap = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size, [System.Drawing.CopyPixelOperation]::SourceCopy)
+    } finally {
+        $graphics.Dispose()
+    }
+    return $bitmap
+}
+
 function Test-StudioPaintCoverage {
     # DrawToBitmap can return a page with its cards missing entirely. The
     # geometry audit cannot see that, so sample just inside each card's top
@@ -6357,6 +6811,9 @@ function Test-StudioPaintCoverage {
             if ($null -ne $child) { $stack.Push($child) }
         }
         if (-not $current.Visible -or $current.Width -lt 60 -or $current.Height -lt 60) { continue }
+        # Decorative glyph tiles are painted chrome, not content cards; the
+        # DrawToBitmap gap is a known capture limitation and not a blank page.
+        if ([string]$current.Tag -eq 'studio-glyph') { continue }
         $isCard = $false
         $type = $current.GetType()
         while ($null -ne $type) {
@@ -6422,6 +6879,7 @@ $form.Add_ResizeBegin({
 })
 $form.Add_ResizeEnd({
     if ($script:FormResizing) {
+        if ($script:ResizeLayoutTimer) { $script:ResizeLayoutTimer.Stop() }
         $script:FormResizing = $false
         try { $form.ResumeLayout($true) } catch { }
         Layout-Studio
@@ -6429,7 +6887,30 @@ $form.Add_ResizeEnd({
     }
 })
 $form.Add_Resize({
-    if ($script:UiReady -and -not $script:FormResizing) { Layout-Studio }
+    if (-not $script:UiReady) { return }
+    if (-not $script:FormResizing) {
+        Layout-Studio
+        return
+    }
+    # Reflow at roughly 25 fps while the edge is being dragged, instead of
+    # freezing the content and snapping once on release. The form stays
+    # suspended between ticks so a single tick is still one layout pass.
+    if ($null -eq $script:ResizeLayoutTimer) {
+        $script:ResizeLayoutTimer = New-Object System.Windows.Forms.Timer
+        $script:ResizeLayoutTimer.Interval = 40
+        $script:ResizeLayoutTimer.Add_Tick({
+            $script:ResizeLayoutTimer.Stop()
+            if (-not $script:FormResizing -or -not $script:UiReady) { return }
+            try {
+                $form.ResumeLayout($false)
+                Layout-Studio
+            } finally {
+                try { $form.SuspendLayout() } catch { }
+            }
+            $form.Invalidate()
+        })
+    }
+    if (-not $script:ResizeLayoutTimer.Enabled) { $script:ResizeLayoutTimer.Start() }
 })
 $form.Add_KeyDown({
     param($sender, $eventArgs)
@@ -6440,6 +6921,23 @@ $form.Add_KeyDown({
         Refresh-StudioData
         if ($script:CurrentPage -eq 'Diagnostics') { Refresh-StudioDiagnostics }
         $eventArgs.SuppressKeyPress = $true
+    } elseif ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::PageDown -or $eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::PageUp) {
+        if (-not (Test-StudioTextInputFocus -Form $form)) {
+            $scrollMode = if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::PageDown) { 'PageDown' } else { 'PageUp' }
+            if (Scroll-StudioCurrentPage -Mode $scrollMode) { $eventArgs.SuppressKeyPress = $true }
+        }
+    } elseif (($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Home -or $eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::End) -and -not $eventArgs.Control) {
+        $focusedRow = $form.ActiveControl -is [SessionRecovery.Studio.StudioSnapshotRow]
+        if (-not $focusedRow -and -not (Test-StudioTextInputFocus -Form $form)) {
+            $scrollMode = if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Home) { 'Top' } else { 'Bottom' }
+            if (Scroll-StudioCurrentPage -Mode $scrollMode) { $eventArgs.SuppressKeyPress = $true }
+        }
+    } elseif ($eventArgs.Control -and ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Home -or $eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::End)) {
+        $focusedRow = $form.ActiveControl -is [SessionRecovery.Studio.StudioSnapshotRow]
+        if (-not $focusedRow -and -not (Test-StudioTextInputFocus -Form $form)) {
+            $scrollMode = if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Home) { 'Top' } else { 'Bottom' }
+            if (Scroll-StudioCurrentPage -Mode $scrollMode) { $eventArgs.SuppressKeyPress = $true }
+        }
     } elseif ($eventArgs.Control) {
         $map = @{
             'D1' = 'Dashboard'; 'D2' = 'Snapshots'; 'D3' = 'Workspaces'; 'D4' = 'Exclusions';
@@ -6448,6 +6946,9 @@ $form.Add_KeyDown({
         $keyName = [string]$eventArgs.KeyCode
         if ($map.ContainsKey($keyName)) {
             Show-StudioPage -Name $map[$keyName]
+            if ($script:NavButtons.ContainsKey($map[$keyName])) {
+                try { $script:NavButtons[$map[$keyName]].Focus() } catch { }
+            }
             $eventArgs.SuppressKeyPress = $true
         }
     }
@@ -6486,6 +6987,8 @@ $form.Add_Shown({
     } catch { }
     $script:UiReady = $true
     Layout-Studio
+    Update-StudioNativeChrome -Root $form
+    Set-StudioTabOrder -Root $form
     # Paint the shell first. Reading 100+ snapshots and laying out the first
     # page used to happen inside Shown, so the window stayed blank until all
     # of it finished. Defaults keep the first page safe to build, then the
@@ -6517,6 +7020,8 @@ $form.Add_FormClosing({
     if ($script:SnapshotSearchTimer) { try { $script:SnapshotSearchTimer.Stop(); $script:SnapshotSearchTimer.Dispose() } catch { } }
     if ($script:ToastTimer) { try { $script:ToastTimer.Stop(); $script:ToastTimer.Dispose() } catch { } }
     if ($script:CapturePollTimer) { try { $script:CapturePollTimer.Stop(); $script:CapturePollTimer.Dispose() } catch { } }
+    if ($script:ResizeLayoutTimer) { try { $script:ResizeLayoutTimer.Stop(); $script:ResizeLayoutTimer.Dispose() } catch { } }
+    if ($script:StudioTip) { try { $script:StudioTip.Dispose() } catch { } }
 })
 
 # Resume the containers suspended during construction. Doing this once, after
@@ -6535,12 +7040,23 @@ Enable-StudioDoubleBufferTree -Control $form
 
 # Translate the built UI once and mirror it for right-to-left languages.
 Initialize-StudioLanguage -Language $studioLanguage -Root $form
+Update-StudioAccessibleNames
 
 if (-not [string]::IsNullOrWhiteSpace($RenderDir)) {
     $script:RenderMode = $true
+    $script:RenderLive = ([string]$env:SESSIONRECOVERY_RENDER_LIVE -eq '1')
     $form.ShowInTaskbar = $false
-    $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-    $form.Location = New-Object System.Drawing.Point(-4000, -4000)
+    # Live mode is opt-in (SESSIONRECOVERY_RENDER_LIVE=1): the window is shown
+    # on the desktop and captured with CopyFromScreen, which is the only way to
+    # audit chrome that DrawToBitmap skips. The default stays headless.
+    if ($script:RenderLive) {
+        $form.ShowInTaskbar = $true
+        $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+        $form.TopMost = $true
+    } else {
+        $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $form.Location = New-Object System.Drawing.Point(-4000, -4000)
+    }
     # Optional render-time client size (WxH) for layout testing at other
     # window sizes, for example a maximized 1366x768 screen.
     if (-not [string]::IsNullOrWhiteSpace($env:SESSIONRECOVERY_RENDER_SIZE)) {
@@ -6600,15 +7116,51 @@ if (-not [string]::IsNullOrWhiteSpace($RenderDir)) {
                     [System.Windows.Forms.Application]::DoEvents()
                 }
             }
+        } elseif (-not [string]::IsNullOrWhiteSpace($env:SESSIONRECOVERY_RENDER_SCROLL_Y)) {
+            # Arbitrary scroll offset for visual checks of a specific card
+            # (for example the Diagnostics checks list) without taking over
+            # the desktop. Applies to the page's own scroll surface.
+            $scrollFlow = switch ($renderPage) {
+                'Snapshots' { $script:Ui.SnapFlow }
+                'Settings' { $script:Ui.SettingsFlow }
+                'Workspaces' { $script:Ui.WorkspacesFlow }
+                'RecoveryKit' { $script:Ui.KitFlow }
+                'Diagnostics' { $script:Ui.DiagFlow }
+                'About' { $script:Ui.AboutFlow }
+                default { $null }
+            }
+            if ($null -ne $scrollFlow) {
+                $scrollY = 0
+                [void][int]::TryParse([string]$env:SESSIONRECOVERY_RENDER_SCROLL_Y, [ref]$scrollY)
+                for ($attempt = 0; $attempt -lt 2; $attempt++) {
+                    $scrollFlow.AutoScrollPosition = New-Object System.Drawing.Point(0, [Math]::Max(0, $scrollY))
+                    [System.Windows.Forms.Application]::DoEvents()
+                    Start-Sleep -Milliseconds 80
+                }
+            }
         }
         # Let the paint queue settle before the capture. DrawToBitmap can
         # miss a custom-painted card on a scrolled AutoScroll panel.
         $form.Invalidate($true)
         $form.Update()
         [System.Windows.Forms.Application]::DoEvents()
-        $bitmap = New-StudioClientBitmap -Form $form
+        if ($script:RenderMode) { Update-StudioNativeChrome -Root $form }
+        if ($script:RenderLive) {
+            $form.Activate()
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 280
+            [System.Windows.Forms.Application]::DoEvents()
+            $bitmap = New-StudioScreenBitmap -Form $form
+        } else {
+            $bitmap = New-StudioClientBitmap -Form $form
+        }
         $renderPath = Join-Path $RenderDir ($renderPage + '.png')
         $bitmap.Save($renderPath, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($script:RenderLive -and [string]$env:SESSIONRECOVERY_RENDER_WINDOW -eq '1') {
+            $windowBitmap = New-StudioWindowBitmap -Form $form
+            try { $windowBitmap.Save((Join-Path $RenderDir ($renderPage + '.window.png')), [System.Drawing.Imaging.ImageFormat]::Png) }
+            finally { $windowBitmap.Dispose() }
+        }
         if (-not [string]::IsNullOrWhiteSpace($env:SESSIONRECOVERY_RENDER_CHECK)) {
             # Deterministic layout audit: overlapping visible text controls,
             # truncated labels/buttons and wrapped text that no longer fits.
@@ -6638,7 +7190,7 @@ if (-not [string]::IsNullOrWhiteSpace($RenderDir)) {
                 $nodeText = ''
                 $textProperty = $node.PSObject.Properties['Text']
                 if ($null -ne $textProperty) { $nodeText = ([string]$textProperty.Value -replace "`r`n", ' ') }
-                $treeLines.Add(('{0}{1} visible={2} bounds={3} text="{4}"' -f ('  ' * $depth), $node.GetType().FullName, $node.Visible, $localRect, $nodeText))
+                $treeLines.Add(('{0}{1} visible={2} enabled={3} bounds={4} text="{5}"' -f ('  ' * $depth), $node.GetType().FullName, $node.Visible, $node.Enabled, $localRect, $nodeText))
                 foreach ($child in @($node.Controls)) {
                     if ($null -ne $child) { $treeStack.Push(@($child, $depth + 1)) }
                 }
@@ -6646,6 +7198,7 @@ if (-not [string]::IsNullOrWhiteSpace($RenderDir)) {
             [System.IO.File]::WriteAllLines($treePath, $treeLines)
         }
     }
+    if ($script:RenderLive) { $form.TopMost = $false }
     $form.Close()
     $form.Dispose()
     return

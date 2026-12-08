@@ -181,7 +181,7 @@ Describe 'String tables' {
             'RestoreNoTargets', 'RestoreNotChecked', 'RestoreCheckFailed', 'RestoreHistoryVerified',
             'RestoreHistoryNoProcessTargets', 'RestoreHistoryNotChecked', 'FindingNoSnapshots',
             'FindingCorruptLatest', 'FindingSnapshotWarning', 'FindingStaleSnapshot',
-            'FindingVeryStaleSnapshot', 'FindingBeyondRestoreAge', 'FindingPaused',
+            'FindingVeryStaleSnapshot', 'FindingVeryStaleSnapshotDays', 'FindingBeyondRestoreAge', 'FindingPaused',
             'FindingBackgroundStopped', 'FindingConfigInvalid', 'FindingStorageIssues',
             'FindingLowDisk', 'FindingLowDiskCritical', 'FindingLastRestoreFailed',
             'FindingRestoreIncomplete', 'FindingNoRestoreTest', 'DiagDrillReadyWarnings',
@@ -191,7 +191,8 @@ Describe 'String tables' {
             'DrillReasonMissingFolder', 'DrillReasonMissingBrowserExecutable', 'DrillReasonNoTabsCaptured',
             'DrillReasonMissingWorkspaceFolder', 'DrillReasonTerminalMissing', 'DrillReasonRemoteClientMissing',
             'DrillReasonSnapshotTooOld', 'DrillReasonAllApplicationsMissing', 'DrillReasonNoRestorableTargets',
-            'DrillReasonNoReadableSnapshot', 'DrillReasonSnapshotStructureProblem', 'DrillReasonImportedSnapshot')
+            'DrillReasonNoReadableSnapshot', 'DrillReasonSnapshotStructureProblem', 'DrillReasonImportedSnapshot',
+            'BtnSaveReport', 'ToastReportSaved', 'ToastReportSaveFailed')
         foreach ($language in @('en', 'ar', 'fr', 'es', 'de', 'pt', 'ru', 'zh', 'tr')) {
             $strings = Get-SRStrings -Language $language
             foreach ($key in $keys) {
@@ -199,7 +200,7 @@ Describe 'String tables' {
             }
             foreach ($key in @('DiagDrillReady', 'DiagDrillNotReady', 'DiagDrillMissing', 'DiagVerifyResult',
                     'CrashRecoveryPoint', 'RestoreVerified', 'RestoreHistoryVerified', 'FindingStaleSnapshot',
-                    'FindingVeryStaleSnapshot', 'FindingBeyondRestoreAge', 'FindingStorageIssues',
+                    'FindingVeryStaleSnapshot', 'FindingVeryStaleSnapshotDays', 'FindingBeyondRestoreAge', 'FindingStorageIssues',
                     'FindingLowDisk', 'FindingLowDiskCritical', 'FindingRestoreIncomplete',
                     'DiagDrillReadyWarnings', 'DiagDrillDocumentsMissing')) {
                 $strings[$key] | Should -Match '\{0\}' -Because "$language must keep the '$key' placeholder"
