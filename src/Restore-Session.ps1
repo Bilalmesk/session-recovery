@@ -1716,6 +1716,7 @@ $form.Add_Shown({
     } catch { }
     $form.Activate()
     $form.BringToFront()
+    try { Update-StudioNativeChrome -Root $form } catch { }
     if ($restoreButton.Enabled) { [void]$restoreButton.Select() }
 })
 

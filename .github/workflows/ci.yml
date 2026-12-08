@@ -70,6 +70,13 @@ jobs:
           $result = Invoke-Pester -Path tests -CI -PassThru -Output Detailed
           exit $result.FailedCount
 
+      - name: Project inventory verifier
+        if: always()
+        shell: powershell
+        run: |
+          & .\tests\Invoke-ProjectVerifier.ps1 -OutputRoot (Join-Path $env:GITHUB_WORKSPACE 'project-verify')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   build:
     name: Build MSI
     runs-on: windows-latest
@@ -140,6 +147,11 @@ jobs:
           & .\tests\Invoke-UiAudit.ps1 -Size 1024x661 -Scroll both -OutputRoot (Join-Path $env:GITHUB_WORKSPACE 'ui-audit\minimum')
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & .\tests\Invoke-UiAudit.ps1 -Size 1160x680 -Scroll both -OutputRoot (Join-Path $env:GITHUB_WORKSPACE 'ui-audit\normal')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Selected-snapshot states (status badge and detail pane) are
+          # invisible in an empty profile. German exercises the longest status
+          # label, which must use its compact form rather than overlap Note.
+          & .\tests\Invoke-UiAudit.ps1 -Languages en,de -SeedSnapshot -Size 1024x661 -Scroll top -OutputRoot (Join-Path $env:GITHUB_WORKSPACE 'ui-audit\selected')
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Upload layout reports on failure

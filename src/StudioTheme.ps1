@@ -724,6 +724,27 @@ function Update-StudioThemeControl {
     }
 }
 
+function Update-StudioNativeChrome {
+    # Scrollbars are drawn by the OS, not by the palette. Ask the Explorer
+    # scrollbar theme for its dark variant on dark themes, and restore the
+    # default theme on light ones. Type is only present after StudioControls
+    # has been compiled, so the restore window can dot-source this safely.
+    param($Root)
+    if ($null -eq $Root) { return }
+    if (-not ('SessionRecovery.Studio.StudioNative' -as [type])) { return }
+    $dark = $false
+    try {
+        $entry = (Get-StudioThemeCatalog)[$script:ThemeKey]
+        if ($null -ne $entry) { $dark = [bool]$entry.Dark }
+    } catch { }
+    try {
+        [SessionRecovery.Studio.StudioNative]::ThemeScrollbars($Root, $dark)
+        if ($Root -is [System.Windows.Forms.Form] -and $Root.IsHandleCreated) {
+            [SessionRecovery.Studio.StudioNative]::SetDarkTitleBar($Root.Handle, $dark)
+        }
+    } catch { }
+}
+
 function Apply-StudioTheme {
     param([string]$Theme, $Root)
     $key = Resolve-StudioThemeKey -Theme $Theme
@@ -742,6 +763,13 @@ function Apply-StudioTheme {
     $script:P = $newPalette
     if ($null -ne $Root) {
         Update-StudioThemeControl -Control $Root -ColorMap $map
+        Update-StudioNativeChrome -Root $Root
+        if ($null -ne $script:StudioTip) {
+            try {
+                $script:StudioTip.BackColor = $newPalette.CardAlt
+                $script:StudioTip.ForeColor = $newPalette.Text
+            } catch { }
+        }
         try {
             $Root.Invalidate($true)
             $Root.Update()
