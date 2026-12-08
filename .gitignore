@@ -23,4 +23,5 @@ audit-*/
 audit2/
 ui-audit/
 installer-smoke/
+.playwright-mcp/
 testResults.xml
