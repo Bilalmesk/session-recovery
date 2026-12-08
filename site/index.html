@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en" data-theme="aurora">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session Recovery — your desktop survives the crash</title>
+  <meta name="description" content="Session Recovery saves the apps, folders and browser tabs you have open, then puts them back after a crash, reboot or unexpected restart. Local only, no account, no telemetry.">
+  <link rel="canonical" href="https://bilalmesk.github.io/session-recovery/">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/icon-64.png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <meta name="theme-color" content="#080c12">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Session Recovery — your desktop survives the crash">
+  <meta property="og:description" content="Reopen the apps, folders and browser tabs you had open after a crash, reboot or unexpected restart. Local only, no account, no telemetry.">
+  <meta property="og:url" content="https://bilalmesk.github.io/session-recovery/">
+  <meta property="og:image" content="https://bilalmesk.github.io/session-recovery/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('sr-site-theme');
+        var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+        document.documentElement.dataset.theme = saved || (prefersLight ? 'daylight' : 'aurora');
+      } catch (error) {
+        document.documentElement.dataset.theme = 'aurora';
+      }
+    }());
+  </script>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon-64.png" width="28" height="28" alt="">
+        <span class="brand-name">Session Recovery</span>
+        <span class="brand-version mono">v4.0.1</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#restore">Restore</a>
+        <a href="#how">How it works</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#download">Download</a>
+      </nav>
+      <a class="btn btn-primary btn-small header-cta" href="https://github.com/Bilalmesk/session-recovery/releases/latest">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <div class="chips" aria-label="Release and platform">
+            <span class="chip mono">v4.0.1</span>
+            <span class="chip">Windows 10 &amp; 11</span>
+            <span class="chip">MIT</span>
+          </div>
+          <h1 id="hero-title">Your desktop survives the crash.</h1>
+          <p class="lede">Session Recovery saves the apps, folders and browser tabs you have open, then puts them back after a crash, reboot or unexpected restart. It runs locally, every few minutes.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/Bilalmesk/session-recovery/releases/latest">Download for Windows</a>
+            <a class="btn btn-ghost" href="#restore">See what comes back</a>
+          </div>
+          <p class="fineprint">Free and open source. No account. No telemetry.</p>
+        </div>
+
+        <div class="hero-visual">
+          <figure class="window">
+            <picture>
+              <source type="image/webp" srcset="assets/dashboard-720.webp 720w, assets/dashboard.webp 1160w" sizes="(max-width: 900px) 92vw, 560px">
+              <img src="assets/dashboard.png" width="1160" height="652" alt="The Session Recovery dashboard showing a recovery score, snapshot counts and quick actions." fetchpriority="high" decoding="async">
+            </picture>
+            <figcaption>Dashboard, Aurora theme</figcaption>
+          </figure>
+          <aside class="restore-card" aria-label="Example restore plan">
+            <div class="restore-head">
+              <span class="mono">Restore plan</span>
+              <span class="badge badge-ready">Ready</span>
+            </div>
+            <dl>
+              <div><dt>Apps</dt><dd>14</dd></div>
+              <div><dt>Tabs</dt><dd>38</dd></div>
+              <div><dt>Folders</dt><dd>6</dd></div>
+            </dl>
+            <p>From 14:32, two minutes before the restart.</p>
+          </aside>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <ul class="ledger" aria-label="What makes it different">
+          <li><span class="mono">Local</span><p>Snapshots are small JSON files in your Windows profile.</p></li>
+          <li><span class="mono">Verified</span><p>Every snapshot is read back and SHA-256 checked.</p></li>
+          <li><span class="mono">Private</span><p>No account, no cloud sync, no telemetry.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="restore" class="section" aria-labelledby="restore-title">
+      <div class="wrap split">
+        <div class="section-copy">
+          <p class="kicker mono">Restore plan</p>
+          <h2 id="restore-title">It puts the desktop back, not just the apps.</h2>
+          <p>Window positions, Explorer folders, browser windows and tabs. On restore you choose a moment; Session Recovery reopens what it can and clamps windows to the monitors you actually have now.</p>
+          <p class="note">The plan below is an example. It cannot recover unsaved documents.</p>
+        </div>
+
+        <div class="manifest" role="img" aria-label="Example restore plan: Visual Studio Code, Google Chrome, Explorer and VLC are ready to reopen.">
+          <div class="manifest-head">
+            <span class="mono">Example restore plan</span>
+            <span class="mono">14:32</span>
+            <span class="badge badge-ready">Ready</span>
+          </div>
+          <ul class="manifest-list">
+            <li>
+              <span class="app-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+              </span>
+              <span class="app-text"><strong>Visual Studio Code</strong><small>3 windows, 2 folders</small></span>
+              <span class="status status-ready">Ready</span>
+            </li>
+            <li>
+              <span class="app-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+              </span>
+              <span class="app-text"><strong>Google Chrome</strong><small>2 windows, 14 tabs</small></span>
+              <span class="status status-ready">Ready</span>
+            </li>
+            <li>
+              <span class="app-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              </span>
+              <span class="app-text"><strong>Explorer</strong><small>2 folders</small></span>
+              <span class="status status-ready">Ready</span>
+            </li>
+            <li>
+              <span class="app-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
+              </span>
+              <span class="app-text"><strong>VLC</strong><small>1 file, 12:04</small></span>
+              <span class="status status-resume">Resume</span>
+            </li>
+          </ul>
+          <div class="manifest-foot"><span class="dot dot-amber" aria-hidden="true"></span> Unsaved-work radar flagged 2 windows <span class="mono">Hint</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="section section-alt" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker mono">How it works</p>
+          <h2 id="how-title">Three quiet steps.</h2>
+          <p>No browser extension. No cloud account. One small native app in your tray.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <span class="step-num mono">01</span>
+            <h3>Capture</h3>
+            <p>Every three minutes, at logon and before sleep, the Studio records what is open: window bounds, folders, browser windows and tabs.</p>
+          </li>
+          <li>
+            <span class="step-num mono">02</span>
+            <h3>Verify</h3>
+            <p>Each snapshot is read back and hashed. A moment that cannot be read is quarantined, never offered as a restore point.</p>
+          </li>
+          <li>
+            <span class="step-num mono">03</span>
+            <h3>Restore</h3>
+            <p>After an unexpected restart it offers the last good moment. Take everything, or pick the apps, folders and tabs you want back.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="studio" class="section" aria-labelledby="studio-title">
+      <div class="wrap">
+        <div class="section-head wide">
+          <p class="kicker mono">The Studio</p>
+          <h2 id="studio-title">Readable when you need it most.</h2>
+          <p>Health checks, restore receipts and a portable recovery kit. No console windows, no dashboards that hide the one thing you need to know.</p>
+        </div>
+        <div class="shots">
+          <figure class="shot shot-large">
+            <picture>
+              <source type="image/webp" srcset="assets/diagnostics.webp">
+              <img src="assets/diagnostics.png" width="1160" height="652" loading="lazy" decoding="async" alt="The Diagnostics page showing a healthy system with checks for configuration, snapshots, protection and browsers.">
+            </picture>
+            <figcaption><strong>Diagnostics</strong> Checks run against this PC only. Restore history, storage health and the last 30 days of restarts in one place.</figcaption>
+          </figure>
+          <figure class="shot">
+            <picture>
+              <source type="image/webp" srcset="assets/recovery-kit.webp">
+              <img src="assets/recovery-kit.png" width="1160" height="652" loading="lazy" decoding="async" alt="The Recovery Kit page with export and import actions for moving snapshots between PCs.">
+            </picture>
+            <figcaption><strong>Recovery Kit</strong> Move snapshots, notes and exclusions to another PC in one file. Password-protected when you need it.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="section section-alt" aria-labelledby="privacy-title">
+      <div class="wrap split">
+        <div class="section-copy">
+          <p class="kicker mono">Privacy</p>
+          <h2 id="privacy-title">Nothing leaves this PC.</h2>
+          <p>Snapshots live in your Windows profile as small JSON documents. Encryption is optional and local (DPAPI); exported kits can be password-protected. There is no account, cloud sync or telemetry.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Network</dt><dd>No account, cloud sync or telemetry.</dd></div>
+          <div><dt>Storage</dt><dd>Local JSON with optional DPAPI encryption.</dd></div>
+          <div><dt>Verification</dt><dd>Read-back and SHA-256 on every save.</dd></div>
+          <div><dt>Source</dt><dd>MIT licensed, auditable on GitHub.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="themes" class="section" aria-labelledby="themes-title">
+      <div class="wrap split">
+        <div class="section-copy">
+          <p class="kicker mono">Appearance</p>
+          <h2 id="themes-title">Fourteen themes. Nine languages.</h2>
+          <p>Pick a theme and this page changes with you. The Studio remembers the same choice, and the whole interface follows it.</p>
+          <div class="theme-picker" role="group" aria-label="Preview a theme">
+            <button type="button" class="theme-choice" data-theme-choice="aurora" aria-pressed="true">
+              <span class="swatch" style="--swatch-a:#080c12;--swatch-b:#6c63ff" aria-hidden="true"></span>
+              <span>Aurora</span>
+            </button>
+            <button type="button" class="theme-choice" data-theme-choice="daylight" aria-pressed="false">
+              <span class="swatch" style="--swatch-a:#f4f7fc;--swatch-b:#5c50f0" aria-hidden="true"></span>
+              <span>Daylight</span>
+            </button>
+            <button type="button" class="theme-choice" data-theme-choice="sakura" aria-pressed="false">
+              <span class="swatch" style="--swatch-a:#fdf6f9;--swatch-b:#d34589" aria-hidden="true"></span>
+              <span>Sakura</span>
+            </button>
+            <button type="button" class="theme-choice" data-theme-choice="solar" aria-pressed="false">
+              <span class="swatch" style="--swatch-a:#fdf7f0;--swatch-b:#f05a3c" aria-hidden="true"></span>
+              <span>Solar</span>
+            </button>
+          </div>
+          <p class="note" id="theme-note" aria-live="polite">Previewing Aurora. This changes only this page.</p>
+        </div>
+        <div class="language-panel">
+          <h3 class="mono">Languages</h3>
+          <p class="languages">
+            English, <span lang="ar" dir="rtl">العربية</span>, <span lang="fr">Français</span>, <span lang="es">Español</span>, <span lang="de">Deutsch</span>, <span lang="pt">Português</span>, <span lang="ru">Русский</span>, <span lang="zh">中文</span>, <span lang="tr">Türkçe</span>.
+          </p>
+          <p class="note">The interface, the audit and the installer are translated. The app falls back to English if a string is missing.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section download-band" aria-labelledby="download-title">
+      <div class="wrap download-grid">
+        <div>
+          <p class="kicker mono">Install</p>
+          <h2 id="download-title">One command, or one MSI.</h2>
+          <p>Install per user, without admin rights. Your snapshots and settings stay in place when you upgrade.</p>
+          <div class="terminal">
+            <code id="winget-command">winget install --id Bilalmesk.SessionRecovery</code>
+            <button type="button" class="copy-btn" data-copy-target="winget-command">Copy</button>
+            <span class="copy-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/Bilalmesk/session-recovery/releases/latest">Download 4.0.1 for Windows</a>
+            <a class="btn btn-ghost" href="https://github.com/Bilalmesk/session-recovery/releases">All releases</a>
+          </div>
+          <p class="fineprint">The MSI is unsigned, so SmartScreen may warn. SHA-256 is published with every release.</p>
+        </div>
+        <aside class="requirements">
+          <h3 class="mono">Requirements</h3>
+          <dl>
+            <div><dt>Windows</dt><dd>10 or 11</dd></div>
+            <div><dt>Install</dt><dd>Per user, no admin</dd></div>
+            <div><dt>Data</dt><dd>Your Windows profile</dd></div>
+            <div><dt>License</dt><dd>MIT</dd></div>
+          </dl>
+        </aside>
+      </div>
+    </section>
+
+    <section id="limits" class="section" aria-labelledby="limits-title">
+      <div class="wrap limits-grid">
+        <div>
+          <p class="kicker mono">Honest limits</p>
+          <h2 id="limits-title">It restores the desktop. Not your unsaved work.</h2>
+        </div>
+        <ul class="limits-list">
+          <li><strong>Unsaved documents.</strong> Session Recovery reopens apps and tabs. It cannot recover editor buffers, passwords, form data or the file you forgot to save.</li>
+          <li><strong>Browser tabs need the browser's own session files.</strong> If a browser did not write them, tabs may be approximate or missing. The Studio marks what it can.</li>
+          <li><strong>This is not a backup.</strong> Snapshots stay on this PC and are kept by count and age. Use the Recovery Kit or an export when you need a copy elsewhere.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon-64.png" width="24" height="24" alt="">
+        <span>Session Recovery</span>
+      </div>
+      <p class="fineprint">MIT licensed. Made for Windows 10 and 11. <span id="year">2026</span></p>
+      <nav aria-label="Footer">
+        <a href="https://github.com/Bilalmesk/session-recovery">GitHub</a>
+        <a href="https://github.com/Bilalmesk/session-recovery/releases">Releases</a>
+        <a href="https://github.com/Bilalmesk/session-recovery/tree/main/site">Site source</a>
+        <a href="#main">Back to top</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>
