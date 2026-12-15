@@ -7,6 +7,11 @@ using SessionRecovery.Core;
 
 // No arguments, home discovery, real captures, or dependence on a user's clock.
 // An exception makes the executable fail in CI; no test framework is needed.
+if (args is ["--observe-envelope-publication"])
+{
+    await EnvelopeContracts.ObserveUncoordinatedMovesAsync();
+    return;
+}
 if (args.Length != 0) throw new ArgumentException("This harness accepts no paths or session data.");
 var now = DateTimeOffset.Parse("2026-12-15T15:00:00+00:00");
 var logon = now.AddMinutes(-5);
@@ -180,6 +185,7 @@ try
     await PreviewContracts.RunAsync(root, reader, own, now, Check);
     await SettingsContracts.RunAsync(root, Check);
     await EnvelopeContracts.RunAsync(root, Check);
+    await DryRestoreContracts.RunAsync(root, own, now, Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
 finally

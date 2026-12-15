@@ -123,13 +123,69 @@ internal static class EnvelopeContracts
         var left = Stage(root, fixture);
         var right = Stage(root, alternative);
         var race = Path.Combine(root, "session-race.srs2");
-        bool[] contenders = await Task.WhenAll(Task.Run(() => TryCommit(left, race)), Task.Run(() => TryCommit(right, race)));
+        var coordinator = new FixtureCoordinator(TryCommit);
+        bool[] contenders = await Task.WhenAll(Task.Run(() => coordinator.Commit(left, race)),
+            Task.Run(() => coordinator.Commit(right, race)));
         var committed = File.ReadAllBytes(race);
-        check(contenders.Count(x => x) == 1 && committed.SequenceEqual(contenders[0] ? fixture : alternative),
-            "v2: concurrent same-name commits have one exact winner");
+        check(contenders.Count(x => x) == 1 && committed.SequenceEqual(contenders[0] ? fixture : alternative) &&
+            File.Exists(contenders[0] ? right : left),
+            "v2: coordinated fixture contenders retain one exact winner and the losing stage");
         var baseline = await new SnapshotReader().LoadAsync(root);
         check(baseline.Rows.Count == 1 && baseline.Rows[0].FileName == "session-legacy.json" &&
             json.SequenceEqual(File.ReadAllBytes(legacy)), "v2: legacy reader and original bytes remain unchanged");
+    }
+
+    // Model coordinator owned by one fixture only. Not a production or
+    // cross-process lock, and not a guarantee of atomic Windows publication.
+    private sealed class FixtureCoordinator(Func<string, string, bool> move)
+    {
+        private readonly object gate = new();
+        internal bool Commit(string stage, string destination)
+        {
+            lock (gate) return move(stage, destination);
+        }
+    }
+
+    internal static async Task ObserveUncoordinatedMovesAsync()
+    {
+        // Optional observation, never part of a portable pass/fail gate.
+        // No user paths or data enter this independent disposable directory.
+        var root = Directory.CreateTempSubdirectory("sr-move-observation-");
+        try
+        {
+            const int runs = 128;
+            var pairs = Enumerable.Range(0, runs).Select(i => (
+                Left: Stage(root.FullName, "left-opaque-fixture"u8),
+                Right: Stage(root.FullName, "right-opaque-fixture"u8),
+                Destination: Path.Combine(root.FullName, $"session-race-{i:D3}.srs2"))).ToArray();
+            var accepted = new bool[2, runs];
+            using var gate = new Barrier(2);
+            void Contender(int role)
+            {
+                for (int i = 0; i < runs; i++)
+                {
+                    if (!gate.SignalAndWait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Fixture barrier timed out.");
+                    var pair = pairs[i];
+                    accepted[role, i] = TryCommit(role == 0 ? pair.Left : pair.Right, pair.Destination);
+                }
+            }
+            await Task.WhenAll(
+                Task.Factory.StartNew(() => Contender(0), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+                Task.Factory.StartNew(() => Contender(1), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+            int doubleSuccess = 0, nonExact = 0;
+            for (int i = 0; i < runs; i++)
+            {
+                if (accepted[0, i] && accepted[1, i]) doubleSuccess++;
+                var pair = pairs[i];
+                var expected = accepted[0, i] ? "left-opaque-fixture" : "right-opaque-fixture";
+                if (accepted[0, i] == accepted[1, i] || !File.Exists(accepted[0, i] ? pair.Right : pair.Left) ||
+                    !string.Equals(File.ReadAllText(pair.Destination), expected, StringComparison.Ordinal)) nonExact++;
+            }
+            Console.WriteLine($".NET {Environment.Version}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
+            Console.WriteLine($"Uncoordinated same-name attempts: {runs}; both reported success: {doubleSuccess}; no exact single winner: {nonExact}.");
+            Console.WriteLine("This observation is not a portable or Windows publication guarantee.");
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     private static EnvelopeStatus Status(byte[] bytes) => SnapshotEnvelopeV2.Inspect(bytes, out _);

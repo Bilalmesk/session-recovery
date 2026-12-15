@@ -45,22 +45,33 @@ protected body; a future metadata index needs separate review.
 ## Synthetic commit protocol
 
 The production project contains **no writer to files**. The contract runner
-uses its own fresh temporary directory and tests a candidate publication
-pattern: create a uniquely named non-catalog stage on the same directory,
-write complete encrypted bytes, flush the file and close it, and only then
-move into a new final name **without replacement**. It tests interruption
-during writing, interruption after flush but before publication,
-same-name collisions, two concurrent contenders, and unchanged old
-captures. This is not an automatic resume, cleanup, conversion, or delete
-protocol. Portable checks use synthetic encrypted bytes; actual DPAPI and
-native publication require a Windows gate.
+tests interrupted and flushed stages, existing destinations and unchanged
+legacy files in its own disposable directory. Its two concurrent contenders
+use a fixture-local coordinator. That test verifies explicit coordination and
+retention of the losing stage, not filesystem atomicity, inter-process
+coordination, or persistence across crash or reboot.
 
-Before use by the app, verify the protocol on disposable Windows accounts
-and the intended filesystem, including locked handles, full disks, process
-interruption, actual power-loss durability and safe recovery of interrupted
-stages. Flushing file contents and a successful same-directory move do not
-alone prove directory-entry durability on sudden power loss. Use a visibly
-opt-in transition and retain all original backups/snapshots independently.
+An uncoordinated same-name move failed the earlier Linux contract's
+single-winner test. In a Debian 13 / .NET 10.0.16 observation, 101 of 128
+pairs both reported success, so they did not have one exact winner. In the .NET Unix implementation a successful check for
+an absent destination can be followed by a separate rename that would replace
+an intervening entry. [Runtime source](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/IO/FileSystem.Unix.cs#L193-L214)
+Do not infer race-safe publication from `overwrite: false`. To exercise the
+same uncoordinated primitive independently (128 pairs, no user paths, and
+results are observations rather than a pass/fail gate):
+
+```text
+dotnet run --project native/SessionRecovery.Contracts -c Release -- --observe-envelope-publication
+```
+
+A future Windows writer must prove a native atomic no-replace operation on
+the same NTFS directory with **multiple cooperating and non-cooperating
+processes**, users, handle contention, disk-full errors, process interruption,
+and abrupt VM power loss; verify final names, complete authenticated bytes
+and pending stages after reboot. Flushing file contents and moving a file
+do not alone prove directory-entry durability. No automatic adoption or cleanup
+is tested here. Use a visibly opt-in transition and retain backups and original
+snapshots independently.
 
 Platform references: [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata),
 [FileStream.Flush](https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.flush?view=net-10.0),
