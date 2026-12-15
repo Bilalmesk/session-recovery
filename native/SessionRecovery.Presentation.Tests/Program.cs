@@ -49,3 +49,61 @@ try
 }
 catch (OperationCanceledException) { Console.WriteLine("PASS cancelled search"); }
 Check(before == Fingerprints(), "fixture names and bytes unchanged");
+
+var workflow = new ReviewWorkflow(en);
+var preview = await workflow.InspectAsync(all[0], browsers: true, positions: true, default);
+Check(preview.Available && preview.Items.Count == 7 && preview.Items[0].Label == "Studio" &&
+    preview.Items.Any(item => item.Kind == "Remote session" && item.Label == "RDP"),
+    "selected snapshot projects all categories; unsaved-work hint gets priority");
+Check(preview.Trust.Contains("unconfirmed") && preview.Options.Contains("Captured displays: 1") &&
+    preview.Items.Any(item => item.Details.Contains("Saved window position")),
+    "trust warning, display count and window positioning use real projection");
+var reviewed = await workflow.InspectAsync(all[0], browsers: false, positions: false, default);
+Check(reviewed.Available && reviewed.Items.Count == 6 && reviewed.Items.All(item =>
+    item.Kind != "Browser" && !item.Details.Contains("Saved window position")),
+    "review choices remove browsers and placement without changing capture");
+string spoken = string.Join(" ", preview.Items.Select(item => item.AccessibleName));
+Check(!spoken.Contains("example.invalid") && !spoken.Contains("--synthetic-private-argument"),
+    "review accessibility names contain no URL, host or process arguments");
+var unavailable = await workflow.InspectAsync(all[^1], true, true, default);
+Check(!unavailable.Available && unavailable.Items.Count == 0 &&
+    unavailable.Message.Contains("not available"), "damaged capture has no reviewable items");
+Check(workflow.PauseMessage(SamplePause.Active).Contains("can still be reviewed") &&
+    workflow.PauseMessage(SamplePause.Expired).Contains("expired") &&
+    workflow.PauseMessage(SamplePause.Invalid).Contains("Could not verify") &&
+    workflow.PauseMessage(SamplePause.None) == "", "pause states are independent of access to saved snapshots");
+var arWorkflow = new ReviewWorkflow(CultureInfo.GetCultureInfo("ar-MA"));
+var arReview = await arWorkflow.InspectAsync(localized[0], false, false, default);
+Check(arReview.Trust.Contains("غير مؤكَّدين") && arReview.Items[0].Kind == "تطبيق" &&
+    arReview.Options.Contains("مستبعدة"), "Arabic trust, options and target labels");
+try
+{
+    await workflow.InspectAsync(all[0], true, true, cancellation.Token);
+    throw new InvalidOperationException("cancelled review returned results");
+}
+catch (OperationCanceledException) { Console.WriteLine("PASS cancelled review"); }
+
+using (var fixture = new ScratchCopies())
+{
+    string source = Path.Combine(AppContext.BaseDirectory, "Samples", "session-20261213-161500.json");
+    string copy = Path.Combine(fixture.DirectoryPath, Path.GetFileName(source));
+    File.Copy(source, copy);
+    var readingCopies = new ReviewWorkflow(fixture.DirectoryPath, en);
+    Check((await readingCopies.InspectAsync(all[0], true, true, default)).Available,
+        "identical bytes remain reviewable after copying a synthetic snapshot");
+    File.AppendAllText(copy, '\n'.ToString());
+    var changed = await readingCopies.InspectAsync(all[0], true, true, default);
+    Check(changed.Status == SessionRecovery.Core.PreviewStatus.SourceChanged && changed.Items.Count == 0,
+        "source replacement cannot reuse review metadata from the older selection");
+    File.Delete(copy);
+    var missing = await readingCopies.InspectAsync(all[0], true, true, default);
+    Check(missing.Status == SessionRecovery.Core.PreviewStatus.SourceUnavailable && missing.Items.Count == 0,
+        "missing snapshot cannot produce review items");
+}
+Check(before == Fingerprints(), "review left original sample bytes unchanged");
+
+sealed class ScratchCopies : IDisposable
+{
+    internal string DirectoryPath { get; } = Directory.CreateTempSubdirectory("sr-review-contract-").FullName;
+    public void Dispose() => Directory.Delete(DirectoryPath, recursive: true);
+}

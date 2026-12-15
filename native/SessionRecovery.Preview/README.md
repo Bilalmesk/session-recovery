@@ -71,3 +71,21 @@ The runtime footprint and installer size still need measurement.
 [Unpackaged WinUI](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/unpackage-winui-app),
 [Windows App SDK 2.7.2](https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.7.2),
 [bounded ListView virtualization](https://learn.microsoft.com/en-us/windows/apps/develop/performance/optimize-gridview-and-listview).
+
+## Non-executing restore review
+
+The timeline's **Preview snapshot** button reads only the exact selected sample.
+Preview shows categories and plain display metadata, including unsaved-work hints.
+Choose whether to include browsers and saved window positions, then **Review
+restore choices** to re-read and verify the same capture before showing the
+filtered review. The review has no forward/restore action. Back or Escape
+returns to the timeline, without modifying the snapshot. A missing or altered
+source displays no stale items. No raw executable arguments, clickable paths,
+URLs or remote endpoints appear in either panel.
+
+Use `--preview-paused`, `--preview-pause-expired`, or `--preview-pause-invalid` to
+see synthetic pause notices. Pause never disables review. This preview does not
+read or write the installed app's pause marker. The portable contract deliberately
+replaces a **temporary test copy** to prove change detection. The Windows UIA
+harness checks the default preview, review exclusions, notice, and back/focus;
+actual Windows display, keyboard and screen reader validation remains required.

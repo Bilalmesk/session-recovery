@@ -5,12 +5,12 @@ namespace SessionRecovery.Presentation;
 
 public sealed class TimelineRow
 {
-    private readonly SnapshotSummary _snapshot;
+    internal SnapshotSummary Snapshot { get; }
     private readonly string _isoDate;
 
     internal TimelineRow(SnapshotSummary snapshot, CultureInfo culture)
     {
-        _snapshot = snapshot;
+        Snapshot = snapshot;
         var ar = culture.TwoLetterISOLanguageName == "ar";
         string Local(string english, string arabic) => ar ? arabic : english;
         var at = snapshot.CapturedAt?.ToUniversalTime();
@@ -50,7 +50,7 @@ public sealed class TimelineRow
 
     internal bool Matches(string term) =>
         _isoDate.Contains(term, StringComparison.Ordinal) ||
-        Date.Contains(term, StringComparison.OrdinalIgnoreCase) || _snapshot.Matches(term);
+        Date.Contains(term, StringComparison.OrdinalIgnoreCase) || Snapshot.Matches(term);
 
     public override string ToString() => AccessibleName;
 }
@@ -68,7 +68,7 @@ public sealed class Timeline
     {
         string directory = Path.Combine(AppContext.BaseDirectory, "Samples");
         var catalog = await new SnapshotReader().LoadAsync(directory,
-            now: new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero),
+            now: ReviewWorkflow.SampleTime,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Stress only the virtualized view. This does not simulate 2,000 file reads.

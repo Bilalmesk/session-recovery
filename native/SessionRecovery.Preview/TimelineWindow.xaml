@@ -4,51 +4,100 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:model="using:SessionRecovery.Presentation">
     <Grid x:Name="Surface" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
-          Padding="20,16" RowSpacing="10" RowDefinitions="Auto,Auto,Auto,*,Auto">
+          Padding="20,16">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FocusSearch" />
+            <KeyboardAccelerator Key="Escape" Invoked="GoBackShortcut" />
         </Grid.KeyboardAccelerators>
-        <StackPanel Spacing="4">
-            <TextBlock x:Name="Header" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap" />
-            <TextBlock x:Name="Explanation" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       TextWrapping="Wrap" />
-        </StackPanel>
-        <TextBox Grid.Row="1" x:Name="Search" IsEnabled="False" MaxLength="256"
-                 TextChanged="SearchChanged" AutomationProperties.AutomationId="TimelineFilter" />
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-            <TextBlock x:Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap"
-                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ResultCount" />
-            <Button Grid.Column="1" x:Name="Retry" Click="RetryClicked" Visibility="Collapsed" />
+        <Grid x:Name="TimelinePane" RowSpacing="10" RowDefinitions="Auto,Auto,Auto,*,Auto">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="Header" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="Explanation" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="PauseStatus" TextWrapping="Wrap" Visibility="Collapsed"
+                           AutomationProperties.AutomationId="SamplePauseStatus" />
+            </StackPanel>
+            <TextBox Grid.Row="1" x:Name="Search" IsEnabled="False" MaxLength="256"
+                     TextChanged="SearchChanged" AutomationProperties.AutomationId="TimelineFilter" />
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ResultCount" />
+                <Button Grid.Column="1" x:Name="Retry" Click="RetryClicked" Visibility="Collapsed" />
+            </Grid>
+            <!-- Let the stock ListView own scrolling and keyboard navigation.
+                 Never wrap this bounded star row in a ScrollViewer or StackPanel. -->
+            <ListView Grid.Row="3" x:Name="Sessions" SelectionMode="Single"
+                      AutomationProperties.AutomationId="PreviewTimeline" SelectionChanged="SessionSelected">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="12,10" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="model:TimelineRow">
+                        <StackPanel Spacing="4" AutomationProperties.Name="{x:Bind AccessibleName}">
+                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Date}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind Summary}" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="{x:Bind Status}" Style="{ThemeResource CaptionTextBlockStyle}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <Border Grid.Row="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="12" x:Name="Footer" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="Detail" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="SnapshotDetails" />
+                    <Button x:Name="OpenPreview" Click="OpenPreviewClicked" AutomationProperties.AutomationId="OpenPreview" />
+                </StackPanel>
+            </Border>
         </Grid>
-        <!-- Let the stock ListView own scrolling and keyboard navigation.
-             Never wrap this bounded star row in a ScrollViewer or StackPanel. -->
-        <ListView Grid.Row="3" x:Name="Sessions" SelectionMode="Single"
-                  AutomationProperties.AutomationId="PreviewTimeline" SelectionChanged="SessionSelected">
-            <ListView.ItemsPanel>
-                <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>
-            </ListView.ItemsPanel>
-            <ListView.ItemContainerStyle>
-                <Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                    <Setter Property="Padding" Value="12,10" />
-                </Style>
-            </ListView.ItemContainerStyle>
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="model:TimelineRow">
-                    <StackPanel Spacing="4" AutomationProperties.Name="{x:Bind AccessibleName}">
-                        <TextBlock FontWeight="SemiBold" Text="{x:Bind Date}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind Summary}" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="{x:Bind Status}" Style="{ThemeResource CaptionTextBlockStyle}" />
-                    </StackPanel>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
-        <Border Grid.Row="4" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                CornerRadius="8" Padding="12" x:Name="Footer" Visibility="Collapsed">
-            <TextBlock x:Name="Detail" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                       AutomationProperties.AutomationId="SnapshotDetails" />
-        </Border>
+        <Grid x:Name="ReviewPane" Visibility="Collapsed" RowSpacing="8"
+              RowDefinitions="Auto,Auto,Auto,*,Auto">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Button x:Name="Back" Click="GoBackClicked" AutomationProperties.AutomationId="ReviewBack" />
+                <TextBlock Grid.Column="1" x:Name="ReviewTitle" Style="{ThemeResource TitleTextBlockStyle}"
+                           TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="ReviewTitle" />
+            </Grid>
+            <StackPanel Grid.Row="1" Spacing="4">
+                <TextBlock x:Name="ReviewDate" TextWrapping="Wrap" />
+                <TextBlock x:Name="ReviewStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="ReviewStatus" />
+                <TextBlock x:Name="ReviewTrust" TextWrapping="Wrap" AutomationProperties.AutomationId="ReviewTrust" />
+                <TextBlock x:Name="ReviewOptions" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Spacing="4" x:Name="PreviewOptionsPane" Visibility="Collapsed">
+                <CheckBox x:Name="IncludeBrowsers" IsChecked="True" AutomationProperties.AutomationId="ReviewIncludeBrowsers" />
+                <CheckBox x:Name="IncludePositions" IsChecked="True" />
+            </StackPanel>
+            <ListView Grid.Row="3" x:Name="ReviewItems" SelectionMode="Single"
+                      AutomationProperties.AutomationId="ReviewItems">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="model:ReviewRow">
+                        <StackPanel Spacing="4" AutomationProperties.Name="{x:Bind AccessibleName}">
+                            <TextBlock Text="{x:Bind Kind}" Style="{ThemeResource CaptionTextBlockStyle}" />
+                            <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <StackPanel Grid.Row="4" Spacing="5">
+                <Button x:Name="Next" Click="NextClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="ReviewNext" />
+                <TextBlock x:Name="NoRestore" TextWrapping="Wrap" AutomationProperties.AutomationId="NoRestore" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

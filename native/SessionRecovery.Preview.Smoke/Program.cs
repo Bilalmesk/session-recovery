@@ -16,7 +16,11 @@ foreach (bool arabic in new[] { false, true })
 {
     var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = directory };
     info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
-    if (arabic) info.ArgumentList.Add("--preview-stress");
+    if (arabic)
+    {
+        info.ArgumentList.Add("--preview-stress");
+        info.ArgumentList.Add("--preview-paused");
+    }
     long start = Stopwatch.GetTimestamp();
     using var process = Process.Start(info) ?? throw new InvalidOperationException("No preview process.");
     try
@@ -59,6 +63,46 @@ foreach (bool arabic in new[] { false, true })
         value.SetValue("");
         ExpectCount(count);
         Console.WriteLine("PASS no matches, rapid successive edits, restored list");
+        value.SetValue("timetable");
+        ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
+        if (arabic)
+            Eventually("pause banner is readable", () =>
+                Find("SamplePauseStatus")?.Current.Name.Contains("متوقف مؤقتًا") == true);
+        void Invoke(string id) => ((InvokePattern)(Find(id)?.GetCurrentPattern(InvokePattern.Pattern)
+            ?? throw new InvalidOperationException("Missing button " + id))).Invoke();
+        Invoke("OpenPreview");
+        Eventually("preview targets", () =>
+            Find("ReviewStatus")?.Current.Name == (arabic ? "7 من العناصر" : "7 items"));
+        var browsers = (TogglePattern)(Find("ReviewIncludeBrowsers")?.GetCurrentPattern(TogglePattern.Pattern)
+            ?? throw new InvalidOperationException("Missing browser choice."));
+        if (browsers.Current.ToggleState != ToggleState.On)
+            throw new InvalidOperationException("Browser choice should start checked.");
+        browsers.Toggle();
+        Invoke("ReviewNext");
+        Eventually("restore review with browser items excluded", () =>
+            Find("ReviewTitle")?.Current.Name == (arabic ? "مراجعة الاستعادة" : "Restore review") &&
+            Find("ReviewStatus")?.Current.Name == (arabic ? "6 من العناصر" : "6 items") &&
+            Find("NoRestore")?.Current.Name.Contains(arabic ? "لن تُفتح" : "No files, apps or links") == true);
+        if (Find("ReviewNext") is { Current.IsOffscreen: false })
+            throw new InvalidOperationException("Review stage exposed a forward action.");
+        Invoke("ReviewBack");
+        Eventually("back to preview", () =>
+            Find("ReviewStatus")?.Current.Name == (arabic ? "7 من العناصر" : "7 items"));
+        Invoke("ReviewBack");
+        ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
+        Eventually("focus returned to preview button", () => Find("OpenPreview")?.Current.HasKeyboardFocus == true);
+        Console.WriteLine("PASS timeline, preview, explicit choices, read-only review and back focus");
+        value = (ValuePattern)(Find("TimelineFilter")?.GetCurrentPattern(ValuePattern.Pattern)
+            ?? throw new InvalidOperationException("Missing timeline search on return."));
+        value.SetValue("20261211");
+        ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
+        Invoke("OpenPreview");
+        Eventually("unreadable snapshot does not advance", () =>
+            Find("ReviewStatus")?.Current.Name == (arabic
+                ? "محتوى هذه اللقطة غير متاح للمراجعة."
+                : "This snapshot’s contents are not available for review.") &&
+            Find("ReviewNext") is null or { Current.IsOffscreen: true });
+        Console.WriteLine("PASS unavailable capture has no review action");
     }
     finally
     {
