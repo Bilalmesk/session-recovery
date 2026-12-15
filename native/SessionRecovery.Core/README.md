@@ -58,3 +58,45 @@ confirmation for imported snapshots, and preserve recovery checkpoints and undo.
 Run native desktop, accessibility, DPI, all-language, DPAPI, migration,
 installer and rollback checks in a disposable Windows environment before any
 cutover.
+
+## Legacy settings review
+
+`LegacySettingsReader.ReadAsync` takes a **trusted home directory** chosen by
+the caller, and reads only its `config.json`. It does not search for an install,
+fall back to interrupted writes (`.tmp` / `.bak`), resolve a configured path,
+or consult startup shortcuts, Task Scheduler, any registry setting, or the
+current account. It rejects a linked home or config file; this is not a
+sandbox for arbitrary input paths and does not attest to the identity of the
+directory or its contents.
+
+The summary recognizes the 48 keys in the checked-in `Get-SRDefaultConfig`.
+Missing and null values inherit legacy defaults; valid false, zero, and
+empty values retain their meaning. The reader accepts BOM-less/marked UTF-8
+and BOM-tagged UTF-16. It refuses malformed or ambiguous JSON and caps each
+read at 1 MiB. An invalid field is reported by **canonical key only**, and does
+not erase valid siblings. For hand-edited values, this summary deliberately
+does not emulate every permissive PowerShell cast; for example a string
+`"false"` is not a boolean and never disables URL redaction. Invalid
+out-of-range input is shown with a fallback, not implicitly saved or applied.
+
+Unknown keys, any explicit schema marker, and even invalid documents are
+preserved as original bytes, without reserialization. Since the old format
+has no schema marker, an explicit version produces a warning rather than
+approval for migration. The summary retains counts and safe labels only;
+it contains no paths, filters, URLs, application names, note text, raw
+values, or exception text. There is no persisted diagnostic. A caller may
+show the reading status, but must not drive automation from this preview
+or describe fallback settings as active.
+
+For rewrite design, retain user intent around capture limitations and
+exclusions, privacy/redaction/encryption, retention, and selection/restore
+preferences before exposing a live executor. Theme names and language keys
+are recognized for display migration, not commitments to carry every old
+theme unchanged. Start at logon, Desktop shortcut, capture hotkey, and
+other old shell controls describe preferences only; actual platform state
+would need separately authorized inspection and must never be inferred on
+the basis of this file. Legacy collection counts are not a replacement for
+migrating their contents. Any future edit flow needs a separately reviewed
+format, a dry-run preview, unknown-field retention, stale-file protection,
+and an explicit reversible transition. This reader is not used by the
+shipped app or wired into the synthetic WinUI preview.

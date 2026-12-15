@@ -178,6 +178,7 @@ try
     Console.WriteLine($"Synthetic warm-process scan: {sample.Rows.Count} snapshots, 1,920 tabs, {sw.Elapsed.TotalMilliseconds:F2} ms.");
     Check(sample.Rows.Count(r => r.Matches("مسودة 39")) == 48, "Unicode search over all snapshots");
     await PreviewContracts.RunAsync(root, reader, own, now, Check);
+    await SettingsContracts.RunAsync(root, Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
 finally
