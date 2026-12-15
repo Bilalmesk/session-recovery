@@ -1,0 +1,73 @@
+# Windows timeline preview
+
+An isolated, unpackaged WinUI 3 preview. This is **not** a migration or a replacement
+for Studio. It reads four synthetic v1 snapshots copied alongside this executable.
+Keep that folder synthetic. It never selects the installed recovery home, loads user
+settings, writes a snapshot, invokes a restore, starts the tray, or registers a task.
+
+## Reproduce
+
+Run from the repository root with .NET SDK 10.0.405 or compatible .NET 10 SDK.
+The presentation tests run on Linux and Windows. They exercise the actual v1
+reader with the preview files, not an imitation of its return values.
+
+~~~powershell
+dotnet restore native/SessionRecovery.Presentation.Tests --locked-mode
+dotnet run --project native/SessionRecovery.Presentation.Tests -c Release --no-restore
+~~~
+
+**Windows gate:** use an interactive x64 Windows test VM with WinUI development
+tools, Windows SDK, .NET 10 Desktop Runtime for the UI Automation harness, and
+the VC++ x64 runtime. Use disposable output folders, not an existing installation.
+The following example uses PowerShell 7.4+ and stops on native build errors.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$out = Join-Path $env:TEMP ("sr-timeline-" + [guid]::NewGuid())
+dotnet restore native/SessionRecovery.Preview.Smoke --locked-mode
+dotnet publish native/SessionRecovery.Preview.Smoke -c Release --no-restore -o $out
+dotnet restore native/SessionRecovery.Preview --locked-mode
+dotnet publish native/SessionRecovery.Preview -c Release --no-restore -o "$out/preview"
+& "$out/SessionRecovery.Preview.Smoke.exe"
+~~~
+
+The harness starts only the test executable in its own preview folder and only
+inspects the UI Automation tree for that process. It checks initial selection,
+rapid searches, empty results, clearing and sample hash equality in English and
+Arabic, then requests normal window closure. It never kills a process. The
+unpackaged app is set to carry its own Windows App SDK and .NET runtimes.
+The runtime footprint and installer size still need measurement.
+
+## Manual and timing gates
+
+- Launch `SessionRecovery.Preview.exe` directly. Ctrl+F, type *timetable*, clear it,
+  Tab to the timeline, use arrows, Home/End, Page Up/Down. The newest sample
+  comes first, a damaged one last. No activation can launch a restored app.
+- Check Narrator reading order, the system light/dark and contrast themes,
+  motion disabled, 1024×661 and smaller, plus dragging across displays at
+  100%, 150%, 200%, and 250%. Repeat with `--preview-ar` (RTL). Only English and
+  Arabic are wired for this prototype. Verify scale, focus, wrapping and clipping
+  visually; a platform manifest alone cannot establish any of them.
+- `--preview-stress` expands the four examples into **2,000 distinct view rows**
+  to exercise virtualized layout. It does not simulate 2,000 individual reads.
+  Compare realized containers and memory while scrolling with a normal launch.
+  Check that recycling never confuses a row's text or focus.
+- Optional local ETW provider `SessionRecovery-Preview`: event 1 App constructor,
+  2 shell Loaded, 3 catalog ready, 4 results bound, 5 first container prepared.
+  Markers carry counts only. Container preparation is **not** first presented
+  frame. Use process start and actual presentation in a Windows performance
+  trace for startup, input, scrolling and resize. UI Automation polling times
+  are readiness smoke diagnostics, not native frame or speed comparisons.
+- Benchmark comparable **complete** workflows against the published 4.0.1 MSI
+  and the separate current-main baseline, with identical synthetic workloads,
+  hardware, power mode, display scaling and instrumentation. Keep cold and
+  warm launches separate. Capture p50/p95 interaction latency, missed frame
+  intervals and steady private working set. A reader prototype cannot support
+  a claim of parity, migration safety or speedup.
+
+## Platform references
+
+[Unpackaged WinUI](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/unpackage-winui-app),
+[Windows App SDK 2.7.2](https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.7.2),
+[bounded ListView virtualization](https://learn.microsoft.com/en-us/windows/apps/develop/performance/optimize-gridview-and-listview).

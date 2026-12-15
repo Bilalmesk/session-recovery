@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1, "stateHash": "sample",
+  "capturedAt": "2026-12-13T16:15:00Z",
+  "apps": [{"name": "Calendar", "exe": "calendar.example", "documents":[]}, {"name": "Studio", "exe": "studio.example", "documents":[]}],
+  "explorer": ["Sketches", "Archive"],
+  "browsers": [{"name":"Sample Browser","profiles":[{"displayName":"Example","tabs":[{"title":"Ferry timetable","url":"https://example.invalid/timetable"},{"title":"Atlas","url":"https://example.invalid/maps"}]}]}]
+}
