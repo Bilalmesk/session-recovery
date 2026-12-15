@@ -9,7 +9,7 @@ namespace SessionRecovery.Core;
 /// Reads a caller-selected snapshot directory only. Never discovers, creates,
 /// adopts, updates or deletes a Session Recovery home or its installation ID.
 /// </summary>
-public sealed class SnapshotReader
+public sealed partial class SnapshotReader
 {
     private readonly Func<ReadOnlyMemory<byte>, byte[]> unprotect;
     private readonly int maxBytes;
@@ -56,7 +56,8 @@ public sealed class SnapshotReader
         }, cancellationToken);
     }
 
-    internal SnapshotSummary Read(string path, Guid? installationId, DateTimeOffset now, CancellationToken token)
+    internal SnapshotSummary Read(string path, Guid? installationId, DateTimeOffset now, CancellationToken token,
+        Action<SnapshotSummary, JsonElement>? project = null)
     {
         var name = Path.GetFileName(path);
         var sha = "";
@@ -129,8 +130,12 @@ public sealed class SnapshotReader
 
             if (json.Span.StartsWith(System.Text.Encoding.UTF8.Preamble))
                 json = json[3..];
+            if (!System.Text.Unicode.Utf8.IsValid(json.Span))
+                return Reject(SnapshotStatus.Corrupt, SnapshotIssue.InvalidJson);
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            return SnapshotProjection.Build(name, sha, document.RootElement, installationId, now, token);
+            var summary = SnapshotProjection.Build(name, sha, document.RootElement, installationId, now, token);
+            if (summary.IsReadable) project?.Invoke(summary, document.RootElement);
+            return summary;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {

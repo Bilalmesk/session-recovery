@@ -116,14 +116,14 @@ internal static class SnapshotProjection
             !local || issues.Count != 0, terms.ToArray());
     }
 
-    private static void RejectAliases(JsonElement value)
+    internal static void RejectAliases(JsonElement value)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in value.EnumerateObject())
             if (!names.Add(property.Name)) throw new JsonException();
     }
 
-    private static string? Text(JsonElement value) =>
+    internal static string? Text(JsonElement value) =>
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static bool MatchesNumber(JsonElement value, int expected) => value.ValueKind switch
@@ -134,7 +134,7 @@ internal static class SnapshotProjection
         _ => false
     };
 
-    private static JsonElement Get(JsonElement value, string key)
+    internal static JsonElement Get(JsonElement value, string key)
     {
         if (value.ValueKind != JsonValueKind.Object) return default;
         if (value.TryGetProperty(key, out var result)) return result;
