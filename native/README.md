@@ -25,9 +25,12 @@ and mark UI validation as pending. The scripts do not publish to a service,
 build or run an MSI, register a tray, install updates, or use the old app's data.
 The temporary desktop build is left for inspection.
 
-The metadata preview is currently exercised through synthetic contracts, not
-yet displayed as a restore flow in the WinUI window. Only English and Arabic
-are wired for the current timeline. Full behavior, nine-language coverage,
-accessibility, high-DPI rendering, actual Windows performance and rollback
-remain release gates. See [the core contracts](SessionRecovery.Core/README.md)
-and [the Windows test plan](SessionRecovery.Preview/README.md).
+The Windows shell includes a synthetic Timeline → Preview → Restore review
+flow that shows read-only metadata and sample pause state. It cannot execute
+a restore. Only English and Arabic are wired in this preview. The settings
+summary and [v2 envelope experiment](SessionRecovery.Core/EnvelopeV2.md)
+are tested separately and do not change the installed app or open live data.
+Full behavior, nine-language coverage, accessibility, high-DPI rendering,
+actual Windows performance and rollback remain release gates. See
+[the core contracts](SessionRecovery.Core/README.md) and
+[the Windows test plan](SessionRecovery.Preview/README.md).
