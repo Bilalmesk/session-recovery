@@ -42,9 +42,11 @@ validation branch on disposable hosted Linux and Windows runners. It runs the
 portable contracts, Windows build/DPAPI mode, and a separate Windows Desktop
 job for the synthetic standalone preview. The desktop job fails if its runner
 does not have an interactive desktop; a green build does not count as a
-desktop pass. No job uses signing secrets, uploads preview binaries or
-screenshots, or installs or releases the rewrite. The existing product's
-normal repository checks and release process are unchanged.
+desktop pass. A separate, dependent fixture job compiles Setup from the
+same verified app source and installs and removes only the synthetic preview
+in its own disposable hosted profile. No job uses signing secrets, uploads
+binaries or screenshots, touches a user's installation, or releases anything.
+The existing product's normal repository checks and release process are unchanged.
 
 Repeat the desktop gate on an isolated interactive Windows test VM for further
 theme, scaling and hardware checks. Even a green hosted desktop smoke does not
