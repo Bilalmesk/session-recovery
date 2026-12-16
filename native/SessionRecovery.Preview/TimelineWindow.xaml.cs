@@ -14,10 +14,16 @@ public sealed partial class TimelineWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CultureInfo _culture;
     private readonly bool _stress;
+    private readonly int _syntheticRows;
+    private readonly bool _benchmark;
     private readonly bool _probeRendering;
     private readonly string? _docsImageDirectory;
     private CancellationTokenSource? _pending;
     private string? _boundSearch;
+    private StudioFilter _boundFilter;
+    private bool _wide;
+    private bool _overviewFits;
+    private StudioFilter Filter => (StudioFilter)Math.Clamp(StatusFilter.SelectedIndex, 0, 2);
     private Timeline? _timeline;
     private readonly ReviewWorkflow _review;
     private ReviewStage _stage;
@@ -33,7 +39,9 @@ public sealed partial class TimelineWindow : Window
         bool arabic = flags.Contains("--preview-ar") ||
             (!flags.Contains("--preview-en") && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar");
         _culture = CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
-        _stress = flags.Contains("--preview-stress");
+        _benchmark = flags.Contains("--preview-benchmark");
+        _syntheticRows = _benchmark && flags.Contains("--preview-stress-10000") ? 10000 : 2000;
+        _stress = _syntheticRows == 10000 || flags.Contains("--preview-stress");
         _probeRendering = flags.Contains("--preview-render-probe");
         _docsImageDirectory = !arabic && !_stress && _probeRendering && flags.Contains("--preview-doc-images")
             ? FindHostedDocumentationTarget() : null;
@@ -46,10 +54,25 @@ public sealed partial class TimelineWindow : Window
         Surface.Language = _culture.Name;
         if (flags.Contains("--preview-compact"))
             AppWindow.Resize(new Windows.Graphics.SizeInt32(880, 640));
+        else if (_probeRendering && flags.Contains("--preview-wide"))
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         if (_docsImageDirectory is not null)
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1024, 740));
+        else if (_benchmark)
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         Title = Local("Session Recovery · Read-only preview", "استعادة الجلسة · معاينة للقراءة فقط");
-        Header.Text = Local("Snapshots", "اللقطات");
+        StudioName.Text = Local("Recovery Studio", "استوديو الاستعادة");
+        PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");
+        Header.Text = Local("Snapshot timeline", "المخطط الزمني للقطات");
+        SelectionTitle.Text = Local("Selected snapshot", "اللقطة المحددة");
+        StatusFilter.ItemsSource = new[]
+        {
+            Local("All statuses", "كل الحالات"),
+            Local("Readable", "قابلة للقراءة"),
+            Local("Needs attention", "تحتاج إلى مراجعة")
+        };
+        StatusFilter.SelectedIndex = 0;
+        AutomationProperties.SetName(StatusFilter, Local("Snapshot status filter", "تصفية حسب حالة اللقطة"));
         Explanation.Text = _stress
             ? Local("Preview only. Repeated sample rows for scrolling tests.",
                     "معاينة فقط. صفوف اختبار مكررة لتجربة التمرير.")
@@ -62,13 +85,14 @@ public sealed partial class TimelineWindow : Window
         PauseStatus.Visibility = PauseStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         OpenPreview.Content = Local("Preview snapshot", "معاينة اللقطة");
         Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
-        IncludeBrowsers.Content = Local("Include browser items in the review", "تضمين عناصر المتصفح في المراجعة");
-        IncludePositions.Content = Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة");
+        SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
+        SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
         NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",
             "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.");
         AutomationProperties.SetName(ReviewItems, Local("Items in this snapshot", "العناصر في هذه اللقطة"));
-        Search.PlaceholderText = Local("Search apps, folders, tabs or dates (Ctrl+F)",
-                                       "ابحث في التطبيقات والمجلدات وعلامات التبويب والتواريخ (Ctrl+F)");
+        Search.PlaceholderText = Local("Search snapshots (Ctrl+F)", "البحث في اللقطات (Ctrl+F)");
+        AutomationProperties.SetHelpText(Search, Local("Find apps, folders, tabs or dates.",
+            "ابحث عن التطبيقات أو المجلدات أو علامات التبويب أو التواريخ."));
         Retry.Content = Local("Try again", "إعادة المحاولة");
         AutomationProperties.SetName(Search, Local("Search snapshots", "البحث في اللقطات"));
         AutomationProperties.SetName(Sessions, Header.Text);
@@ -79,6 +103,52 @@ public sealed partial class TimelineWindow : Window
             _lifetime.Cancel();
             _lifetime.Dispose();
         };
+    }
+
+    private static void SetChoice(CheckBox control, string content)
+    {
+        control.Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(control, content);
+    }
+
+    private void WorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        bool wide = args.NewSize.Width >= 910;
+        _overviewFits = args.NewSize.Width >= 680;
+        if (_wide != wide)
+        {
+            _wide = wide;
+            TimelineWorkspace.ColumnDefinitions[1].Width = new GridLength(wide ? 300 : 0);
+            TimelineWorkspace.ColumnSpacing = wide ? 10 : 0;
+            Grid.SetColumn(Footer, wide ? 1 : 0);
+            Grid.SetRow(Footer, wide ? 0 : 1);
+            Footer.Margin = new Thickness(0, wide ? 0 : 8, 0, 0);
+            Footer.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        }
+        bool roomForDetail = wide || args.NewSize.Width >= 665;
+        SelectionSummary.Visibility = roomForDetail ? Visibility.Visible : Visibility.Collapsed;
+        RefreshOverview();
+    }
+
+    private void ReviewSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        bool stacked = args.NewSize.Width < 540;
+        Grid.SetColumn(IncludePositions, stacked ? 0 : 1);
+        Grid.SetRow(IncludePositions, stacked ? 1 : 0);
+        Grid.SetColumnSpan(IncludeBrowsers, stacked ? 2 : 1);
+        Grid.SetColumnSpan(IncludePositions, stacked ? 2 : 1);
+    }
+
+    private void RefreshOverview()
+    {
+        OverviewCard.Visibility = _overviewFits && _timeline is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowEmpty(string title, string hint)
+    {
+        EmptyTitle.Text = title;
+        EmptyHint.Text = hint;
+        EmptyHistory.Visibility = Visibility.Visible;
     }
 
     private void FirstRow(ListViewBase sender, ContainerContentChangingEventArgs args)
@@ -104,12 +174,26 @@ public sealed partial class TimelineWindow : Window
         TimelineCount.Text = Local("Loading samples…", "جارٍ تحميل الأمثلة…");
         try
         {
-            var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token);
+            var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token, _syntheticRows);
             if (token.IsCancellationRequested) return;
             _timeline = timeline;
             PreviewMetrics.Log.CatalogReady(timeline.Count);
+            Overview.Text = Local($"{timeline.ReadableCount} readable · {timeline.AttentionCount} need attention",
+                $"{timeline.ReadableCount} قابلة للقراءة · {timeline.AttentionCount} تحتاج إلى مراجعة");
+            OverviewLatest.Text = timeline.MostRecentReadable is { } recent
+                ? Local($"Latest readable · {recent.Date}", $"أحدث لقطة قابلة للقراءة · {recent.Date}") : "";
+            OverviewLatest.Visibility = OverviewLatest.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            RefreshOverview();
             Search.IsEnabled = true;
+            StatusFilter.IsEnabled = true;
             await ApplyAsync(false);
+            if (_benchmark)
+            {
+                await MarkBenchmarkFrameAsync(TimelineCount, "ready",
+                    () => _stage == ReviewStage.Timeline &&
+                          Sessions.ContainerFromIndex(0) is FrameworkElement { ActualHeight: > 0 }, token);
+                ObserveScrollBenchmark();
+            }
             await ProbeRenderingAsync(TimelineCount, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -117,6 +201,8 @@ public sealed partial class TimelineWindow : Window
         {
             if (token.IsCancellationRequested) return;
             TimelineCount.Text = Local("Could not load the preview samples.", "تعذر تحميل أمثلة المعاينة.");
+            ShowEmpty(Local("Samples unavailable", "الأمثلة غير متاحة"),
+                Local("Try loading them again. Your own snapshots are not used here.", "أعد محاولة تحميلها. لا تُستخدم لقطاتك هنا."));
             Retry.Visibility = Visibility.Visible;
         }
     }
@@ -135,25 +221,40 @@ public sealed partial class TimelineWindow : Window
             await ApplyAsync(true);
     }
 
-    private async Task ApplyAsync(bool debounce)
+    private async void StatusChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_stage == ReviewStage.Timeline && _timeline is not null && !_lifetime.IsCancellationRequested)
+            await ApplyAsync(false, true);
+    }
+
+    private async Task ApplyAsync(bool debounce, bool filterChange = false)
     {
         if (_timeline is null) return;
         _pending?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pending = request;
         string query = Search.Text;
+        StudioFilter filter = Filter;
         RefreshPreviewAvailability();
         try
         {
-            if (debounce) await Task.Delay(120, request.Token);
-            var results = await _timeline.FilterAsync(query, request.Token);
-            if (request.IsCancellationRequested || _pending != request ||
+            if (debounce) await Task.Delay(75, request.Token);
+            var results = await _timeline.StudioFilterAsync(query, filter, request.Token);
+            if (request.IsCancellationRequested || _pending != request || filter != Filter ||
                 !string.Equals(query, Search.Text, StringComparison.Ordinal)) return;
-            var selected = Sessions.SelectedItem as TimelineRow;
-            Sessions.ItemsSource = results;
-            Sessions.SelectedItem = selected is not null && results.Contains(selected)
-                ? selected : results.FirstOrDefault();
-            if (Sessions.SelectedItem is { } item) Sessions.ScrollIntoView(item);
+            var selected = (Sessions.SelectedItem as StudioTimelineEntry)?.Row;
+            if (!ReferenceEquals(Sessions.ItemsSource, results))
+            {
+                var next = (selected is null ? null : results.FirstOrDefault(entry => entry.Row == selected)) ??
+                    results.FirstOrDefault();
+                Sessions.ItemsSource = results;
+                Sessions.SelectedItem = next;
+                if (next is not null) Sessions.ScrollIntoView(next);
+            }
+            if (results.Count == 0)
+                ShowEmpty(Local("Nothing to display", "لا يوجد ما يمكن عرضه"),
+                    Local("Try another search or choose All statuses.", "جرّب بحثًا آخر أو اختر كل الحالات."));
+            else EmptyHistory.Visibility = Visibility.Collapsed;
             TimelineCount.Text = results.Count switch
             {
                 0 when _timeline.Count == 0 => Local("No sample snapshots.", "لا توجد لقطات تجريبية."),
@@ -161,7 +262,12 @@ public sealed partial class TimelineWindow : Window
                 _ => Local($"Showing {results.Count} of {_timeline.Count}", $"عرض {results.Count} من {_timeline.Count}")
             };
             _boundSearch = query;
+            _boundFilter = filter;
             PreviewMetrics.Log.ResultsBound(results.Count);
+            if (_benchmark && (debounce || filterChange))
+                QueueBenchmarkFrame(TimelineCount, filterChange ? "filter" : "search",
+                    () => _stage == ReviewStage.Timeline && _boundSearch == query &&
+                          Search.Text == query && Filter == filter && _boundFilter == filter);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
@@ -172,7 +278,8 @@ public sealed partial class TimelineWindow : Window
                 RefreshPreviewAvailability();
             }
         }
-        if (_docsImageDirectory is not null && string.Equals(query, _boundSearch, StringComparison.Ordinal))
+        if (_docsImageDirectory is not null && filter == StudioFilter.All && filter == Filter &&
+            string.Equals(query, _boundSearch, StringComparison.Ordinal))
         {
             string? image = query switch
             {
@@ -188,8 +295,8 @@ public sealed partial class TimelineWindow : Window
 
     private bool PreviewSelectionIsCurrent() =>
         !_lifetime.IsCancellationRequested && _stage == ReviewStage.Timeline && _pending is null &&
-        string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) &&
-        Sessions.SelectedItem is TimelineRow;
+        string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) && _boundFilter == Filter &&
+        Sessions.SelectedItem is StudioTimelineEntry;
 
     private void RefreshPreviewAvailability()
     {
@@ -198,7 +305,9 @@ public sealed partial class TimelineWindow : Window
 
     private void SessionSelected(object sender, SelectionChangedEventArgs args)
     {
-        var row = Sessions.SelectedItem as TimelineRow;
+        var row = (Sessions.SelectedItem as StudioTimelineEntry)?.Row;
+        SelectionDate.Text = row?.Date ?? "";
+        SelectionSummary.Text = row?.Summary ?? "";
         Detail.Text = row?.Detail ?? "";
         Footer.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         RefreshPreviewAvailability();
@@ -208,8 +317,8 @@ public sealed partial class TimelineWindow : Window
     {
         // Equal result counts can hide a pending selection change. Do not open
         // any snapshot until the exact current search has been applied.
-        if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not TimelineRow row) return;
-        _reviewRow = row;
+        if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not StudioTimelineEntry entry) return;
+        _reviewRow = entry.Row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;
         await ShowInspectionAsync(ReviewStage.Preview);
@@ -244,7 +353,10 @@ public sealed partial class TimelineWindow : Window
         ReviewItems.ItemsSource = null;
         ReviewPane.Visibility = Visibility.Collapsed;
         TimelinePane.Visibility = Visibility.Visible;
-        await ApplyAsync(false);
+        // Timeline remains alive underneath review. Do not reset its list/scroll.
+        if (!string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) || _boundFilter != Filter)
+            await ApplyAsync(false);
+        else RefreshPreviewAvailability();
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_lifetime.IsCancellationRequested && _stage == ReviewStage.Timeline)
@@ -267,6 +379,9 @@ public sealed partial class TimelineWindow : Window
             : Local("Back to preview", "العودة إلى المعاينة");
         TimelinePane.Visibility = Visibility.Collapsed;
         ReviewPane.Visibility = Visibility.Visible;
+        ReviewStep.Text = stage == ReviewStage.Preview
+            ? Local("2 / 3 · Inspect this capture", "2 / 3 · فحص اللقطة")
+            : Local("3 / 3 · Review only", "3 / 3 · للمراجعة فقط");
         ReviewDate.Text = row.Date;
         ReviewStatus.Text = Local("Checking the selected snapshot…", "جارٍ التحقق من اللقطة المحددة…");
         ReviewTrust.Text = "";
@@ -298,6 +413,9 @@ public sealed partial class TimelineWindow : Window
                 Next.Visibility = Visibility.Visible;
                 Next.IsEnabled = true;
             }
+            if (_benchmark)
+                QueueBenchmarkFrame(ReviewStatus, stage == ReviewStage.Preview ? "preview" : "review",
+                    () => _stage == stage && _reviewRow == row && ReviewStatus.Text == result.Message);
             if (stage == ReviewStage.Review)
             {
                 await ProbeRenderingAsync(ReviewStatus, request.Token);

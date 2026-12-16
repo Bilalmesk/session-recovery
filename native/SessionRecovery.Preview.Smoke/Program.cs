@@ -8,9 +8,16 @@ using System.Windows.Automation;
 // The harness can only start the sibling synthetic preview, never the installed app.
 // Use UIA ValuePattern rather than system-wide keyboard injection.
 var directory = Path.Combine(AppContext.BaseDirectory, "preview");
+int benchRows = args switch
+{
+    ["--studio-bench" or "--studio-common-bench", "2000"] => 2000,
+    ["--studio-bench" or "--studio-common-bench", "10000"] => 10000,
+    _ => 0
+};
 string? docsImageDirectory = args switch
 {
     [] => null,
+    _ when benchRows != 0 => null,
     ["--doc-images", var path] when Path.IsPathFullyQualified(path) && Directory.Exists(path) &&
         !Directory.EnumerateFileSystemEntries(path).Any() => path,
     _ => throw new ArgumentException("Documentation images require a new, empty absolute output folder.")
@@ -21,6 +28,12 @@ var samples = Path.Combine(directory, "Samples");
 string Fingerprints() => string.Join(";", Directory.EnumerateFiles(samples).Order().Select(file =>
     Path.GetFileName(file) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
 var before = Fingerprints();
+if (benchRows != 0)
+{
+    StudioBenchmark.Run(exe, directory, benchRows, args[0] == "--studio-common-bench");
+    if (before != Fingerprints()) throw new InvalidOperationException("The benchmark changed sample files.");
+    return;
+}
 foreach (bool arabic in new[] { false, true })
 {
     var info = new ProcessStartInfo(exe)
@@ -31,6 +44,7 @@ foreach (bool arabic in new[] { false, true })
     };
     info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
     info.ArgumentList.Add("--preview-render-probe");
+    if (!arabic && docsImageDirectory is null) info.ArgumentList.Add("--preview-wide");
     if (!arabic && docsImageDirectory is not null)
     {
         info.ArgumentList.Add("--preview-doc-images");
@@ -110,6 +124,19 @@ foreach (bool arabic in new[] { false, true })
         if (arabic)
             Eventually("compact window", () => window.Current.BoundingRectangle is { Width: >= 800 and <= 920, Height: >= 580 and <= 690 });
         Eventually("first selection", () => Find("SnapshotDetails")?.Current.Name.Contains(arabic ? "المتصفحات" : "Browsers") == true);
+        Eventually("Recovery Studio identity and status filter", () =>
+            Find("StudioIdentity") is { Current.IsOffscreen: false } &&
+            Find("TimelineOverview") is { Current.IsOffscreen: false } &&
+            Find("TimelineStatusFilter") is { Current.IsKeyboardFocusable: true });
+        Eventually("wide detail rail or compact detail below the list", () =>
+        {
+            var list = Find("PreviewTimeline");
+            var detail = Find("SnapshotDetails");
+            if (list is null || detail is null) return false;
+            var listRect = list.Current.BoundingRectangle;
+            var detailRect = detail.Current.BoundingRectangle;
+            return arabic ? listRect.Bottom <= detailRect.Top : listRect.Right <= detailRect.Left;
+        });
         Console.WriteLine($"PASS preview readiness ({(arabic ? "ar stress" : "en")}), {Stopwatch.GetElapsedTime(start).TotalMilliseconds:N0} ms including UIA polling");
         var search = Find("TimelineFilter") ?? throw new InvalidOperationException("Missing search field.");
         if (!search.Current.IsKeyboardFocusable || Find("PreviewTimeline") is null)

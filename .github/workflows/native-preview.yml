@@ -123,3 +123,54 @@ jobs:
       - name: Compile and verify the fixture-only setup and removal
         shell: pwsh
         run: ./native/installer/Invoke-HostedFixtureGate.ps1
+
+
+  windows-studio-benchmark:
+    name: Windows synthetic Studio comparison
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.number == 11 &&
+      github.run_attempt == 1 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - name: Check out exact redesigned preview
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: studio-candidate
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the comparison was explicitly changed
+        id: compare
+        shell: pwsh
+        working-directory: studio-candidate
+        run: |
+          $scope = 'native/benchmark/Invoke-HostedComparison.ps1'
+          $changed = git diff --name-only HEAD^ HEAD -- $scope
+          if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact comparison change.' }
+          if ($changed -ceq $scope) { Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'run=true' }
+      - name: Check out exact prior verified preview
+        if: steps.compare.outputs.run == 'true'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 9348e58d92e90402936e2ef7fa3397628d2d8941
+          path: studio-baseline
+          persist-credentials: false
+      - name: Set up .NET SDK
+        if: steps.compare.outputs.run == 'true'
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compare synthetic timelines on the same interactive Windows VM
+        if: steps.compare.outputs.run == 'true'
+        shell: pwsh
+        working-directory: studio-candidate
+        env:
+          SR_STUDIO_PR: ${{ github.event.pull_request.number }}
+          SR_STUDIO_EVENT: ${{ github.event.action }}
+          SR_STUDIO_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: ./native/benchmark/Invoke-HostedComparison.ps1

@@ -40,11 +40,29 @@ var stress = await Timeline.LoadSamplesAsync(en, true);
 var rows = await stress.FilterAsync("", default);
 Check(rows.Count == 2000 && rows.Distinct().Count() == 2000 &&
     (await stress.FilterAsync("Notebook", default)).Count == 500, "distinct rows for virtualized stress view");
+var grouped = await timeline.StudioFilterAsync("", StudioFilter.All, default);
+Check(timeline.ReadableCount == 2 && timeline.AttentionCount == 2 &&
+    timeline.MostRecentReadable == all[0], "Studio overview reports readable and attention separately");
+Check(grouped[0].StartsDay && !grouped[1].StartsDay && grouped[2].StartsDay && grouped[3].StartsDay,
+    "Studio headings follow visible UTC days without creating extra selectable rows");
+var reviewFilterResults = await timeline.StudioFilterAsync("", StudioFilter.NeedsAttention, default);
+Check(reviewFilterResults.Count == 2 && reviewFilterResults[0].Row == all[1] &&
+    reviewFilterResults[0].StartsDay && reviewFilterResults[1].Row == all[3],
+    "attention filter includes warning and damaged captures with visible day headings");
+Check((await timeline.StudioFilterAsync("notebook", StudioFilter.Readable, default)).Count == 0 &&
+    (await timeline.StudioFilterAsync("notebook", StudioFilter.NeedsAttention, default)).Single().Row == all[1],
+    "query and status filters intersect without changing snapshot identity");
+var stressLarge = await Timeline.LoadSamplesAsync(en, true, stressSize: 10000);
+var large = await stressLarge.StudioFilterAsync("", StudioFilter.All, default);
+var largeSelected = await stressLarge.StudioFilterAsync("Timetable", StudioFilter.Readable, default);
+Check(large.Count == 10000 && largeSelected.Count == 2500 && largeSelected[0].Row == large[0].Row &&
+    large.Count(row => row.StartsDay) == 3 && largeSelected.Count(row => row.StartsDay) == 1,
+    "10k ordered presentation entries stay flat, with correct filtering, headings and identities");
 using var cancellation = new CancellationTokenSource();
 cancellation.Cancel();
 try
 {
-    await stress.FilterAsync("Atlas", cancellation.Token);
+    await stress.StudioFilterAsync("Atlas", StudioFilter.All, cancellation.Token);
     throw new InvalidOperationException("cancelled request returned results");
 }
 catch (OperationCanceledException) { Console.WriteLine("PASS cancelled search"); }

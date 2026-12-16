@@ -5,7 +5,11 @@
 param(
     [ValidateSet('Portable', 'WindowsBuild', 'WindowsDesktop')]
     [string]$Mode = 'Portable',
-    [switch]$HostedDocImages
+    [switch]$HostedDocImages,
+    [switch]$StudioBenchmark,
+    [switch]$StudioCompareOnly,
+    [ValidateSet(2000, 10000)]
+    [int[]]$StudioRows = @(2000, 10000)
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -17,6 +21,9 @@ if ($HostedDocImages -and ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or
     $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -or $env:SR_CAPTURE_PR_NUMBER -ne '11' -or
     $env:SR_CAPTURE_EVENT_ACTION -ne 'synchronize' -or $env:GITHUB_RUN_ATTEMPT -ne '1')) {
     throw 'Documentation images require the exact isolated hosted Windows desktop fixture.'
+}
+if (($StudioBenchmark -or $StudioCompareOnly) -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages)) {
+    throw 'The Studio benchmark requires the isolated desktop mode without screenshot capture.'
 }
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
@@ -108,6 +115,13 @@ try {
     if ($Mode -eq 'WindowsBuild') {
         Write-Host 'PASS: Windows build only. Interactive UI Automation was not run.'
         return
+    }
+    if ($StudioBenchmark -or $StudioCompareOnly) {
+        $benchMode = if ($StudioCompareOnly) { '--studio-common-bench' } else { '--studio-bench' }
+        foreach ($rowCount in ($StudioRows | Select-Object -Unique)) {
+            & $smoke $benchMode "$rowCount"
+        }
+        Write-Host 'PASS: Studio benchmark completed for the requested synthetic histories.'
     }
     if ($HostedDocImages) {
         $images = Join-Path $env:RUNNER_TEMP 'sr-native-doc-images'

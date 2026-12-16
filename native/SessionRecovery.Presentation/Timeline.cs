@@ -17,6 +17,8 @@ public sealed class TimelineRow
         _isoDate = at?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         Date = at is null ? Local("Unknown capture time", "وقت الالتقاط غير معروف")
             : at.Value.ToString("ddd, dd MMM yyyy  •  HH:mm", culture) + " UTC";
+        Day = at?.ToString("ddd, dd MMM yyyy", culture) ?? Local("Unknown capture day", "يوم التقاط غير معروف");
+        Time = at is null ? Local("Time unknown", "الوقت غير معروف") : at.Value.ToString("HH:mm", culture) + " UTC";
         Status = snapshot.Status switch
         {
             SnapshotStatus.Verified => Local("Readable", "قابلة للقراءة"),
@@ -43,6 +45,9 @@ public sealed class TimelineRow
     }
 
     public string Date { get; }
+    public string Day { get; }
+    public string Time { get; }
+    internal string DayKey => _isoDate;
     public string Status { get; }
     public string Summary { get; }
     public string Detail { get; }
@@ -55,29 +60,47 @@ public sealed class TimelineRow
     public override string ToString() => AccessibleName;
 }
 
+public enum StudioFilter { All, Readable, NeedsAttention }
+
+public sealed record StudioTimelineEntry(TimelineRow Row, bool StartsDay);
+
 public sealed class Timeline
 {
     private readonly TimelineRow[] _rows;
     public int Count => _rows.Length;
 
-    private Timeline(TimelineRow[] rows) => _rows = rows;
+    private readonly IReadOnlyList<StudioTimelineEntry> _studioRows;
+    public int ReadableCount { get; }
+    public int AttentionCount => Count - ReadableCount;
+    public TimelineRow? MostRecentReadable { get; }
+
+    private Timeline(TimelineRow[] rows)
+    {
+        _rows = rows;
+        _studioRows = Group(rows, default);
+        ReadableCount = rows.Count(row => row.Snapshot.Status == SnapshotStatus.Verified);
+        MostRecentReadable = rows.FirstOrDefault(row => row.Snapshot.IsReadable);
+    }
 
     // The preview never consults the previous app's data directory or process switches.
     public static async Task<Timeline> LoadSamplesAsync(CultureInfo culture, bool stress,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int stressSize = 2000)
     {
+        if (stressSize is not (2000 or 10000)) throw new ArgumentOutOfRangeException(nameof(stressSize));
         string directory = Path.Combine(AppContext.BaseDirectory, "Samples");
         var catalog = await new SnapshotReader().LoadAsync(directory,
             now: ReviewWorkflow.SampleTime,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        // Stress only the virtualized view. This does not simulate 2,000 file reads.
-        int count = stress && catalog.Rows.Count > 0 ? 2000 : catalog.Rows.Count;
+        // These are distinct presentation identities over bundled synthetic data.
+        // The stress switch exercises virtualization, not disk scanning.
+        int count = stress && catalog.Rows.Count > 0 ? stressSize : catalog.Rows.Count;
         var rows = new TimelineRow[count];
         for (int i = 0; i < count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            rows[i] = new TimelineRow(catalog.Rows[i % catalog.Rows.Count], culture);
+            int source = stress ? (int)((long)i * catalog.Rows.Count / count) : i;
+            rows[i] = new TimelineRow(catalog.Rows[source], culture);
         }
         return new Timeline(rows);
     }
@@ -100,5 +123,53 @@ public sealed class Timeline
             }
             return results.AsReadOnly();
         }, cancellationToken);
+    }
+
+    // The view receives a flat, bounded list. Visual day headings avoid nested
+    // ItemsControls or a parent ScrollViewer that would defeat virtualization.
+    public Task<IReadOnlyList<StudioTimelineEntry>> StudioFilterAsync(string search, StudioFilter filter,
+        CancellationToken token)
+    {
+        var query = search.Trim();
+        token.ThrowIfCancellationRequested();
+        if (query.Length == 0 && filter == StudioFilter.All)
+            return Task.FromResult(_studioRows);
+
+        return Task.Run<IReadOnlyList<StudioTimelineEntry>>(() =>
+        {
+            var matches = new List<TimelineRow>();
+            // Large fixture histories repeat the same summaries. Avoid redoing
+            // the potentially expensive string index on an identical summary.
+            var lastMatch = false;
+            SnapshotSummary? last = null;
+            foreach (TimelineRow row in _rows)
+            {
+                token.ThrowIfCancellationRequested();
+                bool readable = row.Snapshot.Status == SnapshotStatus.Verified;
+                if ((filter == StudioFilter.Readable && !readable) ||
+                    (filter == StudioFilter.NeedsAttention && readable)) continue;
+                if (!ReferenceEquals(last, row.Snapshot))
+                {
+                    last = row.Snapshot;
+                    lastMatch = query.Length == 0 || row.Matches(query);
+                }
+                if (lastMatch) matches.Add(row);
+            }
+            return Group(matches, token);
+        }, token);
+    }
+
+    private static IReadOnlyList<StudioTimelineEntry> Group(IReadOnlyList<TimelineRow> rows, CancellationToken token)
+    {
+        var entries = new StudioTimelineEntry[rows.Count];
+        string? day = null;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var row = rows[i];
+            entries[i] = new StudioTimelineEntry(row, day != row.DayKey);
+            day = row.DayKey;
+        }
+        return Array.AsReadOnly(entries);
     }
 }
