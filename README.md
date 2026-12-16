@@ -28,9 +28,9 @@ winget install --id Bilalmesk.SessionRecovery
 
 ## WinUI 3 preview
 
-These screenshots show the new Windows UI with fictional sessions. The preview is read-only; it does not launch apps, folders or tabs. The download above still installs the stable v4.0.1 Studio.
+The WinUI 3 development preview uses fictional snapshots. Browse captures by day, inspect a selection beside the timeline, and review what a restore would include. The preview never launches anything. The download above still installs the stable v4.0.1 Studio.
 
-[![WinUI 3 snapshot timeline with two sample captures filtered by date](site/assets/winui-preview/timeline.png)](site/assets/winui-preview/timeline.png)
+[![WinUI 3 timeline with four sample captures grouped by day and a selected snapshot on the right](site/assets/winui-preview/timeline.png)](site/assets/winui-preview/timeline.png)
 
 [Search example](site/assets/winui-preview/search.png) · [Restore review](site/assets/winui-preview/restore-review.png) · [Follow the native preview](https://github.com/Bilalmesk/session-recovery/pull/11)
 
