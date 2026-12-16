@@ -37,7 +37,7 @@ public sealed partial class TimelineWindow
     private void RefreshFileCommand()
     {
         var available = FileCommandAvailable;
-        var enabled = available && _openFileRequest is null;
+        var enabled = available && _openFileRequest is null && !_ownedLayoutBusy;
         StudioOpenFile.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
         StudioOpenFile.IsEnabled = enabled;
         _home?.SetFileCommand(available, enabled);
@@ -57,14 +57,14 @@ public sealed partial class TimelineWindow
 
     private async void OpenFileShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!FileCommandAvailable || _stage != ReviewStage.Timeline || _openFileRequest is not null) return;
+        if (!FileCommandAvailable || _ownedLayoutBusy || _stage != ReviewStage.Timeline || _openFileRequest is not null) return;
         args.Handled = true;
         await ChooseFileAsync(_insideHome);
     }
 
     private async Task ChooseFileAsync(bool home)
     {
-        if (!FileCommandAvailable || home != _insideHome || _stage != ReviewStage.Timeline ||
+        if (!FileCommandAvailable || _ownedLayoutBusy || home != _insideHome || _stage != ReviewStage.Timeline ||
             _openFileRequest is not null || _lifetime.IsCancellationRequested) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _openFileRequest = request;

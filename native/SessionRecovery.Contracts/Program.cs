@@ -198,6 +198,7 @@ try
     await EnvelopeContracts.RunAsync(root, Check);
     await DryRestoreContracts.RunAsync(root, own, now, Check);
     RestoreReceiptContracts.Run(Check);
+    OwnedWindowContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }

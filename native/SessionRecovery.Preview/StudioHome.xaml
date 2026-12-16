@@ -62,6 +62,21 @@
                 </StackPanel>
             </Border>
             <TextBlock x:Name="HomeDisclaimer" Style="{StaticResource StudioMeta}" />
+            <Border x:Name="OwnLayoutArea" Padding="12,10" Background="{ThemeResource StudioCard}"
+                    BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Spacing="3">
+                        <TextBlock x:Name="OwnLayoutTitle" Style="{StaticResource StudioLabel}" AutomationProperties.HeadingLevel="Level2"
+                                   AutomationProperties.AutomationId="HomeOwnedLayoutTitle" />
+                        <TextBlock x:Name="OwnLayoutStatus" Style="{StaticResource StudioMeta}" AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="OwnLayoutStatus" />
+                        <ProgressBar x:Name="OwnLayoutProgress" IsIndeterminate="True" Visibility="Collapsed" MaxWidth="180"
+                                     HorizontalAlignment="Left" AutomationProperties.AccessibilityView="Raw" />
+                    </StackPanel>
+                    <Button x:Name="OwnLayoutButton" Grid.Column="1" Click="OwnLayoutClicked" VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="HomeOwnedLayout" />
+                </Grid>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

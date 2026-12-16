@@ -10,6 +10,7 @@ param(
     [switch]$StudioCompareOnly,
     [switch]$SelectedSnapshotFile,
     [switch]$ControlledWindowsRestore,
+    [switch]$OwnedWindowLayout,
     [ValidateSet(2000, 10000)]
     [int[]]$StudioRows = @(2000, 10000)
 )
@@ -29,6 +30,14 @@ if (($StudioBenchmark -or $StudioCompareOnly) -and ($Mode -ne 'WindowsDesktop' -
 }
 if ($SelectedSnapshotFile -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages -or $StudioBenchmark -or $StudioCompareOnly)) {
     throw 'Selected-file smoke requires standalone WindowsDesktop mode without capture/benchmark.'
+}
+if ($OwnedWindowLayout -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages -or $StudioBenchmark -or
+    $StudioCompareOnly -or $SelectedSnapshotFile -or $ControlledWindowsRestore -or
+    $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
+    $env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/11/merge' -or
+    $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
+    throw 'The preview window-layout test requires the approved disposable Windows review runner and no artifacts.'
 }
 if ($ControlledWindowsRestore -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages -or
     $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or
@@ -153,6 +162,9 @@ try {
     }
     if ($SelectedSnapshotFile) {
         & $smoke --selected-file-fixture
+    }
+    if ($OwnedWindowLayout) {
+        & $smoke --owned-layout-fixture
     }
     if ($ControlledWindowsRestore) {
         $fixture = Join-Path $PSScriptRoot 'SessionRecovery.Contracts/bin/Release/net10.0/SessionRecovery.Contracts.exe'

@@ -101,6 +101,8 @@ public sealed partial class TimelineWindow
             var home = new StudioHome(_culture);
             home.StudioRequested += async () => await OpenStudioAsync(focusSearch: true);
             home.FileRequested += async () => await ChooseFileAsync(true);
+            home.OwnLayoutRequested += async () => await ShowOwnedLayoutAsync();
+            home.SetOwnedLayoutAvailable(!_benchmark && _docsImageDirectory is null);
             home.LatestRequested += async () => await OpenLatestFromHomeAsync();
             home.RetryRequested += async () => await LoadAsync();
             _home = home;

@@ -14,6 +14,7 @@ public sealed partial class StudioHome : UserControl
 
     internal event Action? StudioRequested;
     internal event Action? FileRequested;
+    internal event Action? OwnLayoutRequested;
     internal event Action? LatestRequested;
     internal event Action? RetryRequested;
     internal TextBlock ReadinessMarker => LatestDate;
@@ -37,6 +38,10 @@ public sealed partial class StudioHome : UserControl
         Reload.Content = Text("Reload samples", "إعادة تحميل الأمثلة");
         HomeDisclaimer.Text = Text("Opening a snapshot does not change the file, add it to your history, or start recovery.",
             "فتح لقطة لا يغيّر ملفها ولا يضيفها إلى سجلك ولا يبدأ الاستعادة.");
+        OwnLayoutTitle.Text = Text("This preview window", "نافذة المعاينة هذه");
+        OwnLayoutButton.Content = Text("Window layout…", "تخطيط النافذة…");
+        OwnLayoutStatus.Text = Text("Save or review its position and size. Other apps are not affected.",
+            "احفظ موضعها وحجمها أو راجعهما. لا تتأثر التطبيقات الأخرى.");
         Present(null);
     }
 
@@ -96,6 +101,26 @@ public sealed partial class StudioHome : UserControl
         HomeFileMessage.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    internal void SetOwnedLayoutAvailable(bool available) =>
+        OwnLayoutArea.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+
+    internal void SetOwnedLayoutStatus(string text, bool busy)
+    {
+        OwnLayoutButton.IsEnabled = !busy;
+        OwnLayoutStatus.Text = text;
+        OwnLayoutProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void FocusOwnedLayout()
+    {
+        if (OwnLayoutButton.IsEnabled && OwnLayoutArea.Visibility == Visibility.Visible)
+        {
+            OwnLayoutButton.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            OwnLayoutButton.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void OwnLayoutClicked(object sender, RoutedEventArgs e) => OwnLayoutRequested?.Invoke();
     private void OpenStudioClicked(object sender, RoutedEventArgs e) => StudioRequested?.Invoke();
     private void OpenFileClicked(object sender, RoutedEventArgs e) => FileRequested?.Invoke();
     private void InspectLatestClicked(object sender, RoutedEventArgs e) => LatestRequested?.Invoke();

@@ -97,7 +97,14 @@ jobs:
             $restoreFixture = 'native/SessionRecovery.Contracts/WindowsRestoreLab.cs'
             $restoreChange = git diff --name-only HEAD^ HEAD -- $restoreFixture
             if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact controlled restore fixture change.' }
+            $layoutFixture = 'native/SessionRecovery.Preview.Smoke/OwnedLayoutSmoke.cs'
+            $layoutChange = git diff --name-only HEAD^ HEAD -- $layoutFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact owned-window fixture change.' }
             if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $layoutChange -ceq $layoutFixture -and
+                $parent -ceq 'f94048789532e201a3b1a39a9ee31c9d33c8cfba') {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -OwnedWindowLayout
+            } elseif ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
                 $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $restoreChange -ceq $restoreFixture -and
                 $parent -ceq 'a5d932219ef7b1e34af175d4dbf125a1d81ef15a') {
               ./native/Verify-Preview.ps1 -Mode WindowsDesktop -ControlledWindowsRestore

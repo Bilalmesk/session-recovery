@@ -7,6 +7,7 @@ using System.Windows.Automation;
 
 // Only bundled samples, or the same exact preview just installed on the approved disposable runner.
 // Use UIA ValuePattern rather than system-wide keyboard injection.
+bool ownedLayoutFixture = args is ["--owned-layout-fixture"];
 bool selectedFileFixture = args is ["--selected-file-fixture"];
 bool fromDisposableInstaller = args is ["--hosted-installed-preview"];
 var directory = fromDisposableInstaller ? HostedInstallScope.Require() : Path.Combine(AppContext.BaseDirectory, "preview");
@@ -19,7 +20,7 @@ int benchRows = args switch
 string? docsImageDirectory = args switch
 {
     [] => null,
-    _ when benchRows != 0 || fromDisposableInstaller || selectedFileFixture => null,
+    _ when benchRows != 0 || fromDisposableInstaller || selectedFileFixture || ownedLayoutFixture => null,
     ["--doc-images", var path] when Path.IsPathFullyQualified(path) && Directory.Exists(path) &&
         !Directory.EnumerateFileSystemEntries(path).Any() => path,
     _ => throw new ArgumentException("Documentation images require a new, empty absolute output folder.")
@@ -30,6 +31,12 @@ var samples = Path.Combine(directory, "Samples");
 string Fingerprints() => string.Join(";", Directory.EnumerateFiles(samples).Order().Select(file =>
     Path.GetFileName(file) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
 var before = Fingerprints();
+if (ownedLayoutFixture)
+{
+    OwnedLayoutSmoke.Verify(exe, directory);
+    if (before != Fingerprints()) throw new InvalidOperationException("Own-window test changed the published sample files.");
+    return;
+}
 if (selectedFileFixture)
 {
     SelectedFileSmoke.Verify(exe, directory);
