@@ -16,9 +16,11 @@ foreach (bool arabic in new[] { false, true })
 {
     var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = directory };
     info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
+    info.ArgumentList.Add("--preview-render-probe");
     if (arabic)
     {
         info.ArgumentList.Add("--preview-stress");
+        info.ArgumentList.Add("--preview-compact");
         info.ArgumentList.Add("--preview-paused");
     }
     long start = Stopwatch.GetTimestamp();
@@ -44,8 +46,17 @@ foreach (bool arabic in new[] { false, true })
         AutomationElement? Find(string id) =>
             window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
         void ExpectCount(string label) => Eventually("results: " + label, () => Find("ResultCount")?.Current.Name == label);
+        void ExpectRendered(string id) => Eventually("nonblank sample surface: " + id, () =>
+        {
+            var element = Find(id);
+            return element is not null && !element.Current.IsOffscreen && !element.Current.BoundingRectangle.IsEmpty &&
+                element.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal);
+        });
         string count = arabic ? "عرض 2000 من 2000" : "Showing 4 of 4";
         ExpectCount(count);
+        ExpectRendered("ResultCount");
+        if (arabic)
+            Eventually("compact window", () => window.Current.BoundingRectangle is { Width: >= 800 and <= 920, Height: >= 580 and <= 690 });
         Eventually("first selection", () => Find("SnapshotDetails")?.Current.Name.Contains(arabic ? "المتصفحات" : "Browsers") == true);
         Console.WriteLine($"PASS preview readiness ({(arabic ? "ar stress" : "en")}), {Stopwatch.GetElapsedTime(start).TotalMilliseconds:N0} ms including UIA polling");
         var search = Find("TimelineFilter") ?? throw new InvalidOperationException("Missing search field.");
@@ -73,6 +84,14 @@ foreach (bool arabic in new[] { false, true })
         Invoke("OpenPreview");
         Eventually("preview targets", () =>
             Find("ReviewStatus")?.Current.Name == (arabic ? "7 من العناصر" : "7 items"));
+        Eventually("mirrored review header", () =>
+        {
+            var back = Find("ReviewBack");
+            var title = Find("ReviewTitle");
+            return back is not null && title is not null && !back.Current.IsOffscreen && !title.Current.IsOffscreen &&
+                (arabic ? back.Current.BoundingRectangle.Left > title.Current.BoundingRectangle.Left
+                        : back.Current.BoundingRectangle.Left < title.Current.BoundingRectangle.Left);
+        });
         var browsers = (TogglePattern)(Find("ReviewIncludeBrowsers")?.GetCurrentPattern(TogglePattern.Pattern)
             ?? throw new InvalidOperationException("Missing browser choice."));
         if (browsers.Current.ToggleState != ToggleState.On)
@@ -83,15 +102,21 @@ foreach (bool arabic in new[] { false, true })
             Find("ReviewTitle")?.Current.Name == (arabic ? "مراجعة الاستعادة" : "Restore review") &&
             Find("ReviewStatus")?.Current.Name == (arabic ? "6 من العناصر" : "6 items") &&
             Find("NoRestore")?.Current.Name.Contains(arabic ? "لن تُفتح" : "No files, apps or links") == true);
+        ExpectRendered("ReviewStatus");
         if (Find("ReviewNext") is { Current.IsOffscreen: false })
             throw new InvalidOperationException("Review stage exposed a forward action.");
-        Invoke("ReviewBack");
-        Eventually("back to preview", () =>
+        void Escape()
+        {
+            Eventually("review Back has focus before Escape", () => Find("ReviewBack")?.Current.HasKeyboardFocus == true);
+            OwnedPreviewKeyboard.PostEscape(process.MainWindowHandle, process.Id);
+        }
+        Escape();
+        Eventually("Escape returns to preview", () =>
             Find("ReviewStatus")?.Current.Name == (arabic ? "7 من العناصر" : "7 items"));
-        Invoke("ReviewBack");
+        Escape();
         ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
         Eventually("focus returned to preview button", () => Find("OpenPreview")?.Current.HasKeyboardFocus == true);
-        Console.WriteLine("PASS timeline, preview, explicit choices, read-only review and back focus");
+        Console.WriteLine("PASS rendered timeline and read-only review, mirror layout, Escape and restored focus");
         value = (ValuePattern)(Find("TimelineFilter")?.GetCurrentPattern(ValuePattern.Pattern)
             ?? throw new InvalidOperationException("Missing timeline search on return."));
         value.SetValue("20261211");
@@ -103,6 +128,8 @@ foreach (bool arabic in new[] { false, true })
                 : "This snapshot’s contents are not available for review.") &&
             Find("ReviewNext") is null or { Current.IsOffscreen: true });
         Console.WriteLine("PASS unavailable capture has no review action");
+        Invoke("ReviewBack");
+        ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
     }
     finally
     {

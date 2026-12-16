@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
 using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
@@ -12,6 +14,7 @@ public sealed partial class TimelineWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CultureInfo _culture;
     private readonly bool _stress;
+    private readonly bool _probeRendering;
     private CancellationTokenSource? _pending;
     private Timeline? _timeline;
     private readonly ReviewWorkflow _review;
@@ -29,11 +32,14 @@ public sealed partial class TimelineWindow : Window
             (!flags.Contains("--preview-en") && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar");
         _culture = CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
         _stress = flags.Contains("--preview-stress");
+        _probeRendering = flags.Contains("--preview-render-probe");
         _review = new ReviewWorkflow(_culture);
         InitializeComponent();
 
         Surface.FlowDirection = Arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Surface.Language = _culture.Name;
+        if (flags.Contains("--preview-compact"))
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(880, 640));
         Title = Local("Session Recovery · Read-only preview", "استعادة الجلسة · معاينة للقراءة فقط");
         Header.Text = Local("Snapshots", "اللقطات");
         Explanation.Text = _stress
@@ -96,6 +102,7 @@ public sealed partial class TimelineWindow : Window
             PreviewMetrics.Log.CatalogReady(timeline.Count);
             Search.IsEnabled = true;
             await ApplyAsync(false);
+            await ProbeRenderingAsync(Summary, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -251,11 +258,56 @@ public sealed partial class TimelineWindow : Window
                 Next.Visibility = Visibility.Visible;
                 Next.IsEnabled = true;
             }
+            if (stage == ReviewStage.Review)
+                await ProbeRenderingAsync(ReviewStatus, request.Token);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
         {
             if (_reviewRequest == request) _reviewRequest = null;
+        }
+    }
+
+
+    // A test-only render of our own fictional sample surface, never the
+    // desktop or other windows. Pixel bytes stay in memory and are not logged.
+    private async Task ProbeRenderingAsync(TextBlock marker, CancellationToken token)
+    {
+        if (!_probeRendering || token.IsCancellationRequested) return;
+        const string missing = "Synthetic render unavailable";
+        try
+        {
+            Surface.UpdateLayout();
+            var image = new RenderTargetBitmap();
+            await image.RenderAsync(Surface, 192, 120);
+            if (token.IsCancellationRequested) return;
+            var buffer = await image.GetPixelsAsync();
+            if (token.IsCancellationRequested) return;
+            if (image.PixelWidth < 80 || image.PixelHeight < 50 ||
+                buffer.Length != (long)image.PixelWidth * image.PixelHeight * 4 || buffer.Length > 256 * 1024)
+            {
+                AutomationProperties.SetHelpText(marker, missing);
+                return;
+            }
+
+            using var reader = DataReader.FromBuffer(buffer);
+            var pixels = new byte[(int)buffer.Length];
+            reader.ReadBytes(pixels);
+            int solid = 0, changes = 0, last = -1;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i + 3] < 192) continue;
+                solid++;
+                int color = pixels[i] | (pixels[i + 1] << 8) | (pixels[i + 2] << 16);
+                if (last >= 0 && last != color) changes++;
+                last = color;
+            }
+            AutomationProperties.SetHelpText(marker, solid >= pixels.Length / 8 && changes >= 16
+                ? $"Synthetic render verified {image.PixelWidth}x{image.PixelHeight}" : missing);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            if (!token.IsCancellationRequested) AutomationProperties.SetHelpText(marker, missing);
         }
     }
 

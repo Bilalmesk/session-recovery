@@ -12,9 +12,13 @@ $PSNativeCommandUseErrorActionPreference = $true
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
 }
-if ($Mode -eq 'WindowsDesktop' -and (-not [Environment]::UserInteractive -or
-        [System.Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0)) {
-    throw 'The UI Automation gate requires an interactive Windows session.'
+if ($Mode -eq 'WindowsDesktop') {
+    $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+    $interactive = [Environment]::UserInteractive
+    Write-Host "Windows desktop gate: UserInteractive=$interactive; process session=$session."
+    if (-not $interactive -or $session -eq 0) {
+        throw 'The UI Automation gate requires an interactive Windows session.'
+    }
 }
 $dotnet = (Get-Command 'dotnet' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 Push-Location -LiteralPath $PSScriptRoot

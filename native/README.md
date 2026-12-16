@@ -39,12 +39,14 @@ actual Windows performance and rollback remain release gates. See
 
 The dedicated preview workflow builds the exact head of the same-repository
 validation branch on disposable hosted Linux and Windows runners. It runs the
-portable contracts and the Windows build/DPAPI mode with synthetic inputs.
-This workflow does not start the WinUI window, use signing secrets, upload
-preview binaries, or install or release the rewrite. The existing product's
+portable contracts, Windows build/DPAPI mode, and a separate Windows Desktop
+job for the synthetic standalone preview. The desktop job fails if its runner
+does not have an interactive desktop; a green build does not count as a
+desktop pass. No job uses signing secrets, uploads preview binaries or
+screenshots, or installs or releases the rewrite. The existing product's
 normal repository checks and release process are unchanged.
 
-Run the Windows desktop gate in a separate interactive Windows test VM before
-claiming user-visible behavior or speed. Even a green hosted Windows build
-does not verify installed-app migrations, existing sessions, rollback,
-interactive accessibility, DPI scaling, or Windows performance.
+Repeat the desktop gate on an isolated interactive Windows test VM for further
+theme, scaling and hardware checks. Even a green hosted desktop smoke does not
+verify installed-app migrations, existing sessions, rollback, screen-reader
+behavior, high-DPI scaling, or Windows performance.

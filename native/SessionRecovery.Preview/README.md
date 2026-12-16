@@ -82,5 +82,13 @@ Use `--preview-paused`, `--preview-pause-expired`, or `--preview-pause-invalid` 
 see synthetic pause notices. Pause never disables review. This preview does not
 read or write the installed app's pause marker. The portable contract deliberately
 replaces a **temporary test copy** to prove change detection. The Windows UIA
-harness checks the default preview, review exclusions, notice, and back/focus;
-actual Windows display, keyboard and screen reader validation remains required.
+harness checks the English timeline and compact mirrored Arabic timeline,
+search, review exclusions, snapshot damage, Escape, and restored focus. The
+Escape key is enqueued only to the focused window of the exact synthetic preview
+process. The harness requires a visible UI Automation tree and nonblank,
+in-memory rendering of that app's synthetic timeline and review surface. It
+captures no desktop or other window, and saves no pixels. A runner without an
+interactive desktop fails this gate rather than skipping it. This is not a
+screen-reader, physical display or frame-timing benchmark. Existing snapshot
+read compatibility and in-memory synthetic source replacements are tested;
+installed-data migration and rollback remain outside the preview.
