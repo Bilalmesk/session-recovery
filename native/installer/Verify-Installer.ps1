@@ -1,0 +1,122 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Setup,
+    [Parameter(Mandatory)][switch]$DisposableWindowsVm
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows -or -not $DisposableWindowsVm) {
+    throw 'Run only in a fresh disposable x64 Windows VM and explicitly pass -DisposableWindowsVm.'
+}
+
+function Assert([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+
+function Run-Setup([string]$File, [string[]]$Arguments) {
+    $launch = [Diagnostics.ProcessStartInfo]::new($File)
+    $launch.UseShellExecute = $false
+    foreach ($item in $Arguments) { $launch.ArgumentList.Add($item) }
+    $process = [Diagnostics.Process]::Start($launch)
+    try {
+        if (-not $process.WaitForExit(180000)) {
+            throw 'Setup or Uninstall timed out. Stop this disposable VM; no process was force-stopped.'
+        }
+        return $process.ExitCode
+    }
+    finally { $process.Dispose() }
+}
+
+function Test-PathAttribute([string]$Path, [IO.FileAttributes]$Attribute) {
+    return ((Get-Item -LiteralPath $Path -Force).Attributes -band $Attribute) -ne 0
+}
+
+$setupExe = (Get-Item -LiteralPath $Setup).FullName
+$local = [Environment]::GetFolderPath('LocalApplicationData')
+$preview = Join-Path $local 'Bilalmesk/Session Recovery Preview'
+$previewData = Join-Path $local 'Bilalmesk/Session Recovery Preview Data'
+$legacy = Join-Path $local 'SessionRecovery'
+$programs = [Environment]::GetFolderPath('Programs')
+$shortcut = Join-Path $programs 'Session Recovery Preview.lnk'
+$appReg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{4B746EB3-A4AE-4A38-8B33-EB20C67C9543}_is1'
+$exe = Join-Path $preview 'SessionRecovery.Preview.exe'
+$legacyKey = 'HKCU:\Software\SessionRecovery'
+foreach ($path in @($preview, $previewData, $legacy, $shortcut, $appReg, $legacyKey)) {
+    Assert (-not (Test-Path -LiteralPath $path)) "Fresh-account prerequisite not met: $path"
+}
+Assert ($null -eq (Get-Process -Name 'SessionRecovery.Preview' -ErrorAction SilentlyContinue)) 'A preview process is already running.'
+
+$testRoot = [IO.Directory]::CreateTempSubdirectory('sr-preview-installer-').FullName
+$redirect = Join-Path $testRoot 'redirect'
+$exportSentinel = Join-Path $preview 'export-untouched.srkit'
+[void][IO.Directory]::CreateDirectory($redirect)
+[void][IO.Directory]::CreateDirectory($legacy)
+[void][IO.Directory]::CreateDirectory($previewData)
+$legacySentinel = Join-Path $legacy 'keep-existing-session.json'
+$dataSentinel = Join-Path $previewData 'keep-preview-settings.json'
+[IO.File]::WriteAllText($legacySentinel, 'synthetic legacy sentinel')
+[IO.File]::WriteAllText($dataSentinel, 'synthetic separate preview data sentinel')
+$legacyHash = (Get-FileHash -LiteralPath $legacySentinel).Hash
+$dataHash = (Get-FileHash -LiteralPath $dataSentinel).Hash
+$argsIn = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=en')
+$argsOut = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+
+$result = Run-Setup $setupExe ($argsIn + @("/DIR=$redirect", "/LOG=$testRoot\redirect.log"))
+Assert ($result -ne 0) 'Setup did not refuse a redirected destination.'
+Assert (@(Get-ChildItem -LiteralPath $redirect -Force).Count -eq 0) 'Setup wrote to the redirected destination.'
+Assert (-not (Test-Path -LiteralPath $appReg)) 'Refused setup registered an install.'
+
+# Plant an installer destination junction into a sentinel tree. Remove just
+# the test-owned junction itself after the refusal, never its target.
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $preview))
+[void](New-Item -ItemType Junction -Path $preview -Target $legacy)
+try {
+    $result = Run-Setup $setupExe ($argsIn + @("/LOG=$testRoot\junction.log"))
+    Assert ($result -ne 0) 'Setup did not refuse a redirected preview root.'
+    Assert (@(Get-ChildItem -LiteralPath $legacy -Force).Count -eq 1) 'Setup wrote through the junction.'
+}
+finally {
+    if (Test-PathAttribute $preview ReparsePoint) { [IO.Directory]::Delete($preview) }
+}
+
+$result = Run-Setup $setupExe ($argsIn + @("/LOG=$testRoot\install.log"))
+Assert ($result -eq 0) "Setup failed: exit $result"
+Assert (Test-Path -LiteralPath $exe -PathType Leaf) 'The preview app was not installed.'
+Assert (Test-Path -LiteralPath $shortcut -PathType Leaf) 'The standalone preview shortcut is missing.'
+Assert ((Get-ItemPropertyValue -LiteralPath $appReg -Name DisplayName) -eq 'Session Recovery Preview') 'The preview must have its own Apps entry.'
+Assert ($null -eq (Get-Process -Name 'SessionRecovery.Preview' -ErrorAction SilentlyContinue)) 'Setup unexpectedly started the preview.'
+[IO.File]::WriteAllText($exportSentinel, 'synthetic export left beside app binaries')
+$exportHash = (Get-FileHash -LiteralPath $exportSentinel).Hash
+
+$registered = Get-ItemPropertyValue -LiteralPath $appReg -Name UninstallString
+if ($registered -notmatch '^"([^"]+)"$') { throw 'Could not verify Apps uninstaller registration.' }
+$uninstaller = $Matches[1]
+Assert ((Split-Path -Parent $uninstaller) -eq $preview) 'Apps entry points outside the preview folder.'
+Assert ((Split-Path -Leaf $uninstaller) -match '^unins[0-9]{3}\.exe$') 'Unrecognized uninstaller registration.'
+
+$samples = Join-Path $preview 'Samples'
+$originalSamples = Join-Path $testRoot 'original-installed-samples'
+Move-Item -LiteralPath $samples -Destination $originalSamples
+[void](New-Item -ItemType Junction -Path $samples -Target $legacy)
+try {
+    $result = Run-Setup $uninstaller ($argsOut + @("/LOG=$testRoot\unins-refused.log"))
+    Assert ($result -ne 0) 'Uninstall did not reject the substituted samples directory.'
+    Assert (Test-Path -LiteralPath $exe -PathType Leaf) 'Refused uninstall touched the preview binaries.'
+    Assert (Test-Path -LiteralPath $appReg) 'Refused uninstall removed the Apps entry.'
+}
+finally {
+    if (Test-PathAttribute $samples ReparsePoint) { [IO.Directory]::Delete($samples) }
+    Move-Item -LiteralPath $originalSamples -Destination $samples
+}
+
+$result = Run-Setup $uninstaller ($argsOut + @("/LOG=$testRoot\uninstall.log"))
+Assert ($result -eq 0) "Uninstaller failed: exit $result"
+Assert (-not (Test-Path -LiteralPath $exe)) 'The uninstaller left the preview app.'
+Assert (-not (Test-Path -LiteralPath $shortcut)) 'The uninstaller left the shortcut.'
+Assert (-not (Test-Path -LiteralPath $appReg)) 'The uninstaller left the Apps entry.'
+Assert (-not (Test-Path -LiteralPath $legacyKey)) 'The preview wrote the legacy registry key.'
+Assert ((Get-FileHash -LiteralPath $legacySentinel).Hash -eq $legacyHash) 'Legacy fallback data changed.'
+Assert ((Get-FileHash -LiteralPath $dataSentinel).Hash -eq $dataHash) 'Separate preview data changed.'
+Assert ((Get-FileHash -LiteralPath $exportSentinel).Hash -eq $exportHash) 'A file not installed by Setup was removed or changed.'
+Write-Host "PASS: per-user synthetic preview installation, redirected path refusal, Apps removal and retained data. Logs: $testRoot"
