@@ -26,6 +26,14 @@ winget install --id Bilalmesk.SessionRecovery
 > [!IMPORTANT]
 > It reopens apps and tabs. It **cannot** recover unsaved documents, editor buffers, passwords or form data. Its **unsaved-work radar** can flag unsaved-change markers in window titles at the last successful snapshot, prioritize those apps on restore, and point you at available Office AutoRecover drafts. These are hints, not a record of every unsaved change or a guarantee of recovery.
 
+## WinUI 3 preview
+
+These screenshots show the new Windows UI with fictional sessions. The preview is read-only; it does not launch apps, folders or tabs. The download above still installs the stable v4.0.1 Studio.
+
+[![WinUI 3 snapshot timeline with two sample captures filtered by date](site/assets/winui-preview/timeline.png)](site/assets/winui-preview/timeline.png)
+
+[Search example](site/assets/winui-preview/search.png) · [Restore review](site/assets/winui-preview/restore-review.png) · [Follow the native preview](https://github.com/Bilalmesk/session-recovery/pull/11)
+
 ## ✨ Features
 
 | | |
