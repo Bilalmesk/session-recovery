@@ -17,7 +17,6 @@
                         <SolidColorBrush x:Key="StudioOnRail" Color="#F1F9FF" />
                         <SolidColorBrush x:Key="StudioMint" Color="#075A4B" />
                         <SolidColorBrush x:Key="StudioPill" Color="#DDF5EB" />
-                        <SolidColorBrush x:Key="StudioRule" Color="#DFE9EF" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
                         <SolidColorBrush x:Key="StudioCanvas" Color="#101C28" />
@@ -29,7 +28,6 @@
                         <SolidColorBrush x:Key="StudioOnRail" Color="#F1F9FF" />
                         <SolidColorBrush x:Key="StudioMint" Color="#A0F0D1" />
                         <SolidColorBrush x:Key="StudioPill" Color="#214D45" />
-                        <SolidColorBrush x:Key="StudioRule" Color="#344E64" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="HighContrast">
                         <SolidColorBrush x:Key="StudioCanvas" Color="{ThemeResource SystemColorWindowColor}" />
@@ -41,7 +39,6 @@
                         <SolidColorBrush x:Key="StudioOnRail" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <SolidColorBrush x:Key="StudioMint" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <SolidColorBrush x:Key="StudioPill" Color="{ThemeResource SystemColorWindowColor}" />
-                        <SolidColorBrush x:Key="StudioRule" Color="{ThemeResource SystemColorWindowTextColor}" />
                     </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
                 <Style x:Key="StudioHeading" TargetType="TextBlock">
@@ -133,24 +130,20 @@
                                 </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="model:StudioTimelineEntry">
-                                        <Grid RowDefinitions="Auto,Auto" RowSpacing="2"
+                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto"
+                                              ColumnSpacing="8" RowSpacing="2" Padding="0,4"
                                               AutomationProperties.Name="{x:Bind Row.AccessibleName}">
-                                            <TextBlock Visibility="{x:Bind StartsDay}" Margin="0,5,0,2"
+                                            <TextBlock Grid.ColumnSpan="2" Visibility="{x:Bind StartsDay}" Margin="0,3,0,2"
                                                        Text="{x:Bind Row.Day}" FontWeight="SemiBold"
                                                        Foreground="{ThemeResource StudioMint}" />
-                                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
-                                                  Padding="0,5" BorderBrush="{ThemeResource StudioRule}" BorderThickness="0,1,0,0">
-                                                <StackPanel Spacing="3">
-                                                    <TextBlock FontWeight="SemiBold" Text="{x:Bind Row.Time}" TextWrapping="Wrap" />
-                                                    <TextBlock Text="{x:Bind Row.Summary}" TextWrapping="Wrap"
-                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                </StackPanel>
-                                                <Border Grid.Column="1" VerticalAlignment="Top" Padding="7,3" CornerRadius="6"
-                                                        Background="{ThemeResource StudioCanvas}">
-                                                    <TextBlock Text="{x:Bind Row.Status}" Foreground="{ThemeResource StudioInk}"
-                                                               FontSize="12" TextWrapping="Wrap" />
-                                                </Border>
-                                            </Grid>
+                                            <TextBlock Grid.Row="1" FontWeight="SemiBold" Text="{x:Bind Row.Time}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="2" Text="{x:Bind Row.Summary}" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" VerticalAlignment="Center"
+                                                    Padding="7,3" CornerRadius="6" Background="{ThemeResource StudioCanvas}">
+                                                <TextBlock Text="{x:Bind Row.Status}" Foreground="{ThemeResource StudioInk}"
+                                                           FontSize="12" TextWrapping="Wrap" />
+                                            </Border>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -180,7 +173,7 @@
                     </Border>
                 </Grid>
             </Grid>
-            <Grid Grid.Row="1" x:Name="ReviewPane" Visibility="Collapsed" RowSpacing="9"
+            <Grid Grid.Row="1" x:Name="ReviewPane" x:Load="False" Visibility="Collapsed" RowSpacing="9"
                   SizeChanged="ReviewSizeChanged" RowDefinitions="Auto,Auto,Auto,*,Auto">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <Button x:Name="Back" Click="GoBackClicked" AutomationProperties.AutomationId="ReviewBack"

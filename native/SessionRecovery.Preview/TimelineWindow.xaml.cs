@@ -23,6 +23,10 @@ public sealed partial class TimelineWindow : Window
     private StudioFilter _boundFilter;
     private bool _wide;
     private bool _overviewFits;
+    private bool _compactSelection;
+    private bool _stackedReview;
+    private bool _rebindingTimeline;
+    private TimelineRow? _presentedSelection;
     private StudioFilter Filter => (StudioFilter)Math.Clamp(StatusFilter.SelectedIndex, 0, 2);
     private Timeline? _timeline;
     private readonly ReviewWorkflow _review;
@@ -84,12 +88,6 @@ public sealed partial class TimelineWindow : Window
         PauseStatus.Text = _review.PauseMessage(pause);
         PauseStatus.Visibility = PauseStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         OpenPreview.Content = Local("Preview snapshot", "معاينة اللقطة");
-        Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
-        SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
-        SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
-        NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",
-            "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.");
-        AutomationProperties.SetName(ReviewItems, Local("Items in this snapshot", "العناصر في هذه اللقطة"));
         Search.PlaceholderText = Local("Search snapshots (Ctrl+F)", "البحث في اللقطات (Ctrl+F)");
         AutomationProperties.SetHelpText(Search, Local("Find apps, folders, tabs or dates.",
             "ابحث عن التطبيقات أو المجلدات أو علامات التبويب أو التواريخ."));
@@ -105,6 +103,22 @@ public sealed partial class TimelineWindow : Window
         };
     }
 
+    private void EnsureReviewPane()
+    {
+        if (ReviewPane is not null) return;
+
+        // Resolve the deferred child once. The timeline keeps its live visual
+        // tree and scroll position when review opens and closes.
+        if (Surface.FindName(nameof(ReviewPane)) is not Grid)
+            throw new InvalidOperationException("The preview could not resolve the deferred Review view.");
+        Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
+        SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
+        SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
+        NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",
+            "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.");
+        AutomationProperties.SetName(ReviewItems, Local("Items in this snapshot", "العناصر في هذه اللقطة"));
+    }
+
     private static void SetChoice(CheckBox control, string content)
     {
         control.Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap };
@@ -113,8 +127,9 @@ public sealed partial class TimelineWindow : Window
 
     private void WorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (args.NewSize.Width <= 0) return;
         bool wide = args.NewSize.Width >= 910;
-        _overviewFits = args.NewSize.Width >= 680;
+        bool overviewFits = args.NewSize.Width >= 680;
         if (_wide != wide)
         {
             _wide = wide;
@@ -125,14 +140,25 @@ public sealed partial class TimelineWindow : Window
             Footer.Margin = new Thickness(0, wide ? 0 : 8, 0, 0);
             Footer.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         }
-        bool roomForDetail = wide || args.NewSize.Width >= 665;
-        SelectionSummary.Visibility = roomForDetail ? Visibility.Visible : Visibility.Collapsed;
-        RefreshOverview();
+        bool compactSelection = args.NewSize.Width < 665;
+        if (_compactSelection != compactSelection)
+        {
+            _compactSelection = compactSelection;
+            SelectionSummary.Visibility = compactSelection ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (_overviewFits != overviewFits)
+        {
+            _overviewFits = overviewFits;
+            RefreshOverview();
+        }
     }
 
     private void ReviewSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (args.NewSize.Width <= 0 || IncludePositions is null) return;
         bool stacked = args.NewSize.Width < 540;
+        if (_stackedReview == stacked) return;
+        _stackedReview = stacked;
         Grid.SetColumn(IncludePositions, stacked ? 0 : 1);
         Grid.SetRow(IncludePositions, stacked ? 1 : 0);
         Grid.SetColumnSpan(IncludeBrowsers, stacked ? 2 : 1);
@@ -247,8 +273,16 @@ public sealed partial class TimelineWindow : Window
             {
                 var next = (selected is null ? null : results.FirstOrDefault(entry => entry.Row == selected)) ??
                     results.FirstOrDefault();
-                Sessions.ItemsSource = results;
-                Sessions.SelectedItem = next;
+                // ListView raises an intermediate deselection when replacing
+                // ItemsSource. Present only the final selected entry.
+                _rebindingTimeline = true;
+                try
+                {
+                    Sessions.ItemsSource = results;
+                    Sessions.SelectedItem = next;
+                }
+                finally { _rebindingTimeline = false; }
+                PresentCurrentSelection();
                 if (next is not null) Sessions.ScrollIntoView(next);
             }
             if (results.Count == 0)
@@ -305,7 +339,14 @@ public sealed partial class TimelineWindow : Window
 
     private void SessionSelected(object sender, SelectionChangedEventArgs args)
     {
+        if (!_rebindingTimeline) PresentCurrentSelection();
+    }
+
+    private void PresentCurrentSelection()
+    {
         var row = (Sessions.SelectedItem as StudioTimelineEntry)?.Row;
+        if (ReferenceEquals(row, _presentedSelection)) return;
+        _presentedSelection = row;
         SelectionDate.Text = row?.Date ?? "";
         SelectionSummary.Text = row?.Summary ?? "";
         Detail.Text = row?.Detail ?? "";
@@ -318,6 +359,7 @@ public sealed partial class TimelineWindow : Window
         // Equal result counts can hide a pending selection change. Do not open
         // any snapshot until the exact current search has been applied.
         if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not StudioTimelineEntry entry) return;
+        EnsureReviewPane();
         _reviewRow = entry.Row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;
