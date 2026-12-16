@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
@@ -7,6 +8,13 @@ using System.Windows.Automation;
 // The harness can only start the sibling synthetic preview, never the installed app.
 // Use UIA ValuePattern rather than system-wide keyboard injection.
 var directory = Path.Combine(AppContext.BaseDirectory, "preview");
+string? docsImageDirectory = args switch
+{
+    [] => null,
+    ["--doc-images", var path] when Path.IsPathFullyQualified(path) && Directory.Exists(path) &&
+        !Directory.EnumerateFileSystemEntries(path).Any() => path,
+    _ => throw new ArgumentException("Documentation images require a new, empty absolute output folder.")
+};
 var exe = Path.Combine(directory, "SessionRecovery.Preview.exe");
 if (!File.Exists(exe)) throw new FileNotFoundException("Publish the preview into the smoke folder first.");
 var samples = Path.Combine(directory, "Samples");
@@ -23,6 +31,11 @@ foreach (bool arabic in new[] { false, true })
     };
     info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
     info.ArgumentList.Add("--preview-render-probe");
+    if (!arabic && docsImageDirectory is not null)
+    {
+        info.ArgumentList.Add("--preview-doc-images");
+        info.Environment["SR_SYNTHETIC_DOC_IMAGES"] = docsImageDirectory;
+    }
     if (arabic)
     {
         info.ArgumentList.Add("--preview-stress");
@@ -102,6 +115,31 @@ foreach (bool arabic in new[] { false, true })
         if (!search.Current.IsKeyboardFocusable || Find("PreviewTimeline") is null)
             throw new InvalidOperationException("Timeline or keyboard-accessible search unavailable.");
         var value = (ValuePattern)search.GetCurrentPattern(ValuePattern.Pattern);
+        void ExpectDocImage(string filename)
+        {
+            if (arabic || docsImageDirectory is null) return;
+            Eventually("native documentation image: " + filename, () =>
+            {
+                string path = Path.Combine(docsImageDirectory, filename);
+                if (!File.Exists(path)) return false;
+                using var input = File.OpenRead(path);
+                Span<byte> header = stackalloc byte[24];
+                input.ReadExactly(header);
+                if (!header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+                    !header[12..16].SequenceEqual("IHDR"u8) || input.Length < 4096 ||
+                    BinaryPrimitives.ReadUInt32BigEndian(header[16..20]) is < 800 or > 1600 ||
+                    BinaryPrimitives.ReadUInt32BigEndian(header[20..24]) is < 500 or > 1200)
+                    throw new InvalidDataException("Invalid synthetic documentation PNG: " + filename);
+                Console.WriteLine("PASS native documentation image: " + filename);
+                return true;
+            });
+        }
+        if (!arabic && docsImageDirectory is not null)
+        {
+            value.SetValue("2026-12-13");
+            ExpectCount("Showing 2 of 4");
+            ExpectDocImage("timeline.png");
+        }
         value.SetValue("not present");
         ExpectCount(arabic ? "لا توجد نتائج. جرّب بحثًا آخر." : "No matches. Try another search.");
         Eventually("details clear", () => Find("SnapshotDetails") is null or { Current.IsOffscreen: true });
@@ -115,6 +153,7 @@ foreach (bool arabic in new[] { false, true })
         Console.WriteLine("PASS no matches, rapid successive edits, restored list");
         value.SetValue("timetable");
         ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
+        ExpectDocImage("search.png");
         if (arabic)
             Eventually("pause banner is readable", () =>
                 Find("SamplePauseStatus")?.Current.Name.Contains("متوقف مؤقتًا") == true);
@@ -142,6 +181,7 @@ foreach (bool arabic in new[] { false, true })
             Find("ReviewStatus")?.Current.Name == (arabic ? "6 من العناصر" : "6 items") &&
             Find("NoRestore")?.Current.Name.Contains(arabic ? "لن تُفتح" : "No files, apps or links") == true);
         ExpectRendered("ReviewStatus");
+        ExpectDocImage("restore-review.png");
         if (Find("ReviewNext") is { Current.IsOffscreen: false })
             throw new InvalidOperationException("Review stage exposed a forward action.");
         void Escape()

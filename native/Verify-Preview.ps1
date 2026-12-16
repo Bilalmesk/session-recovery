@@ -4,11 +4,20 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Portable', 'WindowsBuild', 'WindowsDesktop')]
-    [string]$Mode = 'Portable'
+    [string]$Mode = 'Portable',
+    [switch]$HostedDocImages
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+if ($HostedDocImages -and ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or
+    $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    $env:RUNNER_OS -ne 'Windows' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or
+    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
+    $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -or $env:SR_CAPTURE_PR_NUMBER -ne '11' -or
+    $env:SR_CAPTURE_EVENT_ACTION -ne 'synchronize' -or $env:GITHUB_RUN_ATTEMPT -ne '1')) {
+    throw 'Documentation images require the exact isolated hosted Windows desktop fixture.'
+}
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
 }
@@ -100,7 +109,21 @@ try {
         Write-Host 'PASS: Windows build only. Interactive UI Automation was not run.'
         return
     }
-    & $smoke
+    if ($HostedDocImages) {
+        $images = Join-Path $env:RUNNER_TEMP 'sr-native-doc-images'
+        $null = New-Item -Path $images -ItemType Directory -ErrorAction Stop
+        & $smoke --doc-images $images
+        $expected = @('restore-review.png', 'search.png', 'timeline.png')
+        $actual = @(Get-ChildItem -LiteralPath $images -Force | Sort-Object Name | ForEach-Object Name)
+        if (Compare-Object -ReferenceObject $expected -DifferenceObject $actual) {
+            throw 'Unexpected synthetic documentation image outputs.'
+        }
+        $head = & git rev-parse HEAD
+        if ($head -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing exact native preview source revision.' }
+        Set-Content -LiteralPath (Join-Path $images 'source-revision.txt') -Value $head -Encoding ascii
+    } else {
+        & $smoke
+    }
     Write-Host 'PASS: Windows preview UI Automation. No installed app or restore was exercised.'
 }
 finally {

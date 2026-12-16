@@ -66,13 +66,43 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: 2
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
         with:
           dotnet-version: '10.0.405'
       - name: Render and verify the standalone synthetic preview
+        id: desktop
         shell: pwsh
-        run: ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+        env:
+          SR_CAPTURE_EVENT_ACTION: ${{ github.event.action }}
+          SR_CAPTURE_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # The capture-source change opts this exact run in. Ordinary preview
+          # changes and installed-product checks never upload imagery.
+          $captureSource = 'native/SessionRecovery.Preview/TimelineWindow.DocImages.cs'
+          $changed = git diff --name-only HEAD^ HEAD -- $captureSource
+          if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact preview change.' }
+          if ($env:SR_CAPTURE_EVENT_ACTION -eq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -eq '11' -and
+              $env:GITHUB_RUN_ATTEMPT -eq '1' -and $changed -eq $captureSource -and
+              (Test-Path -LiteralPath $captureSource -PathType Leaf)) {
+            ./native/Verify-Preview.ps1 -Mode WindowsDesktop -HostedDocImages
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'doc-images=true' -Encoding utf8
+          } else {
+            ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+          }
+      - name: Keep the synthetic preview documentation screenshots
+        if: steps.desktop.outputs.doc-images == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: winui-synthetic-documentation
+          path: |
+            ${{ runner.temp }}/sr-native-doc-images/timeline.png
+            ${{ runner.temp }}/sr-native-doc-images/search.png
+            ${{ runner.temp }}/sr-native-doc-images/restore-review.png
+            ${{ runner.temp }}/sr-native-doc-images/source-revision.txt
+          if-no-files-found: error
+          retention-days: 7
 
   windows-installer-fixture:
     name: Windows synthetic Setup lifecycle

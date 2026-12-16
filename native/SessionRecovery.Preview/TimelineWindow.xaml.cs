@@ -15,6 +15,7 @@ public sealed partial class TimelineWindow : Window
     private readonly CultureInfo _culture;
     private readonly bool _stress;
     private readonly bool _probeRendering;
+    private readonly string? _docsImageDirectory;
     private CancellationTokenSource? _pending;
     private string? _boundSearch;
     private Timeline? _timeline;
@@ -34,6 +35,8 @@ public sealed partial class TimelineWindow : Window
         _culture = CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
         _stress = flags.Contains("--preview-stress");
         _probeRendering = flags.Contains("--preview-render-probe");
+        _docsImageDirectory = !arabic && !_stress && _probeRendering && flags.Contains("--preview-doc-images")
+            ? FindHostedDocumentationTarget() : null;
         _review = new ReviewWorkflow(_culture);
         SyntheticStartupDiagnostics.Mark("timeline XAML starting");
         InitializeComponent();
@@ -43,6 +46,8 @@ public sealed partial class TimelineWindow : Window
         Surface.Language = _culture.Name;
         if (flags.Contains("--preview-compact"))
             AppWindow.Resize(new Windows.Graphics.SizeInt32(880, 640));
+        if (_docsImageDirectory is not null)
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1024, 740));
         Title = Local("Session Recovery · Read-only preview", "استعادة الجلسة · معاينة للقراءة فقط");
         Header.Text = Local("Snapshots", "اللقطات");
         Explanation.Text = _stress
@@ -167,6 +172,18 @@ public sealed partial class TimelineWindow : Window
                 RefreshPreviewAvailability();
             }
         }
+        if (_docsImageDirectory is not null && string.Equals(query, _boundSearch, StringComparison.Ordinal))
+        {
+            string? image = query switch
+            {
+                "2026-12-13" when TimelineCount.Text == "Showing 2 of 4" => "timeline.png",
+                "timetable" when TimelineCount.Text == "Showing 1 of 4" => "search.png",
+                _ => null
+            };
+            if (image is not null)
+                await CaptureDocsAsync(image, () => _stage == ReviewStage.Timeline && _pending is null &&
+                    Search.Text == query && _boundSearch == query, _lifetime.Token);
+        }
     }
 
     private bool PreviewSelectionIsCurrent() =>
@@ -282,7 +299,12 @@ public sealed partial class TimelineWindow : Window
                 Next.IsEnabled = true;
             }
             if (stage == ReviewStage.Review)
+            {
                 await ProbeRenderingAsync(ReviewStatus, request.Token);
+                if (result.Available && result.Items.Count == 6 && IncludeBrowsers.IsChecked == false)
+                    await CaptureDocsAsync("restore-review.png", () => _stage == stage && _reviewRequest == request,
+                        request.Token);
+            }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally

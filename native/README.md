@@ -45,7 +45,10 @@ does not have an interactive desktop; a green build does not count as a
 desktop pass. A separate, dependent fixture job compiles Setup from the
 same verified app source and installs and removes only the synthetic preview
 in its own disposable hosted profile. No job uses signing secrets, uploads
-binaries or screenshots, touches a user's installation, or releases anything.
+binaries, touches a user's installation, or releases anything. The explicitly
+authorized documentation capture changes opt in on their first automatic
+synchronization only, retaining exactly three synthetic app-surface PNGs and
+the source revision. Ordinary builds and reruns do not capture or upload images.
 The existing product's normal repository checks and release process are unchanged.
 
 Repeat the desktop gate on an isolated interactive Windows test VM for further
