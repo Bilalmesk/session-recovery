@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:model="using:SessionRecovery.Presentation">
-    <Grid x:Name="Surface">
+    <Grid x:Name="Surface" Background="{ThemeResource StudioCanvas}">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FocusSearch" />
             <KeyboardAccelerator Key="Escape" Invoked="GoBackShortcut" />

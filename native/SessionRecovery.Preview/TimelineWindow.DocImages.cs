@@ -84,7 +84,11 @@ public sealed partial class TimelineWindow
                     opaque++;
                     last = color;
                 }
-                if (opaque < width * height * 9 / 10 || transitions < 1000) continue;
+                if (opaque < width * height * 9 / 10 || transitions < 1000)
+                {
+                    SyntheticStartupDiagnostics.Mark($"documentation probe size={width}x{height} opaque={opaque} transitions={transitions}");
+                    continue;
+                }
 
                 using var stream = new InMemoryRandomAccessStream();
                 var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
