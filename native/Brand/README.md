@@ -9,7 +9,7 @@ not shared with the legacy Studio or MSI.
   16–128 px entries are 32-bit Windows DIBs with AND masks; 256 px uses PNG.
 - From the repository root, regenerate with Inkscape and Python/Pillow:
   `python native/Brand/build-icon.py`. Add `--check` to verify without changing
-  the file. The result was generated with Inkscape 1.4.2 and Pillow 13.0.0;
+  the file. The result was generated with Inkscape 1.4 and Pillow 13.0.0;
   version differences can affect edge antialiasing.
 - Use the same ICO for the rewritten app, setup and uninstall executables.
   Embed it as `ApplicationIcon` and set the runtime window icon wherever the
