@@ -86,11 +86,14 @@ finally {
     if (Test-PathAttribute $preview ReparsePoint) { [IO.Directory]::Delete($preview) }
 }
 
+Write-Host 'PASS: custom destination and legacy redirection were refused before writing any payload.'
 $result = Run-Setup $setupExe ($argsIn + @("/LOG=$testRoot\install.log"))
 Assert ($result -eq 0) "Setup failed: exit $result"
 Assert (Test-Path -LiteralPath $exe -PathType Leaf) 'The preview app was not installed.'
 Assert (Test-Path -LiteralPath $shortcut -PathType Leaf) 'The standalone preview shortcut is missing.'
-Assert ((Get-ItemPropertyValue -LiteralPath $appReg -Name DisplayName) -eq 'Session Recovery Preview') 'The preview must have its own Apps entry.'
+$displayName = Get-ItemPropertyValue -LiteralPath $appReg -Name DisplayName
+Assert ($displayName -ceq 'Session Recovery Preview') 'The preview must have its own exact Apps entry.'
+Write-Host 'PASS: separate per-user Session Recovery Preview Apps entry and Start shortcut.'
 Assert ($null -eq (Get-Process -Name 'SessionRecovery.Preview' -ErrorAction SilentlyContinue)) 'Setup unexpectedly started the preview.'
 
 # Verify the actual installed payload and installer-owned additions before

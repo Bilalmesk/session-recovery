@@ -96,12 +96,14 @@ class StagingContract(unittest.TestCase):
 
     def test_inno_ownership_contract(self):
         source = (Path(__file__).parent / "Setup.iss").read_text(encoding="utf-8-sig")
+        self.assertNotIn("WizardResizable=", source)
         for section in ("[Run]", "[UninstallRun]", "[UninstallDelete]", "[InstallDelete]", "[Registry]"):
             self.assertNotIn(section, source)
         for line in (
             "AppId={{4B746EB3-A4AE-4A38-8B33-EB20C67C9543}",
             "PrivilegesRequired=lowest", "CloseApplications=no", "RestartApplications=no",
             "DefaultDirName={#PreviewRoot}", "UninstallFilesDir={app}",
+            "UninstallDisplayName={#PreviewName}",
             "if Result then Result := PayloadIsDirect;",
         ):
             self.assertIn(line, source)

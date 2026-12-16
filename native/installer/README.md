@@ -9,7 +9,7 @@ than overwriting it. Uninstall the old preview, then move any leftover files
 yourself before reinstalling. Setup will not move or delete those files.
 
 The normal Welcome, location, review, progress and finish steps use Inno's
-resizable modern wizard in system light/dark, in English or Arabic (RTL).
+modern wizard in system light/dark, in English or Arabic (RTL).
 Finish never launches the app. Start gets one preview-specific shortcut. No
 background tasks, tray, updater, file associations or recovery actions are added.
 
@@ -88,7 +88,7 @@ The generated Setup.exe stays in runner temp storage and is never uploaded.
 On another clean VM snapshot, do an interactive run in each language. Cancel
 before Install, review location, install, verify no launch, decline removal
 once in Apps, then confirm it. Test keyboard-only operation, light/dark/high
-contrast and 100%, 150%, 200%, 250%, including a compact window at each scale.
+contrast and 100%, 150%, 200%, 250%, including a compact desktop at each scale.
 Claims about Windows builds or polish depend on those gates; Linux cannot
 execute the WinUI XAML compiler or Inno compiler.
 
