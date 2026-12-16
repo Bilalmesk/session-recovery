@@ -1,6 +1,8 @@
 ﻿<div align="center">
 
-# 🛟 Session Recovery
+<img src="site/assets/icon-64.png" width="64" height="64" alt="">
+
+# Session Recovery
 
 **Reopen the apps, Explorer folders and browser tabs that were open before a crash, power cut or unexpected restart.**
 
