@@ -60,9 +60,7 @@ public sealed partial class TimelineWindow : Window
             AppWindow.Resize(new Windows.Graphics.SizeInt32(880, 640));
         else if (_probeRendering && flags.Contains("--preview-wide"))
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
-        if (_docsImageDirectory is not null)
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(1024, 740));
-        else if (_benchmark)
+        if (_docsImageDirectory is not null || _benchmark)
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         Title = Local("Session Recovery · Read-only preview", "استعادة الجلسة · معاينة للقراءة فقط");
         StudioName.Text = Local("Recovery Studio", "استوديو الاستعادة");
@@ -211,6 +209,8 @@ public sealed partial class TimelineWindow : Window
                 ObserveScrollBenchmark();
             }
             await ProbeRenderingAsync(TimelineCount, token);
+            if (_docsImageDirectory is not null)
+                await CaptureStudioTimelineForDocsAsync(token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -305,14 +305,8 @@ public sealed partial class TimelineWindow : Window
         if (_docsImageDirectory is not null && filter == StudioFilter.All && filter == Filter &&
             string.Equals(query, _boundSearch, StringComparison.Ordinal))
         {
-            string? image = query switch
-            {
-                "2026-12-13" when TimelineCount.Text == "Showing 2 of 4" => "timeline.png",
-                "timetable" when TimelineCount.Text == "Showing 1 of 4" => "search.png",
-                _ => null
-            };
-            if (image is not null)
-                await CaptureDocsAsync(image, () => _stage == ReviewStage.Timeline && _pending is null &&
+            if (query == "timetable" && TimelineCount.Text == "Showing 1 of 4")
+                await CaptureDocsAsync("search.png", () => _stage == ReviewStage.Timeline && _pending is null &&
                     Search.Text == query && _boundSearch == query, _lifetime.Token);
         }
     }

@@ -161,12 +161,9 @@ foreach (bool arabic in new[] { false, true })
                 return true;
             });
         }
-        if (!arabic && docsImageDirectory is not null)
-        {
-            value.SetValue("2026-12-13");
-            ExpectCount("Showing 2 of 4");
-            ExpectDocImage("timeline.png");
-        }
+        // In hosted docs mode the first image must be ready with all four
+        // fixtures and the real wide details rail before search changes it.
+        ExpectDocImage("timeline.png");
         value.SetValue("not present");
         ExpectCount(arabic ? "لا توجد نتائج. جرّب بحثًا آخر." : "No matches. Try another search.");
         Eventually("details clear", () => Find("SnapshotDetails") is null or { Current.IsOffscreen: true });

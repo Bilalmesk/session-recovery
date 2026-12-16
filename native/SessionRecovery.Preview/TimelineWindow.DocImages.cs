@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Media.Imaging;
+using SessionRecovery.Presentation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -32,6 +33,14 @@ public sealed partial class TimelineWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return null; }
     }
+
+    // Capture the complete fictional timeline with its selected details rail,
+    // not the old two-row search example. The same hosted-only writer guards it.
+    private Task CaptureStudioTimelineForDocsAsync(CancellationToken token) =>
+        CaptureDocsAsync("timeline.png", () =>
+            _stage == ReviewStage.Timeline && _wide && _timeline is { Count: 4 } &&
+            Sessions.Items.Count == 4 && Search.Text.Length == 0 &&
+            Filter == StudioFilter.All && PreviewSelectionIsCurrent(), token);
 
     // Test-only: capture the app-owned XAML surface with bundled samples.
     // Never use desktop, screen or window capture.
