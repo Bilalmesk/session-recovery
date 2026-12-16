@@ -65,6 +65,8 @@ internal static class StudioHomeSmoke
                     marker.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal) &&
                     Actionable("HomeInspectLatest") &&
                     !Visible("PreviewTimeline"));
+                Wait("Studio destination keeps its full accessible name", () =>
+                    Find("StudioDestination")?.Current.Name == (arabic ? "استوديو الاستعادة" : "Recovery Studio"));
                 Console.WriteLine($"PASS useful default Home ({(arabic ? "ar compact" : "en")}): {Stopwatch.GetElapsedTime(launch).TotalMilliseconds:N0} ms including UIA and pixel probe.");
                 var themeBefore = Find("WorkspaceAppearance")?.Current.Name;
                 Invoke("WorkspaceAppearance");

@@ -37,6 +37,7 @@ public sealed partial class TimelineWindow
     private Task CaptureOverviewForDocsAsync(CancellationToken token) =>
         CaptureDocsAsync("home.png", () =>
             _insideHome && _stage == ReviewStage.Timeline && _timeline is { Count: 4 } &&
+            ReferenceEquals(Destinations.SelectedItem, HomeDestination) &&
             _home is { } home && Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(home.ReadinessMarker)
                 .StartsWith("Synthetic render verified ", StringComparison.Ordinal), token);
 

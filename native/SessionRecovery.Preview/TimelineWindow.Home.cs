@@ -20,7 +20,10 @@ public sealed partial class TimelineWindow
     {
         BrandLabel.Text = Local("Session Recovery", "استعادة الجلسة");
         HomeDestination.Content = Local("Overview", "نظرة عامة");
-        StudioDestination.Content = Local("Recovery Studio", "استوديو الاستعادة");
+        StudioDestination.Content = Local("Studio", "الاستوديو");
+        string studioName = Local("Recovery Studio", "استوديو الاستعادة");
+        AutomationProperties.SetName(StudioDestination, studioName);
+        ToolTipService.SetToolTip(StudioDestination, studioName);
         // Give Aurora first paint its distinct appearance. Window-specific
         // theme changes are not persisted; system and light remain available.
         Surface.RequestedTheme = ElementTheme.Dark;

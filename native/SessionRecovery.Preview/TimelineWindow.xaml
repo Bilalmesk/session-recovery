@@ -13,13 +13,15 @@
                         OpenPaneLength="172" CompactPaneLength="56" SelectionChanged="DestinationChanged"
                         AutomationProperties.AutomationId="WorkspaceNavigation">
             <NavigationView.PaneHeader>
-                <StackPanel Orientation="Horizontal" Spacing="9" Margin="8,16,0,9">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" Margin="8,16,6,9">
                     <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource StudioPill}">
                         <FontIcon Glyph="&#xE823;" FontSize="16" Foreground="{ThemeResource StudioMint}"
                                   AutomationProperties.AccessibilityView="Raw" />
                     </Border>
-                    <TextBlock x:Name="BrandLabel" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
-                </StackPanel>
+                    <TextBlock Grid.Column="1" x:Name="BrandLabel" FontWeight="SemiBold"
+                               TextWrapping="Wrap" TextTrimming="WordEllipsis" MaxLines="2" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="WorkspaceBrand" />
+                </Grid>
             </NavigationView.PaneHeader>
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="HomeDestination" AutomationProperties.AutomationId="HomeDestination">
@@ -186,6 +188,10 @@
                                    AutomationProperties.AutomationId="ReviewStatus" />
                         <TextBlock x:Name="ReviewTrust" Style="{StaticResource StudioMeta}" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ReviewTrust" />
                         <TextBlock x:Name="ReviewOptions" Style="{StaticResource StudioMeta}" Foreground="{ThemeResource StudioSpotlightSecondary}" />
+                        <Border Height="1" Background="{ThemeResource StudioSpotlightSecondary}" Opacity=".35"
+                                Margin="0,4,0,3" />
+                        <TextBlock x:Name="NoRestore" Style="{StaticResource StudioLabel}"
+                                   Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.AutomationId="NoRestore" />
                     </StackPanel>
                 </Border>
                 <Grid Grid.Row="2" x:Name="PreviewOptionsPane" Visibility="Collapsed" ColumnDefinitions="*,*"
@@ -225,8 +231,6 @@
                     </ListView>
                 </Border>
                 <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                    <TextBlock x:Name="NoRestore" Style="{StaticResource StudioMeta}" VerticalAlignment="Center"
-                               AutomationProperties.AutomationId="NoRestore" />
                     <Button Grid.Column="1" x:Name="Next" Style="{StaticResource AccentButtonStyle}" Click="NextClicked"
                             Visibility="Collapsed" AutomationProperties.AutomationId="ReviewNext" />
                 </Grid>
