@@ -14,6 +14,14 @@ public sealed partial class TimelineWindow
     private CancellationTokenSource? _openFileRequest;
     private SelectedSnapshot? _openedSnapshot;
     private bool _openedFromHome;
+    private readonly bool _probeFilePicker = Environment.GetCommandLineArgs().Contains("--preview-picker-probe");
+
+    private void PickerPhase(string phase)
+    {
+        if (!_probeFilePicker) return;
+        try { Console.Error.WriteLine("SR synthetic file picker: " + phase); }
+        catch (IOException) { }
+    }
 
     private bool FileCommandAvailable => !_benchmark && _docsImageDirectory is null;
 
@@ -66,14 +74,18 @@ public sealed partial class TimelineWindow
             _insideHome == home && _stage == ReviewStage.Timeline;
         try
         {
+            PickerPhase("start");
             var picker = new FileOpenPicker(AppWindow.Id);
+            PickerPhase("constructed");
             picker.Title = Local("Choose one Session Recovery snapshot", "اختر لقطة واحدة من استعادة الجلسة");
             picker.CommitButtonText = Local("Open for review", "فتح للمراجعة");
             // The OS filter applies to the ending extension. Core separately
             // verifies .json/.json.gz and refuses a .gz with another inner type.
             picker.FileTypeFilter.Add(".json");
             picker.FileTypeFilter.Add(".gz");
+            PickerPhase("awaiting native picker");
             var chosen = await picker.PickSingleFileAsync();
+            PickerPhase(chosen is null ? "cancelled" : "returned one file");
             if (chosen is null || !CanPresent()) return;
 
             SetFileMessage(home, Local("Checking the selected file…", "جارٍ التحقق من الملف المحدد…"));
@@ -97,7 +109,8 @@ public sealed partial class TimelineWindow
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Never print provider exceptions. They may contain a user path.
+            // Never print provider exception messages. They may contain a user path.
+            PickerPhase($"failed 0x{unchecked((uint)error.HResult):X8}");
             if (CanPresent()) SetFileMessage(home, DescribeFileIssue(SelectedSnapshotStatus.Unavailable));
         }
         finally

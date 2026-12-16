@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -10,6 +12,21 @@ internal static class SelectedFileSmoke
 
     [DllImport("user32.dll")]
     private static extern nint GetWindow(nint window, uint command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private delegate bool EnumWindowCallback(nint window, nint parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowCallback action, nint parameter);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint window, StringBuilder buffer, int capacity);
 
     internal static void Verify(string executable, string directory)
     {
@@ -42,10 +59,27 @@ internal static class SelectedFileSmoke
     private static void VerifyWindow(string executable, string directory, string valid, string damaged, bool arabic)
     {
         string Language(string en, string ar) => arabic ? ar : en;
-        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
+        var info = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, WorkingDirectory = directory, RedirectStandardError = true
+        };
         info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
+        info.ArgumentList.Add("--preview-picker-probe");
         if (arabic) info.ArgumentList.Add("--preview-compact");
         using var process = Process.Start(info) ?? throw new InvalidOperationException("No isolated test preview.");
+        const string prefix = "SR synthetic file picker: ";
+        var phases = new ConcurrentQueue<string>();
+        process.ErrorDataReceived += (_, message) =>
+        {
+            if (message.Data is not { Length: >= 27 and <= 80 } line ||
+                !line.StartsWith(prefix, StringComparison.Ordinal) || phases.Count >= 20) return;
+            string phase = line[prefix.Length..];
+            if (phase is "start" or "constructed" or "awaiting native picker" or "cancelled" or "returned one file" ||
+                (phase.StartsWith("failed 0x", StringComparison.Ordinal) && phase.Length == 17 &&
+                 phase.AsSpan(9).ToString().All(Uri.IsHexDigit)))
+                phases.Enqueue(phase);
+        };
+        process.BeginErrorReadLine();
         AutomationElement? pendingDialog = null;
         try
         {
@@ -73,24 +107,58 @@ internal static class SelectedFileSmoke
             void Invoke(AutomationElement element) => ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             void Use(string id) => Invoke(Find(id) ?? throw new InvalidOperationException("Missing test command " + id));
 
+            int ownedWindowCount = 0;
+            int ownedCommonDialogs = 0;
+            bool captionMatched = false;
+
             AutomationElement? FindOwnedDialog()
             {
-                var dialogs = AutomationElement.RootElement.FindAll(TreeScope.Children,
-                    new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window),
-                        new PropertyCondition(AutomationElement.NameProperty,
-                            Language("Choose one Session Recovery snapshot", "اختر لقطة واحدة من استعادة الجلسة"))));
-                foreach (AutomationElement dialog in dialogs)
+                // Some hosted desktops omit the shell dialog from the root
+                // UIA children. Discover handles by HWND ownership first.
+                var candidates = new List<nint>();
+                int owned = 0;
+                EnumWindows((window, _) =>
                 {
-                    var handle = new nint(dialog.Current.NativeWindowHandle);
-                    if (handle != 0 && handle != owner && GetWindow(handle, GwOwner) == owner) return dialog;
-                }
-                return null;
+                    if (window == owner || !IsWindowVisible(window) || GetWindow(window, GwOwner) != owner)
+                        return true;
+                    owned++;
+                    var className = new StringBuilder(64);
+                    GetClassName(window, className, className.Capacity);
+                    if (className.ToString() == "#32770") candidates.Add(window);
+                    return true;
+                }, 0);
+                ownedWindowCount = owned;
+                ownedCommonDialogs = candidates.Count;
+                captionMatched = false;
+                // Do not act with multiple matches, and verify the filename
+                // control and cancel button independently of localization.
+                if (candidates.Count != 1) return null;
+                var dialog = AutomationElement.FromHandle(candidates[0]);
+                captionMatched = dialog.Current.Name == Language("Choose one Session Recovery snapshot",
+                    "اختر لقطة واحدة من استعادة الجلسة");
+                var field = dialog.FindFirst(TreeScope.Descendants, Id("1148"));
+                var cancel = dialog.FindFirst(TreeScope.Descendants, Id("2"));
+                return field is not null && cancel is { Current.ControlType: var type } && type == ControlType.Button
+                    ? dialog : null;
             }
 
             void OpenDialog(string action, string? file)
             {
+                if (FindOwnedDialog() is not null)
+                    throw new InvalidOperationException("A picker was already open before the explicit action.");
                 Use(action);
-                Wait("owned native snapshot picker", () => (pendingDialog = FindOwnedDialog()) is not null);
+                try
+                {
+                    Wait("owned native snapshot picker", () => (pendingDialog = FindOwnedDialog()) is not null);
+                }
+                catch (TimeoutException error)
+                {
+                    // Counts, phase labels and limited HRESULT only, never a
+                    // foreign window, raw dialog caption, or selected path.
+                    throw new TimeoutException($"{error.Message}; phases={string.Join(",", phases)}; " +
+                        $"owned={ownedWindowCount}; owned common dialogs={ownedCommonDialogs}; " +
+                        $"custom caption matched={captionMatched}.", error);
+                }
                 var dialog = pendingDialog ?? throw new InvalidOperationException("No exact owned picker.");
                 if (file is null)
                 {

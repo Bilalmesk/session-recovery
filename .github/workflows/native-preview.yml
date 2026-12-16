@@ -96,7 +96,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker review parent.' }
             if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
                 $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $selectedChange -ceq $selectedFixture -and
-                $parent -ceq 'f88cb23dbfea4df3c3a82a71750d45c7c7c0c8ba') {
+                $parent -ceq 'dff4f0f35793b4b9a07319337a4fdf1925c117cc') {
               # Only private fictional fixtures are read; this gate emits no artifacts.
               ./native/Verify-Preview.ps1 -Mode WindowsDesktop -SelectedSnapshotFile
             } else {
