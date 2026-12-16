@@ -126,6 +126,14 @@ foreach (bool arabic in new[] { false, true })
                 throw new TimeoutException($"{ex.Message} App-owned UIA marker offscreen={element.Current.IsOffscreen}; bounds={bounds.Width:N0}x{bounds.Height:N0}; render={state}.");
             }
         }
+        if (!arabic && docsImageDirectory is not null)
+        {
+            Eventually("real default Aurora overview", () =>
+                Find("RecoveryHomeTitle") is { Current.IsOffscreen: false } &&
+                Find("HomeLatestStatus")?.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal) == true);
+            ExpectDocImage("home.png");
+            Invoke("HomeOpenStudio");
+        }
         string count = arabic ? "عرض 2000 من 2000" : "Showing 4 of 4";
         ExpectCount(count);
         ExpectRendered("ResultCount");
@@ -157,14 +165,19 @@ foreach (bool arabic in new[] { false, true })
             {
                 string path = Path.Combine(docsImageDirectory, filename);
                 if (!File.Exists(path)) return false;
-                using var input = File.OpenRead(path);
-                Span<byte> header = stackalloc byte[24];
-                input.ReadExactly(header);
-                if (!header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
-                    !header[12..16].SequenceEqual("IHDR"u8) || input.Length < 4096 ||
-                    BinaryPrimitives.ReadUInt32BigEndian(header[16..20]) is < 800 or > 1600 ||
-                    BinaryPrimitives.ReadUInt32BigEndian(header[20..24]) is < 500 or > 1200)
-                    throw new InvalidDataException("Invalid synthetic documentation PNG: " + filename);
+                FileStream input;
+                try { input = File.OpenRead(path); }
+                catch (IOException) { return false; } // the exact app writer may still own the short write
+                using (input)
+                {
+                    Span<byte> header = stackalloc byte[24];
+                    input.ReadExactly(header);
+                    if (!header[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+                        !header[12..16].SequenceEqual("IHDR"u8) || input.Length < 4096 ||
+                        BinaryPrimitives.ReadUInt32BigEndian(header[16..20]) is < 800 or > 1600 ||
+                        BinaryPrimitives.ReadUInt32BigEndian(header[20..24]) is < 500 or > 1200)
+                        throw new InvalidDataException("Invalid synthetic documentation PNG: " + filename);
+                }
                 Console.WriteLine("PASS native documentation image: " + filename);
                 return true;
             });
@@ -185,7 +198,6 @@ foreach (bool arabic in new[] { false, true })
         Console.WriteLine("PASS no matches, rapid successive edits, restored list");
         value.SetValue("timetable");
         ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
-        ExpectDocImage("search.png");
         if (arabic)
             Eventually("pause banner is readable", () =>
                 Find("SamplePauseStatus")?.Current.Name.Contains("متوقف مؤقتًا") == true);

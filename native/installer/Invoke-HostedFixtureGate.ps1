@@ -76,8 +76,16 @@ if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Portable Inno c
 $setup = Join-Path $stage 'artifact/Setup.exe'
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'The compiler did not produce fixture Setup.exe.' }
 $fingerprint = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash
-Write-Host "Compiled disposable fixture Setup.exe; SHA-256 $fingerprint. No binaries will be uploaded."
+$size = (Get-Item -LiteralPath $setup).Length
+$signature = (Get-AuthenticodeSignature -LiteralPath $setup).Status
+Write-Host "Compiled disposable fixture Setup.exe; bytes=$size; SHA-256 $fingerprint; Authenticode=$signature. No binaries will be uploaded."
 
 $verifyInstaller = Join-Path $PSScriptRoot 'Verify-Installer.ps1'
 $smokeHarness = Join-Path $builds[0].FullName 'SessionRecovery.Preview.Smoke.exe'
 & $verifyInstaller -Setup $setup -ExpectedPayload (Join-Path $stage 'payload') -DisposableWindowsVm -HostedSmokeHarness $smokeHarness
+
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash -cne $fingerprint -or
+    (Get-Item -LiteralPath $setup).Length -ne $size) {
+    throw 'The fixture installer bytes changed during testing.'
+}
+Write-Host 'PASS: tested Setup.exe digest and byte length retained; no binary exported.'

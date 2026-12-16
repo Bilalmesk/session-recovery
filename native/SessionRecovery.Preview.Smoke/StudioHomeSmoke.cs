@@ -17,6 +17,7 @@ internal static class StudioHomeSmoke
             info.Environment["SR_SYNTHETIC_HOME_RENDER_PROBE"] = "1";
             info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
             if (arabic) info.ArgumentList.Add("--preview-compact");
+            long launch = Stopwatch.GetTimestamp();
             using var process = Process.Start(info) ?? throw new InvalidOperationException("No sample preview process.");
             try
             {
@@ -64,6 +65,7 @@ internal static class StudioHomeSmoke
                     marker.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal) &&
                     Actionable("HomeInspectLatest") &&
                     !Visible("PreviewTimeline"));
+                Console.WriteLine($"PASS useful default Home ({(arabic ? "ar compact" : "en")}): {Stopwatch.GetElapsedTime(launch).TotalMilliseconds:N0} ms including UIA and pixel probe.");
                 var themeBefore = Find("WorkspaceAppearance")?.Current.Name;
                 Invoke("WorkspaceAppearance");
                 Wait("accessible appearance label updates", () =>

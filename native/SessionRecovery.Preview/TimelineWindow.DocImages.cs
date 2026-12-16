@@ -34,6 +34,12 @@ public sealed partial class TimelineWindow
         { return null; }
     }
 
+    private Task CaptureOverviewForDocsAsync(CancellationToken token) =>
+        CaptureDocsAsync("home.png", () =>
+            _insideHome && _stage == ReviewStage.Timeline && _timeline is { Count: 4 } &&
+            _home is { } home && Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(home.ReadinessMarker)
+                .StartsWith("Synthetic render verified ", StringComparison.Ordinal), token);
+
     // Capture the complete fictional timeline with its selected details rail,
     // not the old two-row search example. The same hosted-only writer guards it.
     private Task CaptureStudioTimelineForDocsAsync(CancellationToken token) =>

@@ -131,6 +131,16 @@ public sealed partial class TimelineWindow
             _studioSearchFocusPending = true;
             ApplyStudioSearchFocus();
         }
+        if (_docsImageDirectory is not null)
+        {
+            var token = _lifetime.Token;
+            try
+            {
+                await ProbeRenderingAsync(TimelineCount, token);
+                await CaptureStudioTimelineForDocsAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        }
     }
 
     private void ApplyStudioSearchFocus()

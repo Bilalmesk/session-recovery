@@ -104,7 +104,7 @@ public sealed partial class TimelineWindow : Window
         AutomationProperties.SetName(Search, Local("Search snapshots", "البحث في اللقطات"));
         AutomationProperties.SetName(Sessions, Header.Text);
         Sessions.ContainerContentChanging += FirstRow;
-        ConfigureWorkspace(openStudio: _probeRendering || _benchmark);
+        ConfigureWorkspace(openStudio: _benchmark || (_probeRendering && _docsImageDirectory is null));
         Surface.Loaded += Start;
         Closed += (_, _) =>
         {
@@ -215,8 +215,10 @@ public sealed partial class TimelineWindow : Window
             {
                 // Home does not construct timeline list containers. The
                 // synthetic harness can prove its own XAML pixels in memory.
-                if (_probeHome && _home is { } home)
+                if ((_probeHome || _docsImageDirectory is not null) && _home is { } home)
                     await ProbeRenderingAsync(home.ReadinessMarker, token);
+                if (_docsImageDirectory is not null)
+                    await CaptureOverviewForDocsAsync(token);
                 return;
             }
             await ApplyAsync(false);
@@ -334,13 +336,6 @@ public sealed partial class TimelineWindow : Window
                 _pending = null;
                 RefreshPreviewAvailability();
             }
-        }
-        if (_docsImageDirectory is not null && filter == StudioFilter.All && filter == Filter &&
-            string.Equals(query, _boundSearch, StringComparison.Ordinal))
-        {
-            if (query == "timetable" && TimelineCount.Text == "Showing 1 of 4")
-                await CaptureDocsAsync("search.png", () => _stage == ReviewStage.Timeline && _pending is null &&
-                    Search.Text == query && _boundSearch == query, _lifetime.Token);
         }
     }
 

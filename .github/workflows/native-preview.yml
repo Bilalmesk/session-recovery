@@ -98,7 +98,7 @@ jobs:
           name: winui-synthetic-documentation
           path: |
             ${{ runner.temp }}/sr-native-doc-images/timeline.png
-            ${{ runner.temp }}/sr-native-doc-images/search.png
+            ${{ runner.temp }}/sr-native-doc-images/home.png
             ${{ runner.temp }}/sr-native-doc-images/restore-review.png
             ${{ runner.temp }}/sr-native-doc-images/source-revision.txt
           if-no-files-found: error
@@ -157,7 +157,7 @@ jobs:
         if: steps.compare.outputs.run == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 9348e58d92e90402936e2ef7fa3397628d2d8941
+          ref: 50848122082ecef694806ac2a1f759f02aa38864
           path: studio-baseline
           persist-credentials: false
       - name: Set up .NET SDK

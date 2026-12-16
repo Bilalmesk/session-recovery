@@ -127,7 +127,7 @@ try {
         $images = Join-Path $env:RUNNER_TEMP 'sr-native-doc-images'
         $null = New-Item -Path $images -ItemType Directory -ErrorAction Stop
         & $smoke --doc-images $images
-        $expected = @('restore-review.png', 'search.png', 'timeline.png')
+        $expected = @('home.png', 'restore-review.png', 'timeline.png')
         $actual = @(Get-ChildItem -LiteralPath $images -Force | Sort-Object Name | ForEach-Object Name)
         if (Compare-Object -ReferenceObject $expected -DifferenceObject $actual) {
             throw 'Unexpected synthetic documentation image outputs.'

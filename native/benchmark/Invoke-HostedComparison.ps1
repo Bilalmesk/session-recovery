@@ -16,35 +16,22 @@ $workspace = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).ProviderPath
 $candidate = (Resolve-Path -LiteralPath (Join-Path $workspace 'studio-candidate')).ProviderPath
 $baseline = (Resolve-Path -LiteralPath (Join-Path $workspace 'studio-baseline')).ProviderPath
 if ($candidate -ine (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPath) { throw 'Unexpected comparison source.' }
-$baseSha = '9348e58d92e90402936e2ef7fa3397628d2d8941'
+$baseSha = '50848122082ecef694806ac2a1f759f02aa38864'
 if ((& git -C $baseline rev-parse HEAD) -cne $baseSha -or
     (& git -C $candidate rev-parse HEAD) -cne $env:SR_STUDIO_HEAD -or
     $env:SR_STUDIO_HEAD -cnotmatch '^[0-9a-f]{40}$' -or
     (& git -C $baseline status --porcelain) -or (& git -C $candidate status --porcelain)) {
     throw 'Comparison requires both clean exact source revisions.'
 }
-# Allowlist the only edits to the disposable baseline. The visual XAML,
-# old search implementation, fixture files and legacy app stay unchanged.
-$patch = Join-Path $PSScriptRoot 'legacy-winui-timing.patch'
-$expected = @(
-    'native/SessionRecovery.Presentation/Timeline.cs',
-    'native/SessionRecovery.Preview.Smoke/Program.cs',
-    'native/SessionRecovery.Preview/TimelineWindow.xaml.cs'
-)
-$actual = @(Get-Content -LiteralPath $patch | Where-Object { $_ -cmatch '^diff --git a/.+ b/' } |
-    ForEach-Object { ($_ -csplit ' b/', 2)[1] })
-if (Compare-Object -ReferenceObject $expected -DifferenceObject $actual) {
-    throw 'Unexpected baseline instrumentation files.'
-}
-& git -C $baseline apply --check --unidiff-zero $patch
-& git -C $baseline apply --unidiff-zero $patch
+# The prior polished Studio already contains this exact timing instrumentation.
+# Compare both complete commits without patching either checkout.
 foreach ($relativeFile in @(
     'native/SessionRecovery.Preview/TimelineWindow.Benchmark.cs',
     'native/SessionRecovery.Preview.Smoke/StudioBenchmark.cs'
 )) {
-    $to = Join-Path $baseline $relativeFile
-    if (Test-Path -LiteralPath $to) { throw 'The baseline already has a timing component.' }
-    Copy-Item -LiteralPath (Join-Path $candidate $relativeFile) -Destination $to
+    $priorFileHash = (Get-FileHash -LiteralPath (Join-Path $baseline $relativeFile)).Hash
+    $candidateFileHash = (Get-FileHash -LiteralPath (Join-Path $candidate $relativeFile)).Hash
+    if ($priorFileHash -cne $candidateFileHash) { throw 'Timing instrumentation is not identical.' }
 }
 $runnerTemp = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).ProviderPath
 $comparisonTemp = Join-Path $runnerTemp 'sr-studio-comparison'
@@ -70,8 +57,8 @@ function Build-Standalone([string]$checkout) {
     return $exe
 }
 
-Write-Host "STUDIO BASELINE original=$baseSha instrumentation-sha256=$((Get-FileHash -LiteralPath $patch).Hash)"
-Write-Host "STUDIO CANDIDATE revision=$env:SR_STUDIO_HEAD pass=flat-rows-and-proven-review"
+Write-Host "STUDIO BASELINE revision=$baseSha (previous polished Studio, unmodified)"
+Write-Host "STUDIO CANDIDATE revision=$env:SR_STUDIO_HEAD (Aurora Studio, unmodified)"
 $baselineSmoke = Build-Standalone $baseline
 $candidateSmoke = Build-Standalone $candidate
 foreach ($rows in @(2000, 10000)) {
@@ -83,6 +70,4 @@ foreach ($rows in @(2000, 10000)) {
         else { & $candidateSmoke --studio-common-bench "$rows" }
     }
 }
-Write-Host 'STUDIO VARIANT name=candidate rows=2000 new-status-filter'
-& $candidateSmoke --studio-bench '2000'
 Write-Host 'PASS: single-host synthetic comparison. No installer, screenshots, live capture, restore or uploaded artifact.'
