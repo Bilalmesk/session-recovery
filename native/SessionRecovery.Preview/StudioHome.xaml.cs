@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
@@ -65,11 +66,15 @@ public sealed partial class StudioHome : UserControl
         Reload.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    internal void FocusEntry(bool recent = false)
+    internal async Task FocusEntryAsync(bool recent = false)
     {
         Button target = recent && InspectLatest.IsEnabled ? InspectLatest : OpenStudio;
-        target.StartBringIntoView();
-        target.Focus(FocusState.Programmatic);
+        if (target.XamlRoot is null || !target.IsEnabled) return;
+        // After the host and navigation have laid out, the real returning
+        // control should scroll into view. The title may leave the viewport.
+        target.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        if (target.ActualHeight <= 0) UpdateLayout();
+        _ = await FocusManager.TryFocusAsync(target, FocusState.Programmatic);
     }
 
     private void HomeSizeChanged(object sender, SizeChangedEventArgs e)

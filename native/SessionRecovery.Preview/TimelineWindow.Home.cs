@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +14,7 @@ public sealed partial class TimelineWindow
     private bool _navigationReady;
     private bool _catalogFailed;
     private bool _studioSearchFocusPending;
+    private int _homeFocusRoute;
 
     private void ConfigureWorkspace(bool openStudio)
     {
@@ -81,6 +83,7 @@ public sealed partial class TimelineWindow
     private void ShowHome(bool focus, bool recent = false)
     {
         if (_lifetime.IsCancellationRequested) return;
+        int focusRoute = ++_homeFocusRoute;
         ResetReview();
         _insideHome = true;
         _studioSearchFocusPending = false;
@@ -98,14 +101,16 @@ public sealed partial class TimelineWindow
         }
         _home.Present(_timeline, _catalogFailed);
         HomeHost.Visibility = Visibility.Visible;
-        if (focus) DispatcherQueue.TryEnqueue(() =>
+        if (focus) DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
         {
-            if (!_lifetime.IsCancellationRequested && _insideHome) _home?.FocusEntry(recent);
+            if (!_lifetime.IsCancellationRequested && _insideHome && _homeFocusRoute == focusRoute && _home is { } current)
+                await current.FocusEntryAsync(recent);
         });
     }
 
     private void ShowStudioHost()
     {
+        _homeFocusRoute++;
         _insideHome = false;
         SelectDestination(StudioDestination);
         HomeHost.Visibility = Visibility.Collapsed;

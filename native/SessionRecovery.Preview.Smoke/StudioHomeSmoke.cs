@@ -97,8 +97,21 @@ internal static class StudioHomeSmoke
                 Invoke("ReviewBack");
                 Wait("back to exact preview", () => Actionable("ReviewNext"));
                 Invoke("ReviewBack");
-                Wait("back to Home and original action focus", () => Visible("RecoveryHomeTitle") &&
-                    Find("HomeInspectLatest")?.Current.HasKeyboardFocus == true);
+                bool HomeSelected() =>
+                    Find("HomeDestination")?.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern) == true &&
+                    ((SelectionItemPattern)pattern).Current.IsSelected;
+                try
+                {
+                    Wait("back to Home and original action focus", () => HomeSelected() &&
+                        Visible("HomeInspectLatest") && Find("HomeInspectLatest")?.Current.HasKeyboardFocus == true);
+                }
+                catch (TimeoutException ex)
+                {
+                    var target = Find("HomeInspectLatest");
+                    throw new TimeoutException($"{ex.Message}: home selected={HomeSelected()}, " +
+                        $"inspect visible={target?.Current.IsOffscreen == false}, inspect focused={target?.Current.HasKeyboardFocus == true}, " +
+                        $"review visible={Visible("ReviewTitle")}.", ex);
+                }
                 Invoke("HomeOpenStudio");
                 Wait("retained filter and exact warning selection after the home jump", () =>
                     Find("ResultCount")?.Current.Name == Showing(1) &&
