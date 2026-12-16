@@ -17,6 +17,7 @@ public sealed partial class TimelineWindow : Window
     private readonly int _syntheticRows;
     private readonly bool _benchmark;
     private readonly bool _probeRendering;
+    private readonly bool _probeHome;
     private readonly string? _docsImageDirectory;
     private CancellationTokenSource? _pending;
     private string? _boundSearch;
@@ -47,6 +48,7 @@ public sealed partial class TimelineWindow : Window
         _syntheticRows = _benchmark && flags.Contains("--preview-stress-10000") ? 10000 : 2000;
         _stress = _syntheticRows == 10000 || flags.Contains("--preview-stress");
         _probeRendering = flags.Contains("--preview-render-probe");
+        _probeHome = Environment.GetEnvironmentVariable("SR_SYNTHETIC_HOME_RENDER_PROBE") == "1";
         _docsImageDirectory = !arabic && !_stress && _probeRendering && flags.Contains("--preview-doc-images")
             ? FindHostedDocumentationTarget() : null;
         _review = new ReviewWorkflow(_culture);
@@ -67,6 +69,9 @@ public sealed partial class TimelineWindow : Window
         PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");
         Header.Text = Local("Snapshot timeline", "المخطط الزمني للقطات");
         SelectionTitle.Text = Local("Selected snapshot", "اللقطة المحددة");
+        SelectedAppsLabel.Text = Local("Apps", "التطبيقات");
+        SelectedFoldersLabel.Text = Local("Folders", "المجلدات");
+        SelectedTabsLabel.Text = Local("Tabs", "التبويبات");
         StatusFilter.ItemsSource = new[]
         {
             Local("All statuses", "كل الحالات"),
@@ -99,6 +104,7 @@ public sealed partial class TimelineWindow : Window
         AutomationProperties.SetName(Search, Local("Search snapshots", "البحث في اللقطات"));
         AutomationProperties.SetName(Sessions, Header.Text);
         Sessions.ContainerContentChanging += FirstRow;
+        ConfigureWorkspace(openStudio: _probeRendering || _benchmark);
         Surface.Loaded += Start;
         Closed += (_, _) =>
         {
@@ -116,23 +122,24 @@ public sealed partial class TimelineWindow : Window
     private void WorkspaceSizeChanged(object sender, SizeChangedEventArgs args)
     {
         if (args.NewSize.Width <= 0) return;
-        bool wide = args.NewSize.Width >= 910;
+        bool wide = args.NewSize.Width >= 798;
         bool overviewFits = args.NewSize.Width >= 680;
         if (_wide != wide)
         {
             _wide = wide;
-            TimelineWorkspace.ColumnDefinitions[1].Width = new GridLength(wide ? 300 : 0);
+            TimelineWorkspace.ColumnDefinitions[1].Width = new GridLength(wide ? 278 : 0);
             TimelineWorkspace.ColumnSpacing = wide ? 10 : 0;
             Grid.SetColumn(Footer, wide ? 1 : 0);
             Grid.SetRow(Footer, wide ? 0 : 1);
             Footer.Margin = new Thickness(0, wide ? 0 : 8, 0, 0);
             Footer.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+            UpdateSelectionMetricsVisibility();
         }
         bool compactSelection = args.NewSize.Width < 665;
         if (_compactSelection != compactSelection)
         {
             _compactSelection = compactSelection;
-            SelectionSummary.Visibility = compactSelection ? Visibility.Collapsed : Visibility.Visible;
+            UpdateSelectionMetricsVisibility();
         }
         if (_overviewFits != overviewFits)
         {
@@ -185,12 +192,15 @@ public sealed partial class TimelineWindow : Window
     {
         var token = _lifetime.Token;
         Retry.Visibility = Visibility.Collapsed;
+        _catalogFailed = false;
+        _home?.Present(null);
         TimelineCount.Text = Local("Loading samples…", "جارٍ تحميل الأمثلة…");
         try
         {
             var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token, _syntheticRows);
             if (token.IsCancellationRequested) return;
             _timeline = timeline;
+            _home?.Present(timeline);
             PreviewMetrics.Log.CatalogReady(timeline.Count);
             Overview.Text = Local($"{timeline.ReadableCount} readable · {timeline.AttentionCount} need attention",
                 $"{timeline.ReadableCount} قابلة للقراءة · {timeline.AttentionCount} تحتاج إلى مراجعة");
@@ -200,6 +210,15 @@ public sealed partial class TimelineWindow : Window
             RefreshOverview();
             Search.IsEnabled = true;
             StatusFilter.IsEnabled = true;
+            ApplyStudioSearchFocus();
+            if (_insideHome)
+            {
+                // Home does not construct timeline list containers. The
+                // synthetic harness can prove its own XAML pixels in memory.
+                if (_probeHome && _home is { } home)
+                    await ProbeRenderingAsync(home.ReadinessMarker, token);
+                return;
+            }
             await ApplyAsync(false);
             if (_benchmark)
             {
@@ -216,6 +235,14 @@ public sealed partial class TimelineWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (token.IsCancellationRequested) return;
+            _catalogFailed = true;
+            _timeline = null;
+            _boundSearch = null;
+            Sessions.ItemsSource = null;
+            Search.IsEnabled = false;
+            StatusFilter.IsEnabled = false;
+            RefreshOverview();
+            _home?.Present(null, failed: true);
             TimelineCount.Text = Local("Could not load the preview samples.", "تعذر تحميل أمثلة المعاينة.");
             ShowEmpty(Local("Samples unavailable", "الأمثلة غير متاحة"),
                 Local("Try loading them again. Your own snapshots are not used here.", "أعد محاولة تحميلها. لا تُستخدم لقطاتك هنا."));
@@ -223,8 +250,14 @@ public sealed partial class TimelineWindow : Window
         }
     }
 
-    private void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private async void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_insideHome)
+        {
+            args.Handled = true;
+            await OpenStudioAsync(focusSearch: true);
+            return;
+        }
         if (_stage != ReviewStage.Timeline || !Search.IsEnabled) return;
         Search.Focus(FocusState.Keyboard);
         Search.SelectAll();
@@ -233,13 +266,13 @@ public sealed partial class TimelineWindow : Window
 
     private async void SearchChanged(object sender, TextChangedEventArgs args)
     {
-        if (_stage == ReviewStage.Timeline && _timeline is not null && !_lifetime.IsCancellationRequested)
+        if (!_insideHome && _stage == ReviewStage.Timeline && _timeline is not null && !_lifetime.IsCancellationRequested)
             await ApplyAsync(true);
     }
 
     private async void StatusChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_stage == ReviewStage.Timeline && _timeline is not null && !_lifetime.IsCancellationRequested)
+        if (!_insideHome && _stage == ReviewStage.Timeline && _timeline is not null && !_lifetime.IsCancellationRequested)
             await ApplyAsync(false, true);
     }
 
@@ -256,7 +289,7 @@ public sealed partial class TimelineWindow : Window
         {
             if (debounce) await Task.Delay(75, request.Token);
             var results = await _timeline.StudioFilterAsync(query, filter, request.Token);
-            if (request.IsCancellationRequested || _pending != request || filter != Filter ||
+            if (request.IsCancellationRequested || _insideHome || _pending != request || filter != Filter ||
                 !string.Equals(query, Search.Text, StringComparison.Ordinal)) return;
             var selected = (Sessions.SelectedItem as StudioTimelineEntry)?.Row;
             if (!ReferenceEquals(Sessions.ItemsSource, results))
@@ -312,7 +345,7 @@ public sealed partial class TimelineWindow : Window
     }
 
     private bool PreviewSelectionIsCurrent() =>
-        !_lifetime.IsCancellationRequested && _stage == ReviewStage.Timeline && _pending is null &&
+        !_lifetime.IsCancellationRequested && !_insideHome && _stage == ReviewStage.Timeline && _pending is null &&
         string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) && _boundFilter == Filter &&
         Sessions.SelectedItem is StudioTimelineEntry;
 
@@ -332,10 +365,31 @@ public sealed partial class TimelineWindow : Window
         if (ReferenceEquals(row, _presentedSelection)) return;
         _presentedSelection = row;
         SelectionDate.Text = row?.Date ?? "";
+        SelectionHealth.Text = row?.Status ?? "";
         SelectionSummary.Text = row?.Summary ?? "";
         Detail.Text = row?.Detail ?? "";
+        if (row?.ReadableContents is { } counts)
+        {
+            SetSelectedCount(SelectedApps, SelectedAppsLabel, counts.Apps);
+            SetSelectedCount(SelectedFolders, SelectedFoldersLabel, counts.Folders);
+            SetSelectedCount(SelectedTabs, SelectedTabsLabel, counts.Tabs);
+        }
+        UpdateSelectionMetricsVisibility();
         Footer.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
         RefreshPreviewAvailability();
+    }
+
+    private void SetSelectedCount(TextBlock target, TextBlock label, int count)
+    {
+        target.Text = count.ToString(_culture);
+        AutomationProperties.SetName(target, $"{label.Text}: {target.Text}");
+    }
+
+    private void UpdateSelectionMetricsVisibility()
+    {
+        bool table = _wide && _presentedSelection?.ReadableContents is not null;
+        SelectionMetrics.Visibility = table ? Visibility.Visible : Visibility.Collapsed;
+        SelectionSummary.Visibility = !table && !_compactSelection ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OpenPreviewClicked(object sender, RoutedEventArgs args)
@@ -343,6 +397,8 @@ public sealed partial class TimelineWindow : Window
         // Equal result counts can hide a pending selection change. Do not open
         // any snapshot until the exact current search has been applied.
         if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not StudioTimelineEntry entry) return;
+        _studioSearchFocusPending = false;
+        _reviewFromHome = false;
         _reviewRow = entry.Row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;
@@ -372,6 +428,11 @@ public sealed partial class TimelineWindow : Window
             return;
         }
         if (_stage != ReviewStage.Preview) return;
+        if (_reviewFromHome)
+        {
+            ShowHome(focus: true, recent: true);
+            return;
+        }
         _reviewRequest?.Cancel();
         _stage = ReviewStage.Timeline;
         _reviewRow = null;
@@ -400,7 +461,8 @@ public sealed partial class TimelineWindow : Window
             ? Local("Snapshot preview", "معاينة اللقطة")
             : Local("Restore review", "مراجعة الاستعادة");
         Back.Content = stage == ReviewStage.Preview
-            ? Local("Back to timeline", "العودة إلى المخطط الزمني")
+            ? (_reviewFromHome ? Local("Back to overview", "العودة إلى النظرة العامة")
+                              : Local("Back to timeline", "العودة إلى المخطط الزمني"))
             : Local("Back to preview", "العودة إلى المعاينة");
         TimelinePane.Visibility = Visibility.Collapsed;
         ReviewPane.Visibility = Visibility.Visible;
@@ -461,8 +523,8 @@ public sealed partial class TimelineWindow : Window
     // desktop or other windows. Pixel bytes stay in memory and are not logged.
     private async Task ProbeRenderingAsync(TextBlock marker, CancellationToken token)
     {
-        if (!_probeRendering || token.IsCancellationRequested) return;
-        string part = marker == TimelineCount ? "timeline" : "review";
+        if ((!_probeRendering && !_probeHome) || token.IsCancellationRequested) return;
+        string part = marker == TimelineCount ? "timeline" : marker == ReviewStatus ? "review" : "home";
         // The window can still be resizing and realizing rows when data binds.
         // Demand real pixels, but allow a bounded settle window for the compositor.
         // Also try its unscaled overload if the scaled bitmap isn't representative.

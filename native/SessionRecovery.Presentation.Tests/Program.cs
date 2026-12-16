@@ -24,6 +24,8 @@ Check(all[0].Date.Contains("16:15 UTC") && all[0].Summary.Contains("Apps: 2") &&
     all[0].Summary.Contains("Tabs: 2") && all[0].Status == "Readable", "capture order and readable counts");
 Check(all[0].Detail.Contains("Origin unconfirmed") && all[1].Status == "Check details",
     "unknown origin never implies trust; warning remains visible");
+Check(all[0].ReadableContents == (2, 2, 2) && all[^1].ReadableContents is null,
+    "selected snapshot exposes real structured counts, not fake zero for damaged capture");
 Check(all[^1].Status == "Damaged" && !all[^1].Summary.Contains("Apps: 0"),
     "unreadable is not an empty desktop");
 Check((await timeline.FilterAsync("TIMETABLE", default)).Single() == all[0], "search hidden terms, keep row identity");

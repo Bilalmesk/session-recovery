@@ -79,4 +79,5 @@ $fingerprint = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash
 Write-Host "Compiled disposable fixture Setup.exe; SHA-256 $fingerprint. No binaries will be uploaded."
 
 $verifyInstaller = Join-Path $PSScriptRoot 'Verify-Installer.ps1'
-& $verifyInstaller -Setup $setup -ExpectedPayload (Join-Path $stage 'payload') -DisposableWindowsVm
+$smokeHarness = Join-Path $builds[0].FullName 'SessionRecovery.Preview.Smoke.exe'
+& $verifyInstaller -Setup $setup -ExpectedPayload (Join-Path $stage 'payload') -DisposableWindowsVm -HostedSmokeHarness $smokeHarness

@@ -51,6 +51,8 @@ public sealed class TimelineRow
     public string Status { get; }
     public string Summary { get; }
     public string Detail { get; }
+    public (int Apps, int Folders, int Tabs)? ReadableContents => Snapshot.IsReadable
+        ? (Snapshot.Counts.Apps, Snapshot.Counts.Folders, Snapshot.Counts.Tabs) : null;
     public string AccessibleName => $"{Date}. {Status}. {Summary}";
 
     internal bool Matches(string term) =>

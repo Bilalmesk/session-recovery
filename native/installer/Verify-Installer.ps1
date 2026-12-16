@@ -3,12 +3,20 @@
 param(
     [Parameter(Mandatory)][string]$Setup,
     [Parameter(Mandatory)][string]$ExpectedPayload,
-    [Parameter(Mandatory)][switch]$DisposableWindowsVm
+    [Parameter(Mandatory)][switch]$DisposableWindowsVm,
+    [string]$HostedSmokeHarness
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or -not $DisposableWindowsVm) {
     throw 'Run only in a fresh disposable x64 Windows VM and explicitly pass -DisposableWindowsVm.'
+}
+
+if ($HostedSmokeHarness -and
+    ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+     $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
+     $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -or -not [Environment]::UserInteractive)) {
+    throw 'The installed-preview harness requires the exact interactive hosted fixture.'
 }
 
 function Assert([bool]$Condition, [string]$Message) {
@@ -114,6 +122,27 @@ foreach ($file in Get-ChildItem -LiteralPath $preview -File -Recurse -Force) {
     Assert ($owned.Contains($relative) -or $relative -match '^unins[0-9]{3}\.(exe|dat|msg)$') 'Setup wrote an unexpected file.'
 }
 Write-Host 'PASS: installed preview bytes match the isolated staged payload.'
+if ($HostedSmokeHarness) {
+    $harness = Get-Item -LiteralPath $HostedSmokeHarness
+    $isolatedRoot = Split-Path -Parent (Split-Path -Parent $expectedRoot)
+    $buildRoot = Join-Path $isolatedRoot 'build'
+    $buildRun = Split-Path -Parent $harness.FullName
+    Assert ((Split-Path -Parent $buildRun) -ieq $buildRoot -and
+        (Split-Path -Leaf $buildRun) -match '^sr-preview-gate-[a-zA-Z0-9._-]+$') 'The harness did not come from the exact fixture build root.'
+    foreach ($direct in @($isolatedRoot, $buildRoot, $buildRun)) {
+        Assert (-not (Test-PathAttribute $direct ReparsePoint)) 'The hosted harness ancestry is not direct.'
+    }
+    Assert (-not $harness.PSIsContainer -and $harness.Name -ceq 'SessionRecovery.Preview.Smoke.exe' -and
+        -not (Test-PathAttribute $harness.FullName ReparsePoint)) 'Invalid hosted smoke harness.'
+    & $harness.FullName --hosted-installed-preview
+    Assert ($LASTEXITCODE -eq 0) 'The verified installed preview did not pass a real interactive Home and Studio launch.'
+    Assert ($null -eq (Get-Process -Name 'SessionRecovery.Preview' -ErrorAction SilentlyContinue)) 'Installed sample app did not close.'
+    Assert ((Get-FileHash -LiteralPath $legacySentinel).Hash -eq $legacyHash) 'Launching the preview changed legacy data.'
+    Assert ((Get-FileHash -LiteralPath $dataSentinel).Hash -eq $dataHash) 'Launching the preview changed separate preview data.'
+    Assert (@(Get-ChildItem -LiteralPath $legacy -Force).Count -eq 1) 'The launched preview wrote into the legacy directory.'
+    Assert (@(Get-ChildItem -LiteralPath $previewData -Force).Count -eq 1) 'The launched preview wrote into the reserved data directory.'
+    Assert (-not (Test-Path -LiteralPath $legacyKey)) 'The launched preview registered itself as the legacy app.'
+}
 
 [IO.File]::WriteAllText($exportSentinel, 'synthetic export left beside app binaries')
 $exportHash = (Get-FileHash -LiteralPath $exportSentinel).Hash

@@ -5,9 +5,10 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Automation;
 
-// The harness can only start the sibling synthetic preview, never the installed app.
+// Only bundled samples, or the same exact preview just installed on the approved disposable runner.
 // Use UIA ValuePattern rather than system-wide keyboard injection.
-var directory = Path.Combine(AppContext.BaseDirectory, "preview");
+bool fromDisposableInstaller = args is ["--hosted-installed-preview"];
+var directory = fromDisposableInstaller ? HostedInstallScope.Require() : Path.Combine(AppContext.BaseDirectory, "preview");
 int benchRows = args switch
 {
     ["--studio-bench" or "--studio-common-bench", "2000"] => 2000,
@@ -17,7 +18,7 @@ int benchRows = args switch
 string? docsImageDirectory = args switch
 {
     [] => null,
-    _ when benchRows != 0 => null,
+    _ when benchRows != 0 || fromDisposableInstaller => null,
     ["--doc-images", var path] when Path.IsPathFullyQualified(path) && Directory.Exists(path) &&
         !Directory.EnumerateFileSystemEntries(path).Any() => path,
     _ => throw new ArgumentException("Documentation images require a new, empty absolute output folder.")
@@ -28,6 +29,13 @@ var samples = Path.Combine(directory, "Samples");
 string Fingerprints() => string.Join(";", Directory.EnumerateFiles(samples).Order().Select(file =>
     Path.GetFileName(file) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
 var before = Fingerprints();
+if (fromDisposableInstaller)
+{
+    StudioHomeSmoke.Verify(exe, directory);
+    if (before != Fingerprints()) throw new InvalidOperationException("Installed preview changed its bundled samples.");
+    Console.WriteLine("PASS installed app default launch, preview/review, clean exit and unchanged samples.");
+    return;
+}
 if (benchRows != 0)
 {
     StudioBenchmark.Run(exe, directory, benchRows, args[0] == "--studio-common-bench");
@@ -245,5 +253,6 @@ foreach (bool arabic in new[] { false, true })
             throw new InvalidOperationException("Close the preview manually. No process was force-stopped.");
     }
 }
+if (docsImageDirectory is null) StudioHomeSmoke.Verify(exe, directory);
 if (before != Fingerprints()) throw new InvalidOperationException("The preview changed sample files.");
 Console.WriteLine("PASS sample files unchanged");
