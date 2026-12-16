@@ -17,19 +17,14 @@ dotnet run --project native/SessionRecovery.Presentation.Tests -c Release --no-r
 ~~~
 
 **Windows gate:** use an interactive x64 Windows test VM with WinUI development
-tools, Windows SDK, .NET 10 Desktop Runtime for the UI Automation harness, and
-the VC++ x64 runtime. Use disposable output folders, not an existing installation.
-The following example uses PowerShell 7.4+ and stops on native build errors.
+tools (including x64 Visual Studio MSBuild), Windows SDK, .NET 10 Desktop Runtime
+for the UI Automation harness, and the VC++ x64 runtime. Do not point the
+preview at an existing installation. The gate does a locked restore,
+publishes through the installed desktop MSBuild WinUI compiler, and checks
+the local standalone runtime payload and sample hashes.
 
 ~~~powershell
-$ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
-$out = Join-Path $env:TEMP ("sr-timeline-" + [guid]::NewGuid())
-dotnet restore native/SessionRecovery.Preview.Smoke --locked-mode
-dotnet publish native/SessionRecovery.Preview.Smoke -c Release --no-restore -o $out
-dotnet restore native/SessionRecovery.Preview --locked-mode
-dotnet publish native/SessionRecovery.Preview -c Release --no-restore -o "$out/preview"
-& "$out/SessionRecovery.Preview.Smoke.exe"
+pwsh -NoProfile -File native/Verify-Preview.ps1 -Mode WindowsDesktop
 ~~~
 
 The harness starts only the test executable in its own preview folder and only

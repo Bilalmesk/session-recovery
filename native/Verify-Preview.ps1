@@ -36,13 +36,38 @@ try {
     $preview = Join-Path $out 'preview'
     & $dotnet restore SessionRecovery.Preview.Smoke --locked-mode
     & $dotnet publish SessionRecovery.Preview.Smoke --no-restore -m:1 -c Release -o $out
+    # Use the installed desktop MSBuild host for WinUI XAML. On the .NET
+    # CLI host WinUI 2.7.2 can lose diagnostic resources in XamlCompiler.exe
+    # (WMC9999); do not skip XAML compilation or treat a failure as passing.
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+        throw 'Visual Studio WinUI build tools and vswhere are required for Windows preview verification.'
+    }
+    $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild `
+        -find 'MSBuild\Current\Bin\amd64\MSBuild.exe' | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($msbuild) -or -not (Test-Path -LiteralPath $msbuild -PathType Leaf)) {
+        throw 'The x64 Visual Studio MSBuild executable is required for the WinUI XAML build.'
+    }
     & $dotnet restore SessionRecovery.Preview --locked-mode
-    & $dotnet publish SessionRecovery.Preview --no-restore -m:1 -c Release -o $preview
+    & $msbuild 'SessionRecovery.Preview/SessionRecovery.Preview.csproj' /nologo /m:1 /nr:false /v:minimal `
+        /t:Publish /p:Configuration=Release "/p:PublishDir=$preview"
     $app = Join-Path $preview 'SessionRecovery.Preview.exe'
     $smoke = Join-Path $out 'SessionRecovery.Preview.Smoke.exe'
     foreach ($item in @($app, $smoke)) {
         if (-not (Test-Path -LiteralPath $item -PathType Leaf)) {
             throw 'Missing preview executable after build.'
+        }
+    }
+
+    # Check the actual isolated payload, not just MSBuild's exit code.
+    $standaloneFiles = @(
+        'SessionRecovery.Preview.dll', 'SessionRecovery.Preview.deps.json', 'SessionRecovery.Preview.runtimeconfig.json',
+        'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'Microsoft.UI.Xaml.dll'
+    )
+    foreach ($name in $standaloneFiles) {
+        $item = Get-Item -LiteralPath (Join-Path $preview $name) -ErrorAction SilentlyContinue
+        if ($null -eq $item -or $item.PSIsContainer -or $item.Length -eq 0) {
+            throw "Standalone WinUI preview is missing required payload file: $name"
         }
     }
 
@@ -58,6 +83,7 @@ try {
         }
     }
 
+    Write-Host 'PASS: standalone WinUI publish payload and four exact synthetic fixtures.'
     if ($Mode -eq 'WindowsBuild') {
         Write-Host 'PASS: Windows build only. Interactive UI Automation was not run.'
         return
