@@ -102,7 +102,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact owned-window fixture change.' }
             if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
                 $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $layoutChange -ceq $layoutFixture -and
-                $parent -ceq 'f94048789532e201a3b1a39a9ee31c9d33c8cfba') {
+                $parent -ceq '1392f9ff98cb517850588cbc25f35ae5845af8c8') {
               ./native/Verify-Preview.ps1 -Mode WindowsDesktop -OwnedWindowLayout
             } elseif ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
                 $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $restoreChange -ceq $restoreFixture -and

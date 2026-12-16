@@ -112,17 +112,33 @@ internal static class OwnedLayoutSmoke
             void OpenOwnLayout()
             {
                 Wait("Home own-window command is actionable", () => Find("HomeOwnedLayout") is { Current.IsEnabled: true });
-                var entry = Find("HomeOwnedLayout") ?? throw new InvalidOperationException("Missing Home window-layout command.");
-                if (entry.Current.IsOffscreen) entry.SetFocus();
-                Wait("visible Home own-layout command and mirrored placement", () =>
+                // Do not scroll to make the primary own-layout affordance
+                // pass: both default/compact locales must show it above the sample card.
+                try
+                {
+                    Wait("own-layout button and title visible before scrolling", () =>
+                        Find("HomeOwnedLayout") is { Current.IsOffscreen: false } &&
+                        Find("HomeOwnedLayoutTitle") is { Current.IsOffscreen: false });
+                    Wait("mirrored Home own-layout column order", () =>
+                    {
+                        var a = Find("HomeOwnedLayout")?.Current.BoundingRectangle;
+                        var t = Find("HomeOwnedLayoutTitle")?.Current.BoundingRectangle;
+                        return a is { IsEmpty: false } action && t is { IsEmpty: false } title &&
+                            (arabic ? action.Left < title.Left : action.Left > title.Left);
+                    });
+                }
+                catch (TimeoutException error)
                 {
                     var action = Find("HomeOwnedLayout");
                     var title = Find("HomeOwnedLayoutTitle");
-                    if (action is not { Current.IsOffscreen: false } || title is null) return false;
-                    var a = action.Current.BoundingRectangle;
-                    var t = title.Current.BoundingRectangle;
-                    return !a.IsEmpty && !t.IsEmpty && (arabic ? a.Left < t.Left : a.Left > t.Left);
-                });
+                    bool actionVisible = action?.Current.IsOffscreen == false;
+                    bool titleVisible = title?.Current.IsOffscreen == false;
+                    bool usableBounds = action?.Current.BoundingRectangle.IsEmpty == false &&
+                        title?.Current.BoundingRectangle.IsEmpty == false;
+                    throw new TimeoutException($"{error.Message}. Fixture UIA: actionVisible={actionVisible}, " +
+                        $"titleVisible={titleVisible}, usableBounds={usableBounds}; compact={arabic}.", error);
+                }
+                var entry = Find("HomeOwnedLayout") ?? throw new InvalidOperationException("Missing Home window-layout command.");
                 Invoke(entry);
                 Wait("owned window-layout dialog", () => Find("OwnLayoutDialog") is { Current.IsOffscreen: false });
             }

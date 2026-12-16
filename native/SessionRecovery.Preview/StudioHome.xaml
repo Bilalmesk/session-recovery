@@ -46,22 +46,6 @@
                     </Grid>
                 </Grid>
             </Border>
-            <Border Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
-                    BorderThickness="1" CornerRadius="14" Padding="16" >
-                <StackPanel Spacing="7">
-                    <TextBlock x:Name="LatestTitle" Style="{StaticResource StudioLabel}" FontSize="17"
-                               AutomationProperties.HeadingLevel="Level2" />
-                    <TextBlock x:Name="LatestDate" Style="{StaticResource StudioMeta}"
-                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HomeLatestStatus" />
-                    <TextBlock x:Name="LatestContents" Style="{StaticResource StudioMeta}" />
-                    <TextBlock x:Name="TotalValue" Style="{StaticResource StudioMeta}" AutomationProperties.AutomationId="HomeSampleCount" />
-                    <Button x:Name="InspectLatest" IsEnabled="False" Click="InspectLatestClicked"
-                            AutomationProperties.AutomationId="HomeInspectLatest" />
-                    <Button x:Name="Reload" Visibility="Collapsed" Click="ReloadClicked"
-                            AutomationProperties.AutomationId="HomeRetry" />
-                </StackPanel>
-            </Border>
-            <TextBlock x:Name="HomeDisclaimer" Style="{StaticResource StudioMeta}" />
             <Border x:Name="OwnLayoutArea" Padding="12,10" Background="{ThemeResource StudioCard}"
                     BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -77,6 +61,22 @@
                             AutomationProperties.AutomationId="HomeOwnedLayout" />
                 </Grid>
             </Border>
-        </StackPanel>
+                <Border Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
+                    BorderThickness="1" CornerRadius="14" Padding="16" >
+                <StackPanel Spacing="7">
+                    <TextBlock x:Name="LatestTitle" Style="{StaticResource StudioLabel}" FontSize="17"
+                               AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Name="LatestDate" Style="{StaticResource StudioMeta}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HomeLatestStatus" />
+                    <TextBlock x:Name="LatestContents" Style="{StaticResource StudioMeta}" />
+                    <TextBlock x:Name="TotalValue" Style="{StaticResource StudioMeta}" AutomationProperties.AutomationId="HomeSampleCount" />
+                    <Button x:Name="InspectLatest" IsEnabled="False" Click="InspectLatestClicked"
+                            AutomationProperties.AutomationId="HomeInspectLatest" />
+                    <Button x:Name="Reload" Visibility="Collapsed" Click="ReloadClicked"
+                            AutomationProperties.AutomationId="HomeRetry" />
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="HomeDisclaimer" Style="{StaticResource StudioMeta}" />
+    </StackPanel>
     </ScrollViewer>
 </UserControl>
