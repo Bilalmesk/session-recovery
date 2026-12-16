@@ -6,7 +6,7 @@ namespace SessionRecovery.Core;
 internal static class SnapshotProjection
 {
     internal static SnapshotSummary Build(string name, string sha, JsonElement root, Guid? installationId,
-        DateTimeOffset now, CancellationToken token)
+        DateTimeOffset now, CancellationToken token, bool indexContent = true)
     {
         SnapshotSummary Reject(SnapshotStatus status, SnapshotIssue issue) => new(name, sha, status, [issue]);
         if (root.ValueKind != JsonValueKind.Object)
@@ -32,7 +32,7 @@ internal static class SnapshotProjection
         var terms = new List<string>();
         void Index(JsonElement field)
         {
-            if (Text(field) is { Length: > 0 } value) terms.Add(value);
+            if (indexContent && Text(field) is { Length: > 0 } value) terms.Add(value);
         }
 
         IEnumerable<JsonElement> Entries(JsonElement collection, SnapshotIssue? missing = null)

@@ -74,7 +74,9 @@ public sealed class ReviewWorkflow
         for (int i = 0; i < targets.Length; i++)
         {
             token.ThrowIfCancellationRequested();
-            targets[i] = Describe(preview.Targets[i]);
+            var item = preview.Targets[i];
+            targets[i] = Describe(item.Kind, item.SourceIndex, item.Label, item.DocumentCount, item.UnsavedWindows,
+                item.FolderCount, item.ProfileCount, item.TabCount, item.Placement is not null);
         }
 
         var trust = preview.RequiresConfirmation
@@ -91,9 +93,42 @@ public sealed class ReviewWorkflow
             : L($"{targets.Length} items", $"{targets.Length} من العناصر"), trust, summary, Array.AsReadOnly(targets));
     }
 
-    private ReviewRow Describe(PreviewTarget item)
+    public string FormatSelectedDate(SelectedSnapshot selected) => selected.CapturedAt is { } at
+        ? at.ToUniversalTime().ToString("ddd, dd MMM yyyy  •  HH:mm", _culture) + " UTC"
+        : L("Unknown capture time", "وقت الالتقاط غير معروف");
+
+    public ReviewInspection InspectSelected(SelectedSnapshot selected, bool browsers, bool positions,
+        CancellationToken token)
     {
-        string kind = item.Kind switch
+        token.ThrowIfCancellationRequested();
+        if (!selected.CanReview)
+            return new(PreviewStatus.SourceUnavailable,
+                L("This file is not available for review.", "هذا الملف غير متاح للمراجعة."), "", "", []);
+        var rows = new List<ReviewRow>();
+        foreach (var item in selected.Items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!browsers && item.Kind == TargetKind.Browser) continue;
+            rows.Add(Describe(item.Kind, item.SourceIndex, item.Label, item.DocumentCount, item.UnsavedWindows,
+                item.FolderCount, item.ProfileCount, item.TabCount, positions && item.HasSavedPosition));
+        }
+        var details = rows.Count == 0 ? L("No items match these choices.", "لا توجد عناصر تطابق هذه الخيارات.")
+            : L($"{rows.Count} items", $"{rows.Count} من العناصر");
+        if (selected.WarningCount > 0)
+            details += L($" · {selected.WarningCount} verification warnings",
+                $" · {selected.WarningCount} تنبيهات تحقق");
+        var trust = L("Opened for this review only. Source unconfirmed; not added to history.",
+            "فُتح لهذه المراجعة فقط. المصدر غير مؤكد ولم تُضف اللقطة إلى السجل.");
+        var options = L(
+            $"Browser items: {(browsers ? "included" : "excluded")} · Saved window positions: {(positions ? "included" : "excluded")} · Captured displays: {selected.MonitorCount}",
+            $"عناصر المتصفح: {(browsers ? "مشمولة" : "مستبعدة")} · مواضع النوافذ: {(positions ? "مشمولة" : "مستبعدة")} · الشاشات الملتقطة: {selected.MonitorCount}");
+        return new(PreviewStatus.Available, details, trust, options, rows.AsReadOnly());
+    }
+
+    private ReviewRow Describe(TargetKind targetKind, int index, string sourceLabel, int docs, int unsaved,
+        int folders, int profiles, int tabs, bool positioned)
+    {
+        string kind = targetKind switch
         {
             TargetKind.App => L("App", "تطبيق"),
             TargetKind.Folder => L("Folder", "مجلد"),
@@ -102,18 +137,16 @@ public sealed class ReviewWorkflow
             TargetKind.Remote => L("Remote session", "جلسة بعيدة"),
             _ => L("Item", "عنصر")
         };
-        var label = item.Label is { Length: > 0 and <= 80 } text &&
-            !text.Any(ch => char.IsControl(ch) || char.GetUnicodeCategory(ch) == UnicodeCategory.Format) &&
-            text.IndexOfAny(['\\', '/', ':', '@']) < 0 ? text : $"{kind} {item.SourceIndex + 1}";
-        string details = item.Kind switch
+        var label = SafeLabel.IsDisplayText(sourceLabel) ? sourceLabel : $"{kind} {index + 1}";
+        string details = targetKind switch
         {
-            TargetKind.App => L($"Documents: {item.DocumentCount} · Unsaved-work hints: {item.UnsavedWindows}",
-                $"المستندات: {item.DocumentCount} · مؤشرات العمل غير المحفوظ: {item.UnsavedWindows}") +
-                (item.Placement is null ? "" : L(" · Saved window position", " · موضع نافذة محفوظ")),
-            TargetKind.Browser => L($"Profiles: {item.ProfileCount} · Tabs: {item.TabCount}",
-                $"ملفات التعريف: {item.ProfileCount} · علامات التبويب: {item.TabCount}"),
-            TargetKind.Workspace => L($"Folders: {item.FolderCount} · Tabs: {item.TabCount}",
-                $"المجلدات: {item.FolderCount} · علامات التبويب: {item.TabCount}"),
+            TargetKind.App => L($"Documents: {docs} · Unsaved-work hints: {unsaved}",
+                $"المستندات: {docs} · مؤشرات العمل غير المحفوظ: {unsaved}") +
+                (positioned ? L(" · Saved window position", " · موضع نافذة محفوظ") : ""),
+            TargetKind.Browser => L($"Profiles: {profiles} · Tabs: {tabs}",
+                $"ملفات التعريف: {profiles} · علامات التبويب: {tabs}"),
+            TargetKind.Workspace => L($"Folders: {folders} · Tabs: {tabs}",
+                $"المجلدات: {folders} · علامات التبويب: {tabs}"),
             _ => ""
         };
         return new(label, kind, details);

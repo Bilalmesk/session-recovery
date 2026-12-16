@@ -121,6 +121,7 @@ using (var fixture = new ScratchCopies())
         "missing snapshot cannot produce review items");
 }
 Check(before == Fingerprints(), "review left original sample bytes unchanged");
+await SelectedFileContracts.RunAsync(Check);
 
 sealed class ScratchCopies : IDisposable
 {

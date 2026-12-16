@@ -57,7 +57,7 @@ public sealed partial class SnapshotReader
     }
 
     internal SnapshotSummary Read(string path, Guid? installationId, DateTimeOffset now, CancellationToken token,
-        Action<SnapshotSummary, JsonElement>? project = null)
+        Action<SnapshotSummary, JsonElement>? project = null, bool indexContent = true)
     {
         var name = Path.GetFileName(path);
         var sha = "";
@@ -133,7 +133,7 @@ public sealed partial class SnapshotReader
             if (!System.Text.Unicode.Utf8.IsValid(json.Span))
                 return Reject(SnapshotStatus.Corrupt, SnapshotIssue.InvalidJson);
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var summary = SnapshotProjection.Build(name, sha, document.RootElement, installationId, now, token);
+            var summary = SnapshotProjection.Build(name, sha, document.RootElement, installationId, now, token, indexContent);
             if (summary.IsReadable) project?.Invoke(summary, document.RootElement);
             return summary;
         }

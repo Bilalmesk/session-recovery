@@ -23,8 +23,16 @@
                                    Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.HeadingLevel="Level2" />
                         <TextBlock x:Name="HeroDetails" TextWrapping="Wrap" FontSize="14" MaxWidth="560"
                                    HorizontalAlignment="Left" Foreground="{ThemeResource StudioSpotlightSecondary}" />
-                        <Button x:Name="OpenStudio" Click="OpenStudioClicked" Style="{StaticResource AccentButtonStyle}"
-                                AutomationProperties.AutomationId="HomeOpenStudio" />
+                        <Grid x:Name="HomeActions" ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto"
+                              RowSpacing="6" ColumnSpacing="8">
+                            <Button x:Name="HomeOpenFile" Click="OpenFileClicked" Style="{StaticResource AccentButtonStyle}"
+                                    AutomationProperties.AutomationId="HomeOpenSnapshotFile" />
+                            <Button x:Name="OpenStudio" Grid.Column="1" Click="OpenStudioClicked"
+                                    AutomationProperties.AutomationId="HomeOpenStudio" />
+                        </Grid>
+                        <TextBlock x:Name="HomeFileMessage" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="HomeOpenFileStatus" />
                     </StackPanel>
                     <Grid Grid.Column="1" x:Name="HeroSeal" Width="136" Height="136" VerticalAlignment="Center"
                           AutomationProperties.AccessibilityView="Raw">
@@ -38,32 +46,6 @@
                     </Grid>
                 </Grid>
             </Border>
-            <Grid x:Name="HomeMetrics" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
-                <Border x:Name="TotalCard" CornerRadius="12" Padding="12" Background="{ThemeResource StudioCard}"
-                        BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
-                    <StackPanel Spacing="2">
-                        <TextBlock x:Name="TotalValue" Style="{StaticResource StudioHeading}" FontSize="24"
-                                   AutomationProperties.AutomationId="HomeSampleCount" />
-                        <TextBlock x:Name="TotalLabel" Style="{StaticResource StudioMeta}" />
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="1" x:Name="ReadableCard" CornerRadius="12" Padding="12"
-                        Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
-                    <StackPanel Spacing="2">
-                        <TextBlock x:Name="ReadableValue" Style="{StaticResource StudioHeading}" FontSize="24"
-                                   Foreground="{ThemeResource StudioMint}" />
-                        <TextBlock x:Name="ReadableLabel" Style="{StaticResource StudioMeta}" />
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="2" x:Name="AttentionCard" CornerRadius="12" Padding="12"
-                        Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
-                    <StackPanel Spacing="2">
-                        <TextBlock x:Name="AttentionValue" Style="{StaticResource StudioHeading}" FontSize="24"
-                                   Foreground="{ThemeResource StudioAccent}" />
-                        <TextBlock x:Name="AttentionLabel" Style="{StaticResource StudioMeta}" />
-                    </StackPanel>
-                </Border>
-            </Grid>
             <Border Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
                     BorderThickness="1" CornerRadius="14" Padding="16" >
                 <StackPanel Spacing="7">
@@ -72,6 +54,7 @@
                     <TextBlock x:Name="LatestDate" Style="{StaticResource StudioMeta}"
                                AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HomeLatestStatus" />
                     <TextBlock x:Name="LatestContents" Style="{StaticResource StudioMeta}" />
+                    <TextBlock x:Name="TotalValue" Style="{StaticResource StudioMeta}" AutomationProperties.AutomationId="HomeSampleCount" />
                     <Button x:Name="InspectLatest" IsEnabled="False" Click="InspectLatestClicked"
                             AutomationProperties.AutomationId="HomeInspectLatest" />
                     <Button x:Name="Reload" Visibility="Collapsed" Click="ReloadClicked"

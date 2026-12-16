@@ -8,6 +8,7 @@ param(
     [switch]$HostedDocImages,
     [switch]$StudioBenchmark,
     [switch]$StudioCompareOnly,
+    [switch]$SelectedSnapshotFile,
     [ValidateSet(2000, 10000)]
     [int[]]$StudioRows = @(2000, 10000)
 )
@@ -24,6 +25,9 @@ if ($HostedDocImages -and ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or
 }
 if (($StudioBenchmark -or $StudioCompareOnly) -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages)) {
     throw 'The Studio benchmark requires the isolated desktop mode without screenshot capture.'
+}
+if ($SelectedSnapshotFile -and ($Mode -ne 'WindowsDesktop' -or $HostedDocImages -or $StudioBenchmark -or $StudioCompareOnly)) {
+    throw 'Selected-file smoke requires standalone WindowsDesktop mode without capture/benchmark.'
 }
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
@@ -137,6 +141,9 @@ try {
         Set-Content -LiteralPath (Join-Path $images 'source-revision.txt') -Value $head -Encoding ascii
     } else {
         & $smoke
+    }
+    if ($SelectedSnapshotFile) {
+        & $smoke --selected-file-fixture
     }
     Write-Host 'PASS: Windows preview UI Automation. No installed app or restore was exercised.'
 }

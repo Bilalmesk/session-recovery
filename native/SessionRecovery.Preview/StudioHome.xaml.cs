@@ -10,9 +10,10 @@ namespace SessionRecovery.Preview;
 public sealed partial class StudioHome : UserControl
 {
     private readonly CultureInfo _culture;
-    private bool _compactCards;
+    private bool _compactActions;
 
     internal event Action? StudioRequested;
+    internal event Action? FileRequested;
     internal event Action? LatestRequested;
     internal event Action? RetryRequested;
     internal TextBlock ReadinessMarker => LatestDate;
@@ -24,20 +25,18 @@ public sealed partial class StudioHome : UserControl
         _culture = culture;
         InitializeComponent();
         HomeTitle.Text = Text("Recovery overview", "نظرة عامة على الاستعادة");
-        HomeIntroduction.Text = Text("Session Recovery · local sample workspace", "استعادة الجلسة · مساحة تجريبية محلية");
+        HomeIntroduction.Text = Text("Session Recovery · on this PC", "استعادة الجلسة · على هذا الكمبيوتر");
         SampleBadge.Text = Text("Read-only preview", "معاينة للقراءة فقط");
         HeroHeading.Text = Text("Get back to the work that matters.", "عُد إلى العمل الذي يهمك.");
-        HeroDetails.Text = Text("Start with a saved moment. See its apps, folders and browser tabs before you review recovery choices.",
-            "ابدأ من لقطة محفوظة. اطّلع على تطبيقاتها ومجلداتها وعلامات تبويبها قبل مراجعة خيارات الاستعادة.");
-        OpenStudio.Content = Text("Open Recovery Studio", "فتح استوديو الاستعادة");
-        TotalLabel.Text = Text("Sample captures", "لقطات تجريبية");
-        ReadableLabel.Text = Text("Readable", "قابلة للقراءة");
-        AttentionLabel.Text = Text("Need attention", "تحتاج إلى مراجعة");
+        HeroDetails.Text = Text("Open one of your saved snapshots, or explore the sample timeline. Nothing will be restored yet.",
+            "افتح إحدى لقطاتك المحفوظة أو استكشف المخطط الزمني التجريبي. لن يُستعاد أي شيء الآن.");
+        HomeOpenFile.Content = Text("Open snapshot file…", "فتح ملف لقطة…");
+        OpenStudio.Content = Text("Explore sample timeline", "استكشاف المخطط التجريبي");
         LatestTitle.Text = Text("Latest readable sample", "أحدث لقطة تجريبية قابلة للقراءة");
         InspectLatest.Content = Text("Inspect latest sample", "فحص أحدث لقطة تجريبية");
         Reload.Content = Text("Reload samples", "إعادة تحميل الأمثلة");
-        HomeDisclaimer.Text = Text("Fictional snapshots only. No protection status is reported, and no files, apps or links will open.",
-            "لقطات خيالية فقط. لا تُعرض حالة حماية، ولن تُفتح ملفات أو تطبيقات أو روابط.");
+        HomeDisclaimer.Text = Text("Opening a snapshot does not change the file, add it to your history, or start recovery.",
+            "فتح لقطة لا يغيّر ملفها ولا يضيفها إلى سجلك ولا يبدأ الاستعادة.");
         Present(null);
     }
 
@@ -45,14 +44,11 @@ public sealed partial class StudioHome : UserControl
 
     internal void Present(Timeline? timeline, bool failed = false)
     {
-        static void Metric(TextBlock value, TextBlock label, int? count, CultureInfo culture)
-        {
-            value.Text = count?.ToString(culture) ?? "—";
-            AutomationProperties.SetName(value, $"{label.Text}: {value.Text}");
-        }
-        Metric(TotalValue, TotalLabel, timeline?.Count, _culture);
-        Metric(ReadableValue, ReadableLabel, timeline?.ReadableCount, _culture);
-        Metric(AttentionValue, AttentionLabel, timeline?.AttentionCount, _culture);
+        string count = timeline?.Count.ToString(_culture) ?? "—";
+        TotalValue.Text = timeline is null ? "" :
+            Text($"{count} samples  ·  {timeline.ReadableCount} readable  ·  {timeline.AttentionCount} need attention",
+                $"{count} أمثلة  ·  {timeline.ReadableCount} قابلة للقراءة  ·  {timeline.AttentionCount} تحتاج إلى مراجعة");
+        AutomationProperties.SetName(TotalValue, Text($"Sample captures: {count}", $"لقطات تجريبية: {count}"));
 
         var recent = timeline?.MostRecentReadable;
         LatestDate.Text = recent?.Date ?? (failed
@@ -66,9 +62,9 @@ public sealed partial class StudioHome : UserControl
         Reload.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    internal async Task FocusEntryAsync(bool recent = false)
+    internal async Task FocusEntryAsync(bool recent = false, bool file = false)
     {
-        Button target = recent && InspectLatest.IsEnabled ? InspectLatest : OpenStudio;
+        Button target = file && HomeOpenFile.IsEnabled ? HomeOpenFile : recent && InspectLatest.IsEnabled ? InspectLatest : OpenStudio;
         if (target.XamlRoot is null || !target.IsEnabled) return;
         // After the host and navigation have laid out, the real returning
         // control should scroll into view. The title may leave the viewport.
@@ -79,20 +75,29 @@ public sealed partial class StudioHome : UserControl
 
     private void HomeSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (e.NewSize.Width <= 0 || HomeMetrics is null) return;
+        if (e.NewSize.Width <= 0 || HomeActions is null) return;
         HeroSeal.Visibility = e.NewSize.Width >= 650 ? Visibility.Visible : Visibility.Collapsed;
-        bool compact = e.NewSize.Width < 544;
-        if (_compactCards == compact) return;
-        _compactCards = compact;
-        Grid.SetColumn(ReadableCard, compact ? 0 : 1);
-        Grid.SetColumn(AttentionCard, compact ? 0 : 2);
-        Grid.SetRow(ReadableCard, compact ? 1 : 0);
-        Grid.SetRow(AttentionCard, compact ? 2 : 0);
-        foreach (var card in new[] { TotalCard, ReadableCard, AttentionCard })
-            Grid.SetColumnSpan(card, compact ? 3 : 1);
+        bool compact = e.NewSize.Width < 540;
+        if (_compactActions == compact) return;
+        _compactActions = compact;
+        Grid.SetColumn(OpenStudio, compact ? 0 : 1);
+        Grid.SetRow(OpenStudio, compact ? 1 : 0);
+    }
+
+    internal void SetFileCommand(bool allowed, bool enabled)
+    {
+        HomeOpenFile.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
+        HomeOpenFile.IsEnabled = enabled;
+    }
+
+    internal void SetFileMessage(string text)
+    {
+        HomeFileMessage.Text = text;
+        HomeFileMessage.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OpenStudioClicked(object sender, RoutedEventArgs e) => StudioRequested?.Invoke();
+    private void OpenFileClicked(object sender, RoutedEventArgs e) => FileRequested?.Invoke();
     private void InspectLatestClicked(object sender, RoutedEventArgs e) => LatestRequested?.Invoke();
     private void ReloadClicked(object sender, RoutedEventArgs e) => RetryRequested?.Invoke();
 }

@@ -28,6 +28,7 @@ public sealed partial class TimelineWindow
         // theme changes are not persisted; system and light remain available.
         Surface.RequestedTheme = ElementTheme.Dark;
         AnnounceTheme();
+        ConfigureFileCommand();
         _navigationReady = true;
         if (openStudio) SelectDestination(StudioDestination);
         else ShowHome(focus: false);
@@ -78,14 +79,16 @@ public sealed partial class TimelineWindow
         _stage = ReviewStage.Timeline;
         _reviewFromHome = false;
         _reviewRow = null;
+        ForgetOpenedSnapshot();
         if (ReviewItems.ItemsSource is not null) ReviewItems.ItemsSource = null;
         ReviewPane.Visibility = Visibility.Collapsed;
         TimelinePane.Visibility = Visibility.Visible;
     }
 
-    private void ShowHome(bool focus, bool recent = false)
+    private void ShowHome(bool focus, bool recent = false, bool file = false)
     {
         if (_lifetime.IsCancellationRequested) return;
+        _openFileRequest?.Cancel();
         int focusRoute = ++_homeFocusRoute;
         ResetReview();
         _insideHome = true;
@@ -97,17 +100,20 @@ public sealed partial class TimelineWindow
         {
             var home = new StudioHome(_culture);
             home.StudioRequested += async () => await OpenStudioAsync(focusSearch: true);
+            home.FileRequested += async () => await ChooseFileAsync(true);
             home.LatestRequested += async () => await OpenLatestFromHomeAsync();
             home.RetryRequested += async () => await LoadAsync();
             _home = home;
             HomeHost.Content = home;
         }
         _home.Present(_timeline, _catalogFailed);
+        RefreshFileCommand();
+        _home.SetFileMessage("");
         HomeHost.Visibility = Visibility.Visible;
         if (focus) DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
         {
             if (!_lifetime.IsCancellationRequested && _insideHome && _homeFocusRoute == focusRoute && _home is { } current)
-                await current.FocusEntryAsync(recent);
+                await current.FocusEntryAsync(recent, file);
         });
     }
 
@@ -123,7 +129,9 @@ public sealed partial class TimelineWindow
     private async Task OpenStudioAsync(bool focusSearch)
     {
         if (_lifetime.IsCancellationRequested) return;
+        _openFileRequest?.Cancel();
         ResetReview();
+        SetFileMessage(false, "");
         ShowStudioHost();
         if (_timeline is not null &&
             (!string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) || _boundFilter != Filter))

@@ -83,8 +83,8 @@ public sealed partial class TimelineWindow : Window
         Explanation.Text = _stress
             ? Local("Preview only. Repeated sample rows for scrolling tests.",
                     "معاينة فقط. صفوف اختبار مكررة لتجربة التمرير.")
-            : Local("Read-only preview. These are examples, not your saved sessions.",
-                    "معاينة للقراءة فقط. هذه أمثلة وليست جلساتك المحفوظة.");
+            : Local("Sample snapshots. Open a local file to inspect a different capture.",
+                    "لقطات تجريبية. افتح ملفًا محليًا لفحص لقطة أخرى.");
         var pause = flags.Contains("--preview-paused") ? SamplePause.Active :
             flags.Contains("--preview-pause-expired") ? SamplePause.Expired :
             flags.Contains("--preview-pause-invalid") ? SamplePause.Invalid : SamplePause.None;
@@ -247,7 +247,7 @@ public sealed partial class TimelineWindow : Window
             _home?.Present(null, failed: true);
             TimelineCount.Text = Local("Could not load the preview samples.", "تعذر تحميل أمثلة المعاينة.");
             ShowEmpty(Local("Samples unavailable", "الأمثلة غير متاحة"),
-                Local("Try loading them again. Your own snapshots are not used here.", "أعد محاولة تحميلها. لا تُستخدم لقطاتك هنا."));
+                Local("Try loading the samples again, or open one local snapshot file.", "أعد تحميل الأمثلة أو افتح ملف لقطة محليًا."));
             Retry.Visibility = Visibility.Visible;
         }
     }
@@ -394,6 +394,7 @@ public sealed partial class TimelineWindow : Window
         if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not StudioTimelineEntry entry) return;
         _studioSearchFocusPending = false;
         _reviewFromHome = false;
+        ForgetOpenedSnapshot();
         _reviewRow = entry.Row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;
@@ -423,12 +424,14 @@ public sealed partial class TimelineWindow : Window
             return;
         }
         if (_stage != ReviewStage.Preview) return;
-        if (_reviewFromHome)
+        bool openedFile = _openedSnapshot is not null;
+        if (_reviewFromHome || (openedFile && _openedFromHome))
         {
-            ShowHome(focus: true, recent: true);
+            ShowHome(focus: true, recent: !openedFile, file: openedFile);
             return;
         }
         _reviewRequest?.Cancel();
+        ForgetOpenedSnapshot();
         _stage = ReviewStage.Timeline;
         _reviewRow = null;
         ReviewItems.ItemsSource = null;
@@ -438,7 +441,8 @@ public sealed partial class TimelineWindow : Window
         if (!string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) || _boundFilter != Filter)
             await ApplyAsync(false);
         else RefreshPreviewAvailability();
-        DispatcherQueue.TryEnqueue(() =>
+        if (openedFile) QueueFileCommandFocus(false);
+        else DispatcherQueue.TryEnqueue(() =>
         {
             if (!_lifetime.IsCancellationRequested && _stage == ReviewStage.Timeline)
                 OpenPreview.Focus(FocusState.Programmatic);
@@ -447,7 +451,9 @@ public sealed partial class TimelineWindow : Window
 
     private async Task ShowInspectionAsync(ReviewStage stage)
     {
-        if (_reviewRow is not { } row || _lifetime.IsCancellationRequested) return;
+        var row = _reviewRow;
+        var selectedFile = _openedSnapshot;
+        if ((row is null && selectedFile is null) || _lifetime.IsCancellationRequested) return;
         _reviewRequest?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _reviewRequest = request;
@@ -456,7 +462,8 @@ public sealed partial class TimelineWindow : Window
             ? Local("Snapshot preview", "معاينة اللقطة")
             : Local("Restore review", "مراجعة الاستعادة");
         Back.Content = stage == ReviewStage.Preview
-            ? (_reviewFromHome ? Local("Back to overview", "العودة إلى النظرة العامة")
+            ? (_reviewFromHome || (selectedFile is not null && _openedFromHome)
+                ? Local("Back to overview", "العودة إلى النظرة العامة")
                               : Local("Back to timeline", "العودة إلى المخطط الزمني"))
             : Local("Back to preview", "العودة إلى المعاينة");
         TimelinePane.Visibility = Visibility.Collapsed;
@@ -464,7 +471,11 @@ public sealed partial class TimelineWindow : Window
         ReviewStep.Text = stage == ReviewStage.Preview
             ? Local("2 / 3 · Inspect this capture", "2 / 3 · فحص اللقطة")
             : Local("3 / 3 · Review only", "3 / 3 · للمراجعة فقط");
-        ReviewDate.Text = row.Date;
+        ReviewDate.Text = selectedFile is not null ? _review.FormatSelectedDate(selectedFile) : row!.Date;
+        NoRestore.Text = selectedFile is null
+            ? Local("Read-only preview. No files, apps or links will open.", "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.")
+            : Local("Review only. No captured apps, folders or tabs will open.",
+                "للمراجعة فقط. لن تُفتح التطبيقات أو المجلدات أو علامات التبويب الملتقطة.");
         ReviewStatus.Text = Local("Checking the selected snapshot…", "جارٍ التحقق من اللقطة المحددة…");
         ReviewTrust.Text = "";
         ReviewOptions.Text = "";
@@ -474,16 +485,19 @@ public sealed partial class TimelineWindow : Window
         Next.IsEnabled = false;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (!_lifetime.IsCancellationRequested && _stage == stage && _reviewRow == row)
+            if (!_lifetime.IsCancellationRequested && _stage == stage && _reviewRow == row &&
+                ReferenceEquals(_openedSnapshot, selectedFile))
                 Back.Focus(FocusState.Programmatic);
         });
         try
         {
             // The preview describes captured items. The review applies the chosen
             // options and independently checks that the source has not changed.
-            var result = await _review.InspectAsync(row,
-                stage == ReviewStage.Preview || IncludeBrowsers.IsChecked == true,
-                stage == ReviewStage.Preview || IncludePositions.IsChecked == true, request.Token);
+            bool browsers = stage == ReviewStage.Preview || IncludeBrowsers.IsChecked == true;
+            bool positions = stage == ReviewStage.Preview || IncludePositions.IsChecked == true;
+            var result = selectedFile is null
+                ? await _review.InspectAsync(row!, browsers, positions, request.Token)
+                : await Task.Run(() => _review.InspectSelected(selectedFile, browsers, positions, request.Token), request.Token);
             if (request.IsCancellationRequested || _reviewRequest != request) return;
             ReviewStatus.Text = result.Message;
             ReviewTrust.Text = result.Trust;
@@ -501,7 +515,7 @@ public sealed partial class TimelineWindow : Window
             if (stage == ReviewStage.Review)
             {
                 await ProbeRenderingAsync(ReviewStatus, request.Token);
-                if (result.Available && result.Items.Count == 6 && IncludeBrowsers.IsChecked == false)
+                if (selectedFile is null && result.Available && result.Items.Count == 6 && IncludeBrowsers.IsChecked == false)
                     await CaptureDocsAsync("restore-review.png", () => _stage == stage && _reviewRequest == request,
                         request.Token);
             }

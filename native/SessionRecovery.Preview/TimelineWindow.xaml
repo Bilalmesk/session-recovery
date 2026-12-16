@@ -6,6 +6,7 @@
     <Grid x:Name="Surface" Background="{ThemeResource StudioCanvas}">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FocusSearch" />
+            <KeyboardAccelerator Modifiers="Control" Key="O" Invoked="OpenFileShortcut" />
             <KeyboardAccelerator Key="Escape" Invoked="GoBackShortcut" />
         </Grid.KeyboardAccelerators>
         <NavigationView x:Name="Destinations" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
@@ -65,6 +66,9 @@
                         <TextBlock x:Name="Header" Style="{StaticResource StudioHeading}"
                                    AutomationProperties.HeadingLevel="Level1" />
                         <TextBlock x:Name="Explanation" Style="{StaticResource StudioMeta}" />
+                        <TextBlock x:Name="StudioFileMessage" Style="{StaticResource StudioMeta}"
+                                   Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="StudioOpenFileStatus" />
                         <TextBlock x:Name="PauseStatus" Style="{StaticResource StudioMeta}" Visibility="Collapsed"
                                    AutomationProperties.AutomationId="SamplePauseStatus" />
                     </StackPanel>
@@ -84,10 +88,12 @@
                     <ComboBox Grid.Column="1" x:Name="StatusFilter" IsEnabled="False" SelectionChanged="StatusChanged"
                               MinWidth="120" AutomationProperties.AutomationId="TimelineStatusFilter"/>
                 </Grid>
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                     <TextBlock x:Name="TimelineCount" VerticalAlignment="Center" Style="{StaticResource StudioMeta}"
                                AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ResultCount" />
                     <Button Grid.Column="1" x:Name="Retry" Click="RetryClicked" Visibility="Collapsed" />
+                    <Button Grid.Column="2" x:Name="StudioOpenFile" Click="StudioOpenFileClicked"
+                            AutomationProperties.AutomationId="StudioOpenSnapshotFile" />
                 </Grid>
                 <Grid Grid.Row="3" x:Name="TimelineWorkspace" ColumnDefinitions="*,0" RowDefinitions="*,Auto"
                       SizeChanged="WorkspaceSizeChanged">

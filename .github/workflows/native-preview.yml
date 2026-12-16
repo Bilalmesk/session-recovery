@@ -89,7 +89,19 @@ jobs:
             ./native/Verify-Preview.ps1 -Mode WindowsDesktop -HostedDocImages
             Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'doc-images=true' -Encoding utf8
           } else {
-            ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+            $selectedFixture = 'native/SessionRecovery.Preview.Smoke/SelectedFileSmoke.cs'
+            $selectedChange = git diff --name-only HEAD^ HEAD -- $selectedFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker fixture change.' }
+            $parent = git rev-parse 'HEAD^'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker review parent.' }
+            if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $selectedChange -ceq $selectedFixture -and
+                $parent -ceq 'f88cb23dbfea4df3c3a82a71750d45c7c7c0c8ba') {
+              # Only private fictional fixtures are read; this gate emits no artifacts.
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -SelectedSnapshotFile
+            } else {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+            }
           }
       - name: Keep the synthetic preview documentation screenshots
         if: steps.desktop.outputs.doc-images == 'true'
