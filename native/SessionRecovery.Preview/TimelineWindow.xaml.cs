@@ -16,6 +16,7 @@ public sealed partial class TimelineWindow : Window
     private readonly bool _stress;
     private readonly bool _probeRendering;
     private CancellationTokenSource? _pending;
+    private string? _boundSearch;
     private Timeline? _timeline;
     private readonly ReviewWorkflow _review;
     private ReviewStage _stage;
@@ -135,11 +136,14 @@ public sealed partial class TimelineWindow : Window
         _pending?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pending = request;
+        string query = Search.Text;
+        RefreshPreviewAvailability();
         try
         {
             if (debounce) await Task.Delay(120, request.Token);
-            var results = await _timeline.FilterAsync(Search.Text, request.Token);
-            if (request.IsCancellationRequested || _pending != request) return;
+            var results = await _timeline.FilterAsync(query, request.Token);
+            if (request.IsCancellationRequested || _pending != request ||
+                !string.Equals(query, Search.Text, StringComparison.Ordinal)) return;
             var selected = Sessions.SelectedItem as TimelineRow;
             Sessions.ItemsSource = results;
             Sessions.SelectedItem = selected is not null && results.Contains(selected)
@@ -151,13 +155,28 @@ public sealed partial class TimelineWindow : Window
                 0 => Local("No matches. Try another search.", "لا توجد نتائج. جرّب بحثًا آخر."),
                 _ => Local($"Showing {results.Count} of {_timeline.Count}", $"عرض {results.Count} من {_timeline.Count}")
             };
+            _boundSearch = query;
             PreviewMetrics.Log.ResultsBound(results.Count);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
         {
-            if (_pending == request) _pending = null;
+            if (_pending == request)
+            {
+                _pending = null;
+                RefreshPreviewAvailability();
+            }
         }
+    }
+
+    private bool PreviewSelectionIsCurrent() =>
+        !_lifetime.IsCancellationRequested && _stage == ReviewStage.Timeline && _pending is null &&
+        string.Equals(_boundSearch, Search.Text, StringComparison.Ordinal) &&
+        Sessions.SelectedItem is TimelineRow;
+
+    private void RefreshPreviewAvailability()
+    {
+        if (OpenPreview is { } button) button.IsEnabled = PreviewSelectionIsCurrent();
     }
 
     private void SessionSelected(object sender, SelectionChangedEventArgs args)
@@ -165,12 +184,14 @@ public sealed partial class TimelineWindow : Window
         var row = Sessions.SelectedItem as TimelineRow;
         Detail.Text = row?.Detail ?? "";
         Footer.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshPreviewAvailability();
     }
+
     private async void OpenPreviewClicked(object sender, RoutedEventArgs args)
     {
-        if (_stage != ReviewStage.Timeline || Sessions.SelectedItem is not TimelineRow row) return;
-        // A pending timeline filter cannot replace selection while away.
-        _pending?.Cancel();
+        // Equal result counts can hide a pending selection change. Do not open
+        // any snapshot until the exact current search has been applied.
+        if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not TimelineRow row) return;
         _reviewRow = row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;

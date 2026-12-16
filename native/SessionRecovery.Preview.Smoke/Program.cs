@@ -143,6 +143,11 @@ foreach (bool arabic in new[] { false, true })
         value = (ValuePattern)(Find("TimelineFilter")?.GetCurrentPattern(ValuePattern.Pattern)
             ?? throw new InvalidOperationException("Missing timeline search on return."));
         value.SetValue("20261211");
+        // The old and new selections intentionally have the same result count.
+        // Wait for the actual damaged row and its actionable Preview button.
+        Eventually("new query selects the damaged fixture", () =>
+            Find("SnapshotDetails")?.Current.Name == (arabic ? "لم يتم تغيير الملف الأصلي." : "The original file was not changed.") &&
+            Find("OpenPreview")?.Current.IsEnabled == true);
         ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
         Invoke("OpenPreview");
         Eventually("unreadable snapshot does not advance", () =>
