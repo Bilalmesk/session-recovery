@@ -21,7 +21,9 @@ tools (including x64 Visual Studio MSBuild), Windows SDK, .NET 10 Desktop Runtim
 for the UI Automation harness, and the VC++ x64 runtime. Do not point the
 preview at an existing installation. The gate does a locked restore,
 publishes through the installed desktop MSBuild WinUI compiler, and checks
-the local standalone runtime payload and sample hashes.
+the local standalone runtime payload, app resource index (PRI), and sample
+hashes. MSIX tooling generates XAML resources here; the app is still
+unpackaged and the gate rejects packaged installer output.
 
 ~~~powershell
 pwsh -NoProfile -File native/Verify-Preview.ps1 -Mode WindowsDesktop

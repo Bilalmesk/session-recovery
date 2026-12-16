@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -14,7 +15,12 @@ string Fingerprints() => string.Join(";", Directory.EnumerateFiles(samples).Orde
 var before = Fingerprints();
 foreach (bool arabic in new[] { false, true })
 {
-    var info = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = directory };
+    var info = new ProcessStartInfo(exe)
+    {
+        UseShellExecute = false,
+        WorkingDirectory = directory,
+        RedirectStandardError = true
+    };
     info.ArgumentList.Add(arabic ? "--preview-ar" : "--preview-en");
     info.ArgumentList.Add("--preview-render-probe");
     if (arabic)
@@ -25,6 +31,18 @@ foreach (bool arabic in new[] { false, true })
     }
     long start = Stopwatch.GetTimestamp();
     using var process = Process.Start(info) ?? throw new InvalidOperationException("No preview process.");
+    var startup = new ConcurrentQueue<string>();
+    process.ErrorDataReceived += (_, item) =>
+    {
+        // No raw host, system or UI text is kept. The preview writes only fixed
+        // phase labels, types, HRESULTs and method names under this prefix.
+        if (item.Data is { Length: > 0 and <= 256 } text &&
+            text.StartsWith("SR synthetic startup: ", StringComparison.Ordinal) &&
+            text.All(ch => ch is >= ' ' and <= '~') && startup.Count < 32)
+            startup.Enqueue(text);
+    };
+    process.BeginErrorReadLine();
+    string Trace() => string.Join("; ", startup);
     try
     {
         void Eventually(string check, Func<bool> test)
@@ -32,12 +50,17 @@ foreach (bool arabic in new[] { false, true })
             long began = Stopwatch.GetTimestamp();
             while (Stopwatch.GetElapsedTime(began).TotalSeconds < 15)
             {
-                if (process.HasExited) throw new InvalidOperationException("The preview exited during " + check);
+                if (process.HasExited)
+                {
+                    process.WaitForExit(); // flush the filtered asynchronous stderr reader
+                    throw new InvalidOperationException(
+                        $"The preview exited with 0x{unchecked((uint)process.ExitCode):X8} during {check}. {Trace()}");
+                }
                 try { if (test()) return; }
                 catch (ElementNotAvailableException) { /* UIA can race a layout change. */ }
                 Thread.Sleep(40);
             }
-            throw new TimeoutException(check);
+            throw new TimeoutException($"{check}. {Trace()}");
         }
 
         Eventually("preview window", () => { process.Refresh(); return process.MainWindowHandle != 0; });

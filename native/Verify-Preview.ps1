@@ -75,6 +75,14 @@ try {
         }
     }
 
+    $resourceIndex = @(Get-ChildItem -LiteralPath $preview -File | Where-Object {
+        $_.Name -in @('resources.pri', 'SessionRecovery.Preview.pri') -and $_.Length -gt 0
+    })
+    if ($resourceIndex.Count -eq 0) { throw 'Missing the WinUI preview app resource index.' }
+    if (Get-ChildItem -LiteralPath $preview -Recurse -File | Where-Object {
+        $_.Extension -in @('.msi', '.msix', '.msixbundle', '.appx', '.appxbundle')
+    } | Select-Object -First 1) { throw 'Expected an unpackaged preview, not an installer payload.' }
+
     $samples = @(Get-ChildItem -LiteralPath 'SessionRecovery.Presentation/Samples' -File)
     $dest = Join-Path $preview 'Samples'
     if ($samples.Count -ne 4 -or @(Get-ChildItem -LiteralPath $dest -File).Count -ne 4) {

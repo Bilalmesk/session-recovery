@@ -20,7 +20,7 @@
             <TextBox Grid.Row="1" x:Name="Search" IsEnabled="False" MaxLength="256"
                      TextChanged="SearchChanged" AutomationProperties.AutomationId="TimelineFilter" />
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-                <TextBlock x:Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap"
+                <TextBlock x:Name="TimelineCount" VerticalAlignment="Center" TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ResultCount" />
                 <Button Grid.Column="1" x:Name="Retry" Click="RetryClicked" Visibility="Collapsed" />
             </Grid>

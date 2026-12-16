@@ -34,7 +34,9 @@ public sealed partial class TimelineWindow : Window
         _stress = flags.Contains("--preview-stress");
         _probeRendering = flags.Contains("--preview-render-probe");
         _review = new ReviewWorkflow(_culture);
+        SyntheticStartupDiagnostics.Mark("timeline XAML starting");
         InitializeComponent();
+        SyntheticStartupDiagnostics.Mark("timeline XAML ready");
 
         Surface.FlowDirection = Arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Surface.Language = _culture.Name;
@@ -93,7 +95,7 @@ public sealed partial class TimelineWindow : Window
     {
         var token = _lifetime.Token;
         Retry.Visibility = Visibility.Collapsed;
-        Summary.Text = Local("Loading samples…", "جارٍ تحميل الأمثلة…");
+        TimelineCount.Text = Local("Loading samples…", "جارٍ تحميل الأمثلة…");
         try
         {
             var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token);
@@ -102,13 +104,13 @@ public sealed partial class TimelineWindow : Window
             PreviewMetrics.Log.CatalogReady(timeline.Count);
             Search.IsEnabled = true;
             await ApplyAsync(false);
-            await ProbeRenderingAsync(Summary, token);
+            await ProbeRenderingAsync(TimelineCount, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (token.IsCancellationRequested) return;
-            Summary.Text = Local("Could not load the preview samples.", "تعذر تحميل أمثلة المعاينة.");
+            TimelineCount.Text = Local("Could not load the preview samples.", "تعذر تحميل أمثلة المعاينة.");
             Retry.Visibility = Visibility.Visible;
         }
     }
@@ -143,7 +145,7 @@ public sealed partial class TimelineWindow : Window
             Sessions.SelectedItem = selected is not null && results.Contains(selected)
                 ? selected : results.FirstOrDefault();
             if (Sessions.SelectedItem is { } item) Sessions.ScrollIntoView(item);
-            Summary.Text = results.Count switch
+            TimelineCount.Text = results.Count switch
             {
                 0 when _timeline.Count == 0 => Local("No sample snapshots.", "لا توجد لقطات تجريبية."),
                 0 => Local("No matches. Try another search.", "لا توجد نتائج. جرّب بحثًا آخر."),
