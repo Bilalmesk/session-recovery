@@ -71,7 +71,7 @@ function Build-Standalone([string]$checkout) {
 }
 
 Write-Host "STUDIO BASELINE original=$baseSha instrumentation-sha256=$((Get-FileHash -LiteralPath $patch).Hash)"
-Write-Host "STUDIO CANDIDATE revision=$env:SR_STUDIO_HEAD pass=first-frame-and-scroll"
+Write-Host "STUDIO CANDIDATE revision=$env:SR_STUDIO_HEAD pass=flat-rows-and-proven-review"
 $baselineSmoke = Build-Standalone $baseline
 $candidateSmoke = Build-Standalone $candidate
 foreach ($rows in @(2000, 10000)) {

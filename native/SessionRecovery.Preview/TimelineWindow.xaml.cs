@@ -88,6 +88,12 @@ public sealed partial class TimelineWindow : Window
         PauseStatus.Text = _review.PauseMessage(pause);
         PauseStatus.Visibility = PauseStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         OpenPreview.Content = Local("Preview snapshot", "معاينة اللقطة");
+        Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
+        SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
+        SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
+        NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",
+            "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.");
+        AutomationProperties.SetName(ReviewItems, Local("Items in this snapshot", "العناصر في هذه اللقطة"));
         Search.PlaceholderText = Local("Search snapshots (Ctrl+F)", "البحث في اللقطات (Ctrl+F)");
         AutomationProperties.SetHelpText(Search, Local("Find apps, folders, tabs or dates.",
             "ابحث عن التطبيقات أو المجلدات أو علامات التبويب أو التواريخ."));
@@ -101,22 +107,6 @@ public sealed partial class TimelineWindow : Window
             _lifetime.Cancel();
             _lifetime.Dispose();
         };
-    }
-
-    private void EnsureReviewPane()
-    {
-        if (ReviewPane is not null) return;
-
-        // Resolve the deferred child once. The timeline keeps its live visual
-        // tree and scroll position when review opens and closes.
-        if (Surface.FindName(nameof(ReviewPane)) is not Grid)
-            throw new InvalidOperationException("The preview could not resolve the deferred Review view.");
-        Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
-        SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
-        SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
-        NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",
-            "معاينة للقراءة فقط. لن تُفتح ملفات أو تطبيقات أو روابط.");
-        AutomationProperties.SetName(ReviewItems, Local("Items in this snapshot", "العناصر في هذه اللقطة"));
     }
 
     private static void SetChoice(CheckBox control, string content)
@@ -359,7 +349,6 @@ public sealed partial class TimelineWindow : Window
         // Equal result counts can hide a pending selection change. Do not open
         // any snapshot until the exact current search has been applied.
         if (!PreviewSelectionIsCurrent() || Sessions.SelectedItem is not StudioTimelineEntry entry) return;
-        EnsureReviewPane();
         _reviewRow = entry.Row;
         IncludeBrowsers.IsChecked = true;
         IncludePositions.IsChecked = true;
