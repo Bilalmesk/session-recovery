@@ -7,6 +7,17 @@ using SessionRecovery.Core;
 
 // No arguments, home discovery, real captures, or dependence on a user's clock.
 // An exception makes the executable fail in CI; no test framework is needed.
+if (WindowsRestoreLab.Handles(args))
+{
+    if (!WindowsRestoreLab.IsHostedBoundary)
+    {
+        Console.Error.WriteLine(WindowsRestoreLab.Refusal);
+        Environment.ExitCode = 64;
+        return;
+    }
+    await WindowsRestoreLab.RunAsync(args);
+    return;
+}
 if (args is ["--observe-envelope-publication"])
 {
     await EnvelopeContracts.ObserveUncoordinatedMovesAsync();
@@ -186,6 +197,8 @@ try
     await SettingsContracts.RunAsync(root, Check);
     await EnvelopeContracts.RunAsync(root, Check);
     await DryRestoreContracts.RunAsync(root, own, now, Check);
+    RestoreReceiptContracts.Run(Check);
+    WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
 finally

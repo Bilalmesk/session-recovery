@@ -94,7 +94,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker fixture change.' }
             $parent = git rev-parse 'HEAD^'
             if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker review parent.' }
+            $restoreFixture = 'native/SessionRecovery.Contracts/WindowsRestoreLab.cs'
+            $restoreChange = git diff --name-only HEAD^ HEAD -- $restoreFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact controlled restore fixture change.' }
             if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $restoreChange -ceq $restoreFixture -and
+                $parent -ceq 'a5d932219ef7b1e34af175d4dbf125a1d81ef15a') {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -ControlledWindowsRestore
+            } elseif ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
                 $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $selectedChange -ceq $selectedFixture -and
                 $parent -ceq 'dff4f0f35793b4b9a07319337a4fdf1925c117cc') {
               # Only private fictional fixtures are read; this gate emits no artifacts.
