@@ -69,12 +69,28 @@ foreach (bool arabic in new[] { false, true })
         AutomationElement? Find(string id) =>
             window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
         void ExpectCount(string label) => Eventually("results: " + label, () => Find("ResultCount")?.Current.Name == label);
-        void ExpectRendered(string id) => Eventually("nonblank sample surface: " + id, () =>
+        void ExpectRendered(string id)
         {
-            var element = Find(id);
-            return element is not null && !element.Current.IsOffscreen && !element.Current.BoundingRectangle.IsEmpty &&
-                element.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal);
-        });
+            try
+            {
+                Eventually("nonblank sample surface: " + id, () =>
+                {
+                    var element = Find(id);
+                    return element is not null && !element.Current.IsOffscreen && !element.Current.BoundingRectangle.IsEmpty &&
+                        element.Current.HelpText.StartsWith("Synthetic render verified ", StringComparison.Ordinal);
+                });
+            }
+            catch (TimeoutException ex)
+            {
+                var element = Find(id);
+                if (element is null) throw;
+                var bounds = element.Current.BoundingRectangle;
+                var report = element.Current.HelpText;
+                string state = report.StartsWith("Synthetic render verified ", StringComparison.Ordinal) ? "nonblank" :
+                    report == "Synthetic render unavailable" ? "unavailable" : "not reported";
+                throw new TimeoutException($"{ex.Message} App-owned UIA marker offscreen={element.Current.IsOffscreen}; bounds={bounds.Width:N0}x{bounds.Height:N0}; render={state}.");
+            }
+        }
         string count = arabic ? "عرض 2000 من 2000" : "Showing 4 of 4";
         ExpectCount(count);
         ExpectRendered("ResultCount");

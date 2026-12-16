@@ -297,41 +297,57 @@ public sealed partial class TimelineWindow : Window
     private async Task ProbeRenderingAsync(TextBlock marker, CancellationToken token)
     {
         if (!_probeRendering || token.IsCancellationRequested) return;
-        const string missing = "Synthetic render unavailable";
-        try
+        string part = marker == TimelineCount ? "timeline" : "review";
+        // The window can still be resizing and realizing rows when data binds.
+        // Demand real pixels, but allow a bounded settle window for the compositor.
+        // Also try its unscaled overload if the scaled bitmap isn't representative.
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            Surface.UpdateLayout();
-            var image = new RenderTargetBitmap();
-            await image.RenderAsync(Surface, 192, 120);
-            if (token.IsCancellationRequested) return;
-            var buffer = await image.GetPixelsAsync();
-            if (token.IsCancellationRequested) return;
-            if (image.PixelWidth < 80 || image.PixelHeight < 50 ||
-                buffer.Length != (long)image.PixelWidth * image.PixelHeight * 4 || buffer.Length > 256 * 1024)
+            await Task.Delay(100 + attempt * 100, token);
+            try
             {
-                AutomationProperties.SetHelpText(marker, missing);
-                return;
-            }
+                Surface.UpdateLayout();
+                var image = new RenderTargetBitmap();
+                if (attempt < 2) await image.RenderAsync(Surface, 192, 120);
+                else await image.RenderAsync(Surface);
+                if (token.IsCancellationRequested) return;
+                var buffer = await image.GetPixelsAsync();
+                if (token.IsCancellationRequested) return;
+                int width = image.PixelWidth, height = image.PixelHeight;
+                if (width < 80 || height < 50 || buffer.Length != (long)width * height * 4 ||
+                    buffer.Length > 8 * 1024 * 1024)
+                {
+                    SyntheticStartupDiagnostics.Mark($"render {part} attempt={attempt + 1} size={width}x{height} bytes={buffer.Length} invalid");
+                    continue;
+                }
 
-            using var reader = DataReader.FromBuffer(buffer);
-            var pixels = new byte[(int)buffer.Length];
-            reader.ReadBytes(pixels);
-            int solid = 0, changes = 0, last = -1;
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                if (pixels[i + 3] < 192) continue;
-                solid++;
-                int color = pixels[i] | (pixels[i + 1] << 8) | (pixels[i + 2] << 16);
-                if (last >= 0 && last != color) changes++;
-                last = color;
+                using var reader = DataReader.FromBuffer(buffer);
+                var pixels = new byte[(int)buffer.Length];
+                reader.ReadBytes(pixels);
+                int solid = 0, changes = 0, last = -1;
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i + 3] < 192) continue;
+                    solid++;
+                    int color = pixels[i] | (pixels[i + 1] << 8) | (pixels[i + 2] << 16);
+                    if (last >= 0 && last != color) changes++;
+                    last = color;
+                }
+                bool nonblank = solid >= pixels.Length / 8 && changes >= 16;
+                SyntheticStartupDiagnostics.Mark($"render {part} attempt={attempt + 1} size={width}x{height} solid={solid} changes={changes} nonblank={nonblank}");
+                if (nonblank)
+                {
+                    AutomationProperties.SetHelpText(marker, $"Synthetic render verified {width}x{height}");
+                    return;
+                }
             }
-            AutomationProperties.SetHelpText(marker, solid >= pixels.Length / 8 && changes >= 16
-                ? $"Synthetic render verified {image.PixelWidth}x{image.PixelHeight}" : missing);
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            {
+                if (token.IsCancellationRequested) return;
+                SyntheticStartupDiagnostics.Mark($"render {part} attempt={attempt + 1} HRESULT=0x{ex.HResult:X8}");
+            }
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
-        {
-            if (!token.IsCancellationRequested) AutomationProperties.SetHelpText(marker, missing);
-        }
+        if (!token.IsCancellationRequested) AutomationProperties.SetHelpText(marker, "Synthetic render unavailable");
     }
 
 }
