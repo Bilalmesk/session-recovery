@@ -42,6 +42,7 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="#restore">Restore</a>
         <a href="#how">How it works</a>
+        <a href="#studio">WinUI preview</a>
         <a href="#privacy">Privacy</a>
         <a href="#download">Download</a>
       </nav>
@@ -64,7 +65,7 @@
             <a class="btn btn-primary" href="https://github.com/Bilalmesk/session-recovery/releases/latest">Download for Windows</a>
             <a class="btn btn-ghost" href="#restore">See what comes back</a>
           </div>
-          <p class="fineprint">Free and open source. No account. No telemetry.</p>
+          <p class="fineprint">Free and open source. No account. No telemetry. <a href="#studio">See the WinUI preview</a>.</p>
         </div>
 
         <div class="hero-visual">
@@ -73,7 +74,7 @@
               <source type="image/webp" srcset="assets/dashboard-720.webp 720w, assets/dashboard.webp 1160w" sizes="(max-width: 900px) 92vw, 560px">
               <img src="assets/dashboard.png" width="1160" height="652" alt="The Session Recovery dashboard showing a recovery score, snapshot counts and quick actions." fetchpriority="high" decoding="async">
             </picture>
-            <figcaption>Dashboard, Aurora theme</figcaption>
+            <figcaption>Stable v4.0.1 dashboard, Aurora theme</figcaption>
           </figure>
           <aside class="restore-card" aria-label="Example restore plan">
             <div class="restore-head">
@@ -179,24 +180,29 @@
     <section id="studio" class="section" aria-labelledby="studio-title">
       <div class="wrap">
         <div class="section-head wide">
-          <p class="kicker mono">The Studio</p>
-          <h2 id="studio-title">Readable when you need it most.</h2>
-          <p>Health checks, restore receipts and a portable recovery kit. No console windows, no dashboards that hide the one thing you need to know.</p>
+          <p class="kicker mono">WinUI 3 development preview</p>
+          <h2 id="studio-title">Find the snapshot. Review what would come back.</h2>
+          <p>These screenshots show the new Recovery Studio using fictional snapshots. The preview is read-only and doesn’t open anything. The regular download still installs the stable v4.0.1 Studio.</p>
+          <p>Select a screenshot to view it at full size, or <a href="https://github.com/Bilalmesk/session-recovery/pull/11">follow the WinUI preview</a>.</p>
         </div>
-        <div class="shots">
-          <figure class="shot shot-large">
-            <picture>
-              <source type="image/webp" srcset="assets/diagnostics.webp">
-              <img src="assets/diagnostics.png" width="1160" height="652" loading="lazy" decoding="async" alt="The Diagnostics page showing a healthy system with checks for configuration, snapshots, protection and browsers.">
-            </picture>
-            <figcaption><strong>Diagnostics</strong> Checks run against this PC only. Restore history, storage health and the last 30 days of restarts in one place.</figcaption>
+        <div class="shots preview-shots">
+          <figure class="shot preview-shot-primary">
+            <a class="shot-image-link" href="assets/winui-preview/timeline.png">
+              <img src="assets/winui-preview/timeline.png" width="1028" height="721" loading="lazy" decoding="async" alt="WinUI 3 timeline with four fictional captures grouped by day and the selected snapshot details on the right.">
+            </a>
+            <figcaption><strong>Snapshot timeline</strong> Browse captures by day or status. The selected snapshot stays visible beside the list.</figcaption>
           </figure>
           <figure class="shot">
-            <picture>
-              <source type="image/webp" srcset="assets/recovery-kit.webp">
-              <img src="assets/recovery-kit.png" width="1160" height="652" loading="lazy" decoding="async" alt="The Recovery Kit page with export and import actions for moving snapshots between PCs.">
-            </picture>
-            <figcaption><strong>Recovery Kit</strong> Move snapshots, notes and exclusions to another PC in one file. Password-protected when you need it.</figcaption>
+            <a class="shot-image-link" href="assets/winui-preview/search.png">
+              <img src="assets/winui-preview/search.png" width="1028" height="721" loading="lazy" decoding="async" alt="WinUI 3 search for timetable, with one matching fictional snapshot and its details.">
+            </a>
+            <figcaption><strong>Search the timeline</strong> Find captures by app, folder, browser tab or date without opening them.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-image-link" href="assets/winui-preview/restore-review.png">
+              <img src="assets/winui-preview/restore-review.png" width="1028" height="721" loading="lazy" decoding="async" alt="WinUI 3 read-only restore review showing six sample items, with browser items excluded and no restore action.">
+            </a>
+            <figcaption><strong>Review restore choices</strong> See what your options would include. This example leaves out browser items and does not launch anything.</figcaption>
           </figure>
         </div>
       </div>
