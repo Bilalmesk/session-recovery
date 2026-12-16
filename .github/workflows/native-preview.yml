@@ -73,3 +73,23 @@ jobs:
       - name: Render and verify the standalone synthetic preview
         shell: pwsh
         run: ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+
+  windows-installer-fixture:
+    name: Windows synthetic Setup lifecycle
+    needs: windows-desktop
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compile and verify the fixture-only setup and removal
+        shell: pwsh
+        run: ./native/installer/Invoke-HostedFixtureGate.ps1

@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Setup,
+    [Parameter(Mandatory)][string]$ExpectedPayload,
     [Parameter(Mandatory)][switch]$DisposableWindowsVm
 )
 Set-StrictMode -Version Latest
@@ -33,6 +34,11 @@ function Test-PathAttribute([string]$Path, [IO.FileAttributes]$Attribute) {
 }
 
 $setupExe = (Get-Item -LiteralPath $Setup).FullName
+$expectedRoot = (Get-Item -LiteralPath $ExpectedPayload).FullName
+Assert (Test-Path -LiteralPath $expectedRoot -PathType Container) 'Expected an isolated staging payload.'
+Assert (-not (Test-PathAttribute $expectedRoot ReparsePoint)) 'The staging payload directory is not direct.'
+$expected = @(Get-ChildItem -LiteralPath $expectedRoot -File -Recurse -Force)
+Assert ($expected.Count -gt 0) 'The staging payload is empty.'
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 $preview = Join-Path $local 'Bilalmesk/Session Recovery Preview'
 $previewData = Join-Path $local 'Bilalmesk/Session Recovery Preview Data'
@@ -86,6 +92,26 @@ Assert (Test-Path -LiteralPath $exe -PathType Leaf) 'The preview app was not ins
 Assert (Test-Path -LiteralPath $shortcut -PathType Leaf) 'The standalone preview shortcut is missing.'
 Assert ((Get-ItemPropertyValue -LiteralPath $appReg -Name DisplayName) -eq 'Session Recovery Preview') 'The preview must have its own Apps entry.'
 Assert ($null -eq (Get-Process -Name 'SessionRecovery.Preview' -ErrorAction SilentlyContinue)) 'Setup unexpectedly started the preview.'
+
+# Verify the actual installed payload and installer-owned additions before
+# constructing the retained export. Paths come only from the staged manifest.
+$owned = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($file in $expected) {
+    $relative = [IO.Path]::GetRelativePath($expectedRoot, $file.FullName)
+    Assert (-not $relative.StartsWith('..') -and -not [IO.Path]::IsPathRooted($relative)) 'Invalid staged payload path.'
+    Assert ($owned.Add($relative)) 'Duplicate staged payload path.'
+    Assert (-not (Test-PathAttribute $file.FullName ReparsePoint)) 'Staged payload must not contain file links.'
+    $copy = Join-Path $preview $relative
+    Assert (Test-Path -LiteralPath $copy -PathType Leaf) 'Setup omitted a staged file.'
+    Assert (-not (Test-PathAttribute $copy ReparsePoint)) 'Setup wrote a file link.'
+    Assert ((Get-FileHash -LiteralPath $copy).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) 'Setup changed staged payload bytes.'
+}
+foreach ($file in Get-ChildItem -LiteralPath $preview -File -Recurse -Force) {
+    $relative = [IO.Path]::GetRelativePath($preview, $file.FullName)
+    Assert ($owned.Contains($relative) -or $relative -match '^unins[0-9]{3}\.(exe|dat|msg)$') 'Setup wrote an unexpected file.'
+}
+Write-Host 'PASS: installed preview bytes match the isolated staged payload.'
+
 [IO.File]::WriteAllText($exportSentinel, 'synthetic export left beside app binaries')
 $exportHash = (Get-FileHash -LiteralPath $exportSentinel).Hash
 

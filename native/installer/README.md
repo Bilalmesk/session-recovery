@@ -70,12 +70,20 @@ a standard user**. The gate creates synthetic sentinels in an empty profile.
 Never run it against a user's machine.
 
 ~~~powershell
-pwsh ./native/installer/Verify-Installer.ps1 -Setup "$stage/artifact/Setup.exe" -DisposableWindowsVm
+pwsh ./native/installer/Verify-Installer.ps1 -Setup "$stage/artifact/Setup.exe" -ExpectedPayload "$stage/payload" -DisposableWindowsVm
 ~~~
 
-The gate checks rejected custom destinations and junctions, no auto-launch,
+The gate checks byte-for-byte installation, rejected destinations and junctions, no auto-launch,
 a distinct Apps entry and Start shortcut, with the registered uninstaller
 removing the preview and preserving three sentinel files byte-for-byte.
+
+
+The PR fixture job only runs after the dedicated Windows desktop smoke passes.
+It verifies the official Inno Setup installer against a pinned SHA-256, extracts
+the compiler in portable current-user mode, and compiles and exercises Setup
+in the disposable hosted profile. This proves per-user behavior on that runner,
+not a dedicated standard-user-account or real installed-data migration test.
+The generated Setup.exe stays in runner temp storage and is never uploaded.
 
 On another clean VM snapshot, do an interactive run in each language. Cancel
 before Install, review location, install, verify no launch, decline removal
