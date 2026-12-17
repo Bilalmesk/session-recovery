@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows.Automation;
 using System.Text.Json;
 using Accessibility;
+using Microsoft.Win32.SafeHandles;
 
 // Invoked solely by Verify-Installer on the isolated hosted fixture. SetupLdr's
 // direct Setup.tmp child owns the wizard, not the outer Setup.exe.
@@ -27,6 +28,33 @@ internal static class HostedFinishSmoke
     [DllImport("oleacc.dll")]
     private static extern int AccessibleObjectFromWindow(nint hwnd, uint id, ref Guid iid,
         [MarshalAs(UnmanagedType.Interface)] out IAccessible accessible);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
+
+    // GetProcessById alone does not retain a handle for ExitCode. Hold only
+    // synchronize and query access to the verified process before closing it.
+    private static SafeProcessHandle ObserveExit(Process process)
+    {
+        const uint synchronize = 0x00100000, queryLimitedInformation = 0x1000, waitTimeout = 258;
+        var handle = OpenProcess(synchronize | queryLimitedInformation, false, (uint)process.Id);
+        if (!handle.IsInvalid && WaitForSingleObject(handle, 0) == waitTimeout) return handle;
+        handle.Dispose();
+        throw new InvalidOperationException("Could not retain the running fixture process to verify exit.");
+    }
+
+    private static void VerifyExit(SafeProcessHandle process, uint milliseconds, string stage)
+    {
+        uint waited = WaitForSingleObject(process, milliseconds);
+        Require(waited == 0, $"{stage} did not signal exit (wait status 0x{waited:X8}).");
+        Require(GetExitCodeProcess(process, out uint code), $"{stage} did not provide an exit code.");
+        Require(code == 0, $"{stage} exited with 0x{code:X8}.");
+    }
 
     private static void Require(bool ok, string reason)
     {
@@ -177,8 +205,9 @@ internal static class HostedFinishSmoke
         Require(Checked() == launch, "Incorrect launch choice.");
         Require(Process.GetProcessesByName("SessionRecovery.Preview").Length == 0,
             "Preview started before Finish.");
+        using var exitHandle = ObserveExit(process);
         Click("finished", finished, finish);
-        Require(process.WaitForExit(30000) && process.ExitCode == 0, "Wizard did not exit cleanly.");
+        VerifyExit(exitHandle, 30000, "Setup wizard");
     }
 
     internal static void VerifyHome(int pid)
@@ -201,7 +230,8 @@ internal static class HostedFinishSmoke
                 Find("HomeSampleCount")?.Current.Name.EndsWith(": 4", StringComparison.Ordinal) == true &&
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };
         });
-        Require(process.CloseMainWindow() && process.WaitForExit(10000) && process.ExitCode == 0,
-            "Installed preview did not exit normally.");
+        using var exitHandle = ObserveExit(process);
+        Require(process.CloseMainWindow(), "Could not close the installed preview.");
+        VerifyExit(exitHandle, 10000, "Installed preview");
     }
 }
