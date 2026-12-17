@@ -81,6 +81,7 @@ public sealed class LocalCaptureStore
     private const string Scope = "SessionRecovery.Preview.LocalCapture.v1";
     internal const int MaxTargets = 128;
     private const int MaxCaptures = 256;
+    private const int ManualCaptureReserve = 16;
     private const int MaxStored = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -171,8 +172,31 @@ public sealed class LocalCaptureStore
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
 
+    private enum WriterIntent { Manual, Automatic }
+
+    internal abstract record AutomaticSaveResult
+    {
+        private AutomaticSaveResult() { }
+        internal sealed record Published(LocalCaptureSnapshot Snapshot) : AutomaticSaveResult;
+        internal sealed record CapacityReached : AutomaticSaveResult;
+    }
+
     internal LocalCaptureSnapshot Save(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
-        CancellationToken token = default)
+        CancellationToken token = default) =>
+        SaveCore(targets, now, WriterIntent.Manual, token) ??
+        throw new IOException("The preview's saved capture limit was reached.");
+
+    // Only the capacity decision returns CapacityReached. In particular a busy
+    // or inaccessible lock has not proved capacity and must remain a failure
+    // distinct from capacity. The future host owns its separate outer lease.
+    internal AutomaticSaveResult SaveAutomatic(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
+        CancellationToken token = default) =>
+        SaveCore(targets, now, WriterIntent.Automatic, token) is { } published
+            ? new AutomaticSaveResult.Published(published)
+            : new AutomaticSaveResult.CapacityReached();
+
+    private LocalCaptureSnapshot? SaveCore(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
+        WriterIntent intent, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
@@ -192,7 +216,14 @@ public sealed class LocalCaptureStore
         string gate = Path.Combine(root, ".capture.lock");
         LocalCapturePath.CheckOrdinaryPath(gate, allowMissing: true);
         using var lease = new FileStream(gate, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (Names().Length >= MaxCaptures) throw new IOException("The preview's saved capture limit was reached.");
+        token.ThrowIfCancellationRequested();
+        // Count under the same writer lock as publication. No record is
+        // reclaimed and even unavailable/foreign capture-shaped files count.
+        const int automaticLimit = MaxCaptures - ManualCaptureReserve;
+        bool full = intent == WriterIntent.Automatic
+            ? CaptureFiles().Take(automaticLimit).Count() == automaticLimit
+            : Names().Length >= MaxCaptures;
+        if (full) return null;
         string staged = Path.Combine(root, $".capture-{record.Id:N}.part");
         string final = Path.Combine(root, Name(record.Id));
         bool ownStage = false;
@@ -222,9 +253,11 @@ public sealed class LocalCaptureStore
         }
     }
 
+    private IEnumerable<string> CaptureFiles() => Directory.EnumerateFiles(root, "capture-*.srse");
+
     private string[] Names()
     {
-        var names = Directory.EnumerateFiles(root, "capture-*.srse")
+        var names = CaptureFiles()
             .Take(MaxCaptures + 1).Select(Path.GetFileName).OfType<string>().ToArray();
         if (names.Length > MaxCaptures) throw new IOException("The preview's saved capture limit was exceeded.");
         return names;

@@ -45,6 +45,13 @@ host misses an interval, the next wake handles at most one eligible attempt.
    `ConfirmStoreReconciled`. A production host must persist/read publication
    evidence across app restarts or power loss; this coordinator's status is
    in-memory only and must not stand in for that evidence.
+   Use the store's automatic admission path, not its manual save path. Under
+   its own writer lock the store holds the last 16 of 256 capture slots for
+   manual saves. Damaged or foreign capture-shaped entries count toward
+   capacity; neither path prunes or overwrites anything. Map a confirmed
+   capacity refusal to `CapacityReached`: a known no-write result, not
+   `Unchanged`, lease contention, or an unknown outcome. Preserve the last
+   confirmed save and do not fast-retry capacity. None of this enables a host.
 3. Subscribe to preview lifecycle and Windows session events only with
    approved wiring. Default to unavailable until the current interactive
    session is verified. Use one async host loop:

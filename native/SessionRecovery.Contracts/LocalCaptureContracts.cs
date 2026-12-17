@@ -136,6 +136,77 @@ internal static class LocalCaptureContracts
                 protectedStore.Read(protectedSave.Id, protectedSave.SourceSha256)?.Targets.SequenceEqual([app, dir]) == true,
                 "Windows current-user DPAPI presents and reopens exactly one local capture");
         }
+        await CheckAutomaticHeadroom(scratch, app, Seal, Open, check);
+    }
+
+    private static async Task CheckAutomaticHeadroom(string scratch, LocalCaptureTarget app,
+        Func<byte[], byte[]> seal, Func<byte[], byte[]?> open, Action<bool, string> check)
+    {
+        string directory = Path.Combine(scratch, "automatic-headroom");
+        var first = new LocalCaptureStore(directory, seal, open);
+        var second = new LocalCaptureStore(directory, seal, open);
+        var now = DateTimeOffset.UnixEpoch;
+        var manual = first.Save([app], now);
+        string pinned = Path.Combine(directory, "pins.json");
+        string unlistedPart = Path.Combine(directory, ".capture-interrupted.part");
+        string legacy = Path.Combine(scratch, "local-capture-legacy-session.json");
+        File.WriteAllBytes(pinned, "synthetic pinned metadata"u8.ToArray());
+        File.WriteAllBytes(unlistedPart, "prior encrypted staging fixture"u8.ToArray());
+        File.WriteAllBytes(legacy, "synthetic separate legacy data"u8.ToArray());
+        // Keep unreadable and capture-shaped foreign data. Neither is reclaimed
+        // or discounted to create room for automation.
+        for (int i = 1; i <= 237; i++)
+            File.WriteAllBytes(Path.Combine(directory, $"capture-{i.ToString("x32")}.srse"), [0, 1, 2]);
+        string foreign = Path.Combine(directory, "capture-foreign-format.srse");
+        File.WriteAllBytes(foreign, "synthetic foreign capture"u8.ToArray());
+
+        int Count() => Directory.GetFiles(directory, "capture-*.srse").Length;
+        static string Digest(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+        var originalBytes = Directory.GetFiles(directory).Append(legacy)
+            .ToDictionary(path => path, path => (Digest(path), File.GetLastWriteTimeUtc(path)));
+        check(Count() == 239, "automatic fixture includes 239 captures before the reservation boundary");
+
+        var automatic = first.SaveAutomatic([app], now);
+        check(automatic is LocalCaptureStore.AutomaticSaveResult.Published { Snapshot: var published } && Count() == 240 &&
+            first.Read(published.Id, published.SourceSha256)?.Targets.SequenceEqual([app]) == true,
+            "the final permitted automatic save publishes a verifiable snapshot at 240");
+        check(second.SaveAutomatic([app], now) is LocalCaptureStore.AutomaticSaveResult.CapacityReached && Count() == 240,
+            "automatic save at 240 must reserve all sixteen remaining slots for manual saves");
+
+        using (var held = new FileStream(Path.Combine(directory, ".capture.lock"), FileMode.Open,
+            FileAccess.ReadWrite, FileShare.None))
+            await Refuses<IOException>(() => Task.FromResult(second.SaveAutomatic([app], now)), check,
+                "another independent file handle is busy, not the capacity outcome");
+        check(Count() == 240 && Directory.GetFiles(directory, "*.part").Single() == unlistedPart,
+            "capacity and contention write no new capture or stage");
+
+        for (int i = 0; i < 15; i++) second.Save([app], now);
+        check(Count() == 255 && first.SaveAutomatic([app], now) is LocalCaptureStore.AutomaticSaveResult.CapacityReached && Count() == 255,
+            "automation cannot take the last manual slot");
+        var finalManual = second.Save([app], now);
+        check(Count() == 256 && second.Read(finalManual.Id, finalManual.SourceSha256) is not null,
+            "manual capture can consume the last slot");
+        await Refuses<IOException>(() => Task.FromResult(first.Save([app], now)), check,
+            "manual capture is still capped at 256 with the existing error type");
+        check(first.SaveAutomatic([app], now) is LocalCaptureStore.AutomaticSaveResult.CapacityReached && Count() == 256,
+            "automatic at the hard limit is truthful and writes nothing");
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            await Refuses<OperationCanceledException>(() => Task.FromResult(first.SaveAutomatic([app], now, cancelled.Token)),
+                check, "cancelled automatic work is not reported as capacity");
+        }
+        string extra = Path.Combine(directory, "capture-externally-added.srse");
+        File.WriteAllBytes(extra, "synthetic over-cap entry"u8.ToArray());
+        check(first.SaveAutomatic([app], now) is LocalCaptureStore.AutomaticSaveResult.CapacityReached &&
+            Count() == 257 && File.ReadAllBytes(extra).AsSpan().SequenceEqual("synthetic over-cap entry"u8),
+            "an already-overfull catalog still reports automatic capacity without changing files");
+        await Refuses<IOException>(() => Task.FromResult(second.Save([app], now)), check,
+            "manual save still refuses an already-overfull catalog");
+        check(originalBytes.All(pair => File.Exists(pair.Key) &&
+            (Digest(pair.Key), File.GetLastWriteTimeUtc(pair.Key)) == pair.Value) &&
+            first.Read(manual.Id, manual.SourceSha256)?.Targets.SequenceEqual([app]) == true,
+            "manual, pinned, damaged, foreign, legacy and interrupted data remain byte-identical");
     }
 
     private static async Task Refuses<T>(Func<Task> work, Action<bool, string> check, string name) where T : Exception

@@ -11,7 +11,7 @@ public enum CheckpointSession { Unavailable, Ready, Locked, Suspended, Ending }
 public enum CheckpointSignal { Workspace, TitleOnly }
 public enum CheckpointReason { Periodic, Workspace, TitleOnly, Retry }
 public enum CheckpointMode { Disabled, Paused, SessionUnavailable, Waiting, Capturing, Reconcile, Stopped }
-public enum CheckpointResult { None, Saved, Unchanged, LeaseBusy, NotSavedRetryable, Blocked, Cancelled, Unknown }
+public enum CheckpointResult { None, Saved, Unchanged, LeaseBusy, NotSavedRetryable, Blocked, Cancelled, Unknown, CapacityReached }
 
 public sealed record AutomaticCheckpointStatus(CheckpointMode Mode, bool WorkInFlight,
     CheckpointResult LastResult, CheckpointReason? LastReason, DateTimeOffset? LastAttemptAt,
@@ -26,7 +26,9 @@ public interface ICheckpointWriteLease
 /// <summary>
 /// The existing protected writer owns publication, not this coordinator.
 /// Return Saved only after verified publication; Unchanged means no record was
-/// written. Use NotSavedRetryable only for a definite pre-publication failure.
+/// written. Use CapacityReached only after confirming no capacity within the
+/// writer's ownership gate, and NotSavedRetryable only for a definite
+/// pre-publication failure.
 /// Throw cancellation only if no record was published. Use Unknown or let
 /// other exceptions surface when publication cannot be resolved.
 /// </summary>
@@ -274,7 +276,7 @@ public sealed class AutomaticCheckpointCoordinator
                 outcome = await _writer.WriteAsync(reason, work.Token).ConfigureAwait(false);
                 if (outcome is not (CheckpointResult.Saved or CheckpointResult.Unchanged or
                     CheckpointResult.NotSavedRetryable or CheckpointResult.Blocked or
-                    CheckpointResult.Cancelled or CheckpointResult.Unknown))
+                    CheckpointResult.Cancelled or CheckpointResult.Unknown or CheckpointResult.CapacityReached))
                     outcome = CheckpointResult.Unknown;
             }
         }

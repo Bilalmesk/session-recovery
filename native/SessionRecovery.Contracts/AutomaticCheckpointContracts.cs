@@ -229,6 +229,29 @@ internal static class AutomaticCheckpointContracts
         clock.Advance(2);
         try { check(await notified.WaitAsync(TimeSpan.FromSeconds(3)), "new event changes an existing host timer"); }
         finally { deadline.Cancel(); waiting.Stop(); }
+
+        var capacityClock = new FixtureClock();
+        var capacityWriter = new Recorder();
+        var capacityLease = new Lease();
+        var full = new AutomaticCheckpointCoordinator(capacityClock, capacityLease, capacityWriter);
+        full.SetSession(CheckpointSession.Ready);
+        full.SetPolicy(Periodic);
+        capacityClock.Advance(180);
+        var previousSave = await full.WakeAsync();
+        capacityWriter.Next = (_, _) => ValueTask.FromResult(CheckpointResult.CapacityReached);
+        capacityClock.Advance(180);
+        var atCapacity = await full.WakeAsync();
+        check(atCapacity.LastResult == CheckpointResult.CapacityReached &&
+            atCapacity.Mode == CheckpointMode.Waiting && !atCapacity.WorkInFlight && !capacityLease.Held,
+            "capacity is reported distinctly and does not invent a reconciliation hold");
+        check(previousSave.LastSavedAt.HasValue && atCapacity.LastSavedAt == previousSave.LastSavedAt &&
+            atCapacity.LastAttemptAt > atCapacity.LastSavedAt,
+            "capacity preserves the previous confirmed save time");
+        capacityClock.Advance(30);
+        check(atCapacity.CheckAgainIn == TimeSpan.FromMinutes(3) &&
+            (await full.WakeAsync()).LastResult == CheckpointResult.CapacityReached && capacityWriter.Count == 2,
+            "capacity has no fast retry and does not become Saved or Unchanged");
+        full.Stop();
     }
 
     private static async Task<CheckpointResult> AwaitCancellation(CancellationToken token)
