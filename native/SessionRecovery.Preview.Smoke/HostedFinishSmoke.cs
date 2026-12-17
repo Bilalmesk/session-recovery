@@ -104,32 +104,48 @@ internal static class HostedFinishSmoke
             h => Class(h) == "TWizardForm")) != 0, Describe);
         bool ButtonMatches(nint hwnd, string label) =>
             Owned(hwnd) && IsButton(hwnd) && IsWindowEnabled(hwnd) && ButtonLabel(hwnd) == label;
-        void Click(string page, string label)
+        bool Heading(string name) => Windows(root).Any(h => (Class(h) is "TNewStaticText" or "Static") &&
+            Caption(h)?.Trim() == name);
+        void Click(string page, string heading, string label)
         {
             nint button = 0;
-            Until(process, $"{page}: enabled {label}", () => Owned(root) && IsWindowEnabled(root) &&
+            Until(process, $"{page}: enabled {label}", () => Owned(root) && IsWindowEnabled(root) && Heading(heading) &&
                 (button = FindChild(h => ButtonMatches(h, label))) != 0, Describe);
-            Require(ButtonMatches(button, label) && IsWindowEnabled(root) && PostMessage(button, 0x00F5, 0, 0),
+            Require(ButtonMatches(button, label) && IsWindowEnabled(root) && Heading(heading) &&
+                PostMessage(button, 0x00F5, 0, 0),
                 $"{page}: could not click the exact enabled Setup button.");
         }
         // Inno 7.1.1 SetActiveLanguage removes the legacy " >" suffix after
         // parsing the .isl files. These are the runtime captions with the
         // accelerator removed, not the literal messages in Default/Arabic.isl.
         var next = arabic ? "التالي" : "Next";
-        Click("welcome", next);
+        const string preview = "Session Recovery Preview";
+        var welcome = arabic ? $"مرحبا بكم في معالج تثبيت {preview}" : $"Welcome to the {preview} Setup Wizard";
+        Click("welcome", welcome, next);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var destination = Path.Combine(local, "Bilalmesk", "Session Recovery Preview");
         Until(process, "installation directory page", () =>
             FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
                 string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
-        Click("directory", next);
-        Click("ready", arabic ? "تثبيت" : "Install");
+        var directory = arabic ? "تحديد موقع الوِجْهة" : "Select Destination Location";
+        Click("directory", directory, next);
+        var ready = arabic ? "جاهز للتثبيت" : "Ready to Install";
+        Click("ready", ready, arabic ? "تثبيت" : "Install");
         var finish = arabic ? "إنهاء" : "Finish";
         var choice = arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
+        var finished = arabic ? $"إنهاء معالج تثبيت {preview}" : $"Completing the {preview} Setup Wizard";
+        var preparing = arabic ? "التحضير للتثبيت" : "Preparing to Install";
+        var cannotContinue = arabic ? "لا يمكن لبرنامج الإعداد المتابعة. يرجى الضغط على \"إلغاء\" للخروج." :
+            "Setup cannot continue. Please click Cancel to exit.";
         nint list = 0;
-        Until(process, "launch checklist on Finish", () => FindChild(h => ButtonMatches(h, finish)) != 0 &&
-            (list = FindChild(h => Class(h) == "TNewCheckListBox")) != 0 &&
-            IsWindowEnabled(list), Describe);
+        Until(process, "launch checklist on Finish", () =>
+        {
+            if (Heading(preparing) && Windows(root).Any(h => (Class(h) is "TNewStaticText" or "Static") &&
+                Caption(h)?.TrimEnd().EndsWith(cannotContinue, StringComparison.Ordinal) == true))
+                throw new InvalidOperationException("Setup refused to prepare the install. " + Describe());
+            return Heading(finished) && FindChild(h => ButtonMatches(h, finish)) != 0 &&
+                (list = FindChild(h => Class(h) == "TNewCheckListBox")) != 0 && IsWindowEnabled(list);
+        }, Describe);
 
         IAccessible Read()
         {
@@ -161,7 +177,7 @@ internal static class HostedFinishSmoke
         Require(Checked() == launch, "Incorrect launch choice.");
         Require(Process.GetProcessesByName("SessionRecovery.Preview").Length == 0,
             "Preview started before Finish.");
-        Click("finished", finish);
+        Click("finished", finished, finish);
         Require(process.WaitForExit(30000) && process.ExitCode == 0, "Wizard did not exit cleanly.");
     }
 

@@ -41,6 +41,56 @@ function Test-PathAttribute([string]$Path, [IO.FileAttributes]$Attribute) {
     return ((Get-Item -LiteralPath $Path -Force).Attributes -band $Attribute) -ne 0
 }
 
+function Wait-PreviewUninstall([string]$Uninstaller) {
+    # Inno Setup's second uninstall phase tells the first process to exit,
+    # then waits briefly before deleting that executable. Returning from the
+    # original process is not proof that its install directory is empty.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $waited = $false
+    while ($true) {
+        try {
+            $root = Get-Item -LiteralPath $preview -Force -ErrorAction Stop
+            if (-not $root.PSIsContainer -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Preview root is not a direct directory after removal.'
+            }
+            $remaining = @(Get-ChildItem -LiteralPath $preview -Force -ErrorAction Stop)
+        }
+        catch [System.Management.Automation.ItemNotFoundException] {
+            # The second phase can remove the now-empty directory while testing.
+            if (Test-Path -LiteralPath $preview) { throw }
+            break
+        }
+        if ($remaining.Count -eq 0) { break }
+        if ($remaining.Count -ne 1 -or $remaining[0].PSIsContainer -or
+            $remaining[0].FullName -ine $Uninstaller -or
+            ($remaining[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected content remained after uninstall; no files were removed by the test.'
+        }
+        Assert ($timer.Elapsed.TotalSeconds -lt 15) 'The original uninstaller executable did not disappear after normal cleanup.'
+        $waited = $true
+        Start-Sleep -Milliseconds 150
+    }
+    if ($waited) { Write-Host 'Observed normal delayed removal of the original uninstaller executable.' }
+}
+
+function Read-SetupFailure([string]$Log) {
+    # Never print paths, process command lines, or arbitrary log contents.
+    if (-not (Test-Path -LiteralPath $Log -PathType Leaf)) { return 'no Setup log' }
+    try {
+        $failure = Get-Content -LiteralPath $Log -Tail 80 -ErrorAction Stop |
+            Where-Object { $_ -cmatch '^\d{4}-\d{2}-\d{2} .* PrepareToInstall failed:' } | Select-Object -Last 1
+    }
+    catch { return 'Setup log could not be read' }
+    if (-not $failure) { return 'Setup log has no PrepareToInstall failure marker' }
+    if ($failure.Contains('The preview folder already contains files.') -or
+        $failure.Contains('يحتوي مجلد المعاينة على ملفات.')) { return 'PrepareToInstall: destination is not empty' }
+    if ($failure.Contains('Setup or removal cannot continue because the preview folder was changed or includes a link.') -or
+        $failure.Contains('يتعذر متابعة التثبيت أو الإزالة لأن مجلد المعاينة تغيّر أو يحتوي على رابط.')) {
+        return 'PrepareToInstall: destination is not direct'
+    }
+    return 'Setup log reports another PrepareToInstall failure'
+}
+
 $setupExe = (Get-Item -LiteralPath $Setup).FullName
 $expectedRoot = (Get-Item -LiteralPath $ExpectedPayload).FullName
 Assert (Test-Path -LiteralPath $expectedRoot -PathType Container) 'Expected an isolated staging payload.'
@@ -206,12 +256,14 @@ if ($HostedSmokeHarness) {
     foreach ($language in @('en', 'ar')) {
         foreach ($choice in @('unchecked', 'checked')) {
             $case = "$language-$choice"
+            Wait-PreviewUninstall $uninstaller
             Assert (-not (Test-Path -LiteralPath $appReg)) 'Apps entry persisted between Finish cases.'
             Assert ($null -eq (Get-Process -Name SessionRecovery.Preview -ErrorAction SilentlyContinue)) 'Preview still running.'
             Assert (@(Get-PreviewStarts).Count -eq $prior) 'Unexpected start between Finish cases.'
             $start = [Diagnostics.ProcessStartInfo]::new($setupExe)
             $start.UseShellExecute = $false
-            foreach ($arg in @('/SP-', '/NORESTART', "/LANG=$language", "/LOG=$testRoot\$case.log")) {
+            $caseLog = Join-Path $testRoot "$case.log"
+            foreach ($arg in @('/SP-', '/NORESTART', "/LANG=$language", "/LOG=$caseLog")) {
                 $start.ArgumentList.Add($arg)
             }
             $loader = [Diagnostics.Process]::Start($start)
@@ -227,6 +279,10 @@ if ($HostedSmokeHarness) {
                 & $harness.FullName --hosted-wizard $children[0].ProcessId $language $choice
                 Assert ($LASTEXITCODE -eq 0) 'Hosted Finish wizard failed.'
                 Assert ($loader.WaitForExit(30000) -and $loader.ExitCode -eq 0) 'Setup loader failed to exit cleanly.'
+            }
+            catch {
+                Write-Host "Wizard failed ($case): $(Read-SetupFailure $caseLog)."
+                throw
             }
             finally { $loader.Dispose() }
             Start-Sleep -Seconds 5
@@ -244,6 +300,7 @@ if ($HostedSmokeHarness) {
             $result = Run-Setup $uninstaller ($argsOut + @("/LOG=$testRoot\remove-$case.log"))
             Assert ($result -eq 0 -and -not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $shortcut) -and
                 -not (Test-Path -LiteralPath $appReg)) 'Finish fixture uninstall failed.'
+            Wait-PreviewUninstall $uninstaller
             Assert (@(Get-PreviewStarts).Count -eq $wanted) 'An extra launch was observed during cleanup.'
             Assert ((Get-FileHash -LiteralPath $legacySentinel).Hash -eq $legacyHash -and
                 (Get-FileHash -LiteralPath $dataSentinel).Hash -eq $dataHash -and
