@@ -201,6 +201,7 @@ try
     RestoreReceiptContracts.Run(Check);
     OwnedWindowContracts.Run(Check);
     await LocalCaptureContracts.RunAsync(root, Check);
+    await AutomaticCheckpointContracts.RunAsync(Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
