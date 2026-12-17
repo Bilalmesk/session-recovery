@@ -203,6 +203,7 @@ try
     await LocalCaptureContracts.RunAsync(root, Check);
     await AutomaticCheckpointContracts.RunAsync(Check);
     FirefoxSessionContracts.Run(Check);
+    ChromiumSessionContracts.Run(Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
