@@ -77,6 +77,23 @@ host misses an interval, the next wake handles at most one eligible attempt.
    and “currently in flight” distinct. No fake completion, raw exceptions, or
    secrets in the status. Surface only clear user actions and problems.
 
+## Validate a candidate consent window
+
+The internal matcher checks one candidate against the independently obtained
+store ID, reviewed plan ID, and canonical lowercase SHA-256 digest of the
+exact reviewed scope and behavior. It accepts UTC issue and expiry times only:
+the issue time is inclusive and expiry is exclusive. The caller sets a positive
+lifetime limit of up to 24 hours, measured from issue. This is an upper bound
+for the validator, not a default consent duration.
+
+A match confirms only that the supplied binding and times agree. The matcher
+does not issue consent, define the canonical plan, identify or register a
+store, persist or authenticate a grant, check revocation, or detect a backwards
+clock. A future host must obtain consent independently, authenticate its
+provenance, reject revocation or unreliable time, and evaluate current consent
+again before work. Never use the candidate itself as the source of the expected
+binding. No scheduler, UI, restore, or checkpoint writer calls the matcher.
+
 ## Exact evidence for future reconciliation
 
 New automatic captures carry a distinct scope inside the same atomic,

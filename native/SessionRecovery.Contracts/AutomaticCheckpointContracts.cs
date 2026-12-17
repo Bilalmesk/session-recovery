@@ -6,8 +6,80 @@ internal static class AutomaticCheckpointContracts
     private static readonly AutomaticCheckpointPolicy Periodic = new() { Enabled = true };
     private static readonly AutomaticCheckpointPolicy Events = Periodic with { WorkspaceEvents = true };
 
+    private static void CheckConsentWindow(Action<bool, string> check)
+    {
+        var issued = new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero);
+        var life = TimeSpan.FromHours(1);
+        var plan = new AutomaticCheckpointConsentBinding(
+            Guid.Parse("1a255426-2cc5-4703-9b26-a72cead38f55"),
+            Guid.Parse("b2f12106-c811-4b17-96a9-7d1e675e926c"), new string('a', 64));
+        var grant = new AutomaticCheckpointConsentWindow(plan, issued, issued + life);
+
+        check(grant.Matches(plan, issued, life) &&
+            grant.Matches(plan, issued + life - TimeSpan.FromTicks(1), life),
+            "consent window includes issue time and the final tick before expiry");
+        check(!grant.Matches(plan, issued.AddTicks(-1), life) &&
+            !grant.Matches(plan, issued + life, life) &&
+            !grant.Matches(plan, issued.AddDays(1), life),
+            "consent window excludes future grants, exact expiry, and stale grants");
+
+        var differentId = Guid.Parse("a1be4cfe-4ad6-4398-9fc4-9ed307533a8a");
+        check(!grant.Matches(plan with { StoreId = differentId }, issued, life),
+            "consent from a different store cannot match");
+        check(!grant.Matches(plan with { PlanId = differentId }, issued, life),
+            "a different review plan cannot inherit consent");
+        check(!grant.Matches(plan with { PlanSha256 = new string('b', 64) }, issued, life),
+            "changed reviewed scope or behavior cannot inherit consent even with the same identifiers");
+
+        foreach (var invalid in new[]
+        {
+            default,
+            plan with { StoreId = Guid.Empty },
+            plan with { PlanId = Guid.Empty },
+            plan with { PlanSha256 = null },
+            plan with { PlanSha256 = new string('a', 63) },
+            plan with { PlanSha256 = new string('A', 64) },
+            plan with { PlanSha256 = new string('g', 64) },
+        })
+            check(!(grant with { Binding = invalid }).Matches(invalid, issued, life) &&
+                !grant.Matches(invalid, issued, life),
+                "even equal malformed identities cannot qualify");
+
+        var shifted = TimeSpan.FromHours(2);
+        check(!grant.Matches(plan, issued.ToOffset(shifted), life) &&
+            !(grant with { IssuedAtUtc = issued.ToOffset(shifted) }).Matches(plan, issued, life) &&
+            !(grant with { ExpiresAtUtc = grant.ExpiresAtUtc.ToOffset(shifted) }).Matches(plan, issued, life),
+            "UTC is explicit; equivalent non-UTC offsets are not accepted");
+        check(!grant.Matches(plan, default, life) &&
+            !(grant with { IssuedAtUtc = default }).Matches(plan, issued, life) &&
+            !(grant with { ExpiresAtUtc = default }).Matches(plan, issued, life) &&
+            !default(AutomaticCheckpointConsentWindow).Matches(plan, issued, life),
+            "default window and timestamps are never usable");
+        check(!(grant with { ExpiresAtUtc = issued }).Matches(plan, issued, life) &&
+            !(grant with { ExpiresAtUtc = issued.AddTicks(-1) }).Matches(plan, issued, life),
+            "a consent interval must have positive duration");
+
+        var hardLimit = TimeSpan.FromHours(24);
+        check(!grant.Matches(plan, issued, TimeSpan.Zero) &&
+            !grant.Matches(plan, issued, -life) &&
+            !grant.Matches(plan, issued, hardLimit.Add(TimeSpan.FromTicks(1))),
+            "a caller cannot omit or widen the consent lifetime limit above 24 hours");
+        check(!grant.Matches(plan, issued, life.Subtract(TimeSpan.FromTicks(1))) &&
+            !(grant with { ExpiresAtUtc = issued + life + TimeSpan.FromTicks(1) }).Matches(plan, issued, life) &&
+            (grant with { ExpiresAtUtc = issued + hardLimit }).Matches(plan, issued, hardLimit),
+            "ceiling is measured from issue, with the exact positive upper bound accepted");
+
+        var nearMax = DateTimeOffset.MaxValue.AddTicks(-1);
+        check(new AutomaticCheckpointConsentWindow(plan, nearMax, DateTimeOffset.MaxValue)
+            .Matches(plan, nearMax, life) &&
+            !new AutomaticCheckpointConsentWindow(plan, DateTimeOffset.MinValue.AddTicks(1), DateTimeOffset.MaxValue)
+                .Matches(plan, issued, life),
+            "extreme UTC endpoints do not overflow or silently broaden consent");
+    }
+
     internal static async Task RunAsync(string scratch, Action<bool, string> check)
     {
+        CheckConsentWindow(check);
         await RealStoreLeaseAsync(scratch, check);
         await SharedCaptureWritersAsync(scratch, check);
         var clock = new FixtureClock();
