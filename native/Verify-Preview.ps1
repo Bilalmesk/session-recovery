@@ -11,6 +11,7 @@ param(
     [switch]$SelectedSnapshotFile,
     [switch]$ControlledWindowsRestore,
     [switch]$OwnedWindowLayout,
+    [switch]$LocalCapture,
     [ValidateSet(2000, 10000)]
     [int[]]$StudioRows = @(2000, 10000)
 )
@@ -46,6 +47,14 @@ if ($ControlledWindowsRestore -and ($Mode -ne 'WindowsDesktop' -or $HostedDocIma
     $env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/11/merge' -or
     $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
     throw 'Real Windows capture/restore lab requires the approved disposable hosted draft runner and no image capture.'
+}
+if ($LocalCapture -and ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or $HostedDocImages -or
+    $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or $OwnedWindowLayout -or $ControlledWindowsRestore -or
+    $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
+    $env:GITHUB_REF -cnotmatch '^refs/pull/[0-9]+/merge$' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+    $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
+    throw 'Local capture smoke requires the disposable hosted Windows preview runner and no other fixtures.'
 }
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
@@ -165,6 +174,9 @@ try {
     }
     if ($OwnedWindowLayout) {
         & $smoke --owned-layout-fixture
+    }
+    if ($LocalCapture) {
+        & $smoke --local-capture-fixture
     }
     if ($ControlledWindowsRestore) {
         $fixture = Join-Path $PSScriptRoot 'SessionRecovery.Contracts/bin/Release/net10.0/SessionRecovery.Contracts.exe'

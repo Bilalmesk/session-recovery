@@ -29,6 +29,7 @@ public sealed partial class TimelineWindow
         Surface.RequestedTheme = ElementTheme.Dark;
         AnnounceTheme();
         ConfigureFileCommand();
+        ConfigureCapture();
         _navigationReady = true;
         if (openStudio) SelectDestination(StudioDestination);
         else ShowHome(focus: false);
@@ -67,10 +68,12 @@ public sealed partial class TimelineWindow
 
     private async void DestinationChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (!_navigationReady || _settingDestination) return;
+        if (!_navigationReady || _settingDestination || HoldCaptureNavigation(args.SelectedItem as NavigationViewItem)) return;
         if (ReferenceEquals(args.SelectedItem, HomeDestination) && !_insideHome) ShowHome(focus: true);
-        else if (ReferenceEquals(args.SelectedItem, StudioDestination) && _insideHome)
+        else if (ReferenceEquals(args.SelectedItem, StudioDestination) && (_insideHome || _insideCapture))
             await OpenStudioAsync(focusSearch: true);
+        else if (ReferenceEquals(args.SelectedItem, CaptureDestination))
+            await OpenCaptureAsync();
     }
 
     private void ResetReview()
@@ -89,6 +92,7 @@ public sealed partial class TimelineWindow
     {
         if (_lifetime.IsCancellationRequested) return;
         _openFileRequest?.Cancel();
+        LeaveCapture();
         int focusRoute = ++_homeFocusRoute;
         ResetReview();
         _insideHome = true;
@@ -121,6 +125,7 @@ public sealed partial class TimelineWindow
 
     private void ShowStudioHost()
     {
+        LeaveCapture();
         _homeFocusRoute++;
         _insideHome = false;
         SelectDestination(StudioDestination);

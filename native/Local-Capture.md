@@ -4,10 +4,10 @@ The capture service discovers ordinary visible desktop application windows and l
 
 ## Studio wiring
 
-- On **Capture now**, call `LocalCaptureService.OpenPreviewProfile()` once for the action, then await `DiscoverAsync(token)`. This reads Windows state, not any prior capture or legacy home. Disable concurrent capture buttons and keep the UI responsive. Offer Cancel, and never retry automatically. There is a 12-second wait bound: an outstanding Explorer call is allowed to unwind in the background and remains the only in-flight scan for that service until it finishes.
-- Present a read-only capture preview from `LocalCaptureDraft.Items`: name, item type, and a per-row selection box keyed by `Index`. Start unchecked; a single intentional Select all can select the current displayed set. Distinguish equal display names by row number. Say only listed apps/folders are captured, and if `Limited` is true say the list may be incomplete. Don't display arbitrary executable parameters or use a raw path as a navigation target.
-- Enable Save with a nonempty selection; await `SaveAsync(draft, indices, token)` using the same service instance. If any selected target is no longer eligible, nothing is written; return to fresh discovery. Show only fixed localizable error messages, not system exception text (it can contain a path). Once save completes, show counts/date, refresh local history, and keep the existing sample/legacy file review separate.
-- Consume `LocalCaptureStore.OpenPreviewProfile().List(token)` off the dispatcher for path-free identifiers, status, timestamps and counts. For a reviewed restore use only `Read(id, expectedSourceSha256)` on this protected store. Treat changed, missing, unavailable, or revalidation failure as a hold. A user-selected legacy file or sync import cannot become a restore plan through this service.
+- In Recovery Studio choose **Capture → Capture now**. The Capture view stays independent of the sample timeline and legacy file review. The history starts with no capture until you explicitly save one.
+- The preview lists names and types, with none selected by default. Select only the rows you want, then **Save capture**. **Cancel** or **Escape** drops the in-memory draft without writing anything. Navigation away also cancels; it remains locked only while a confirmed save is completing.
+- History shows the saved date and safe app/folder counts, or an unavailable status for an unreadable record. No history row launches a file or applies a layout. Disabling restore in this view does not imply data is available in the legacy history.
+- A future approved restore view can use `Read(id, expectedSourceSha256)` from the protected local store only. Treat changed, missing, unavailable, or revalidation failure as a hold. A user-selected legacy file or sync import cannot become a restore plan through this service.
 
 ## Discovery and storage contracts
 
@@ -20,4 +20,10 @@ The capture service discovers ordinary visible desktop application windows and l
 
 `SessionRecovery.Contracts` verifies discovery projection and selection with portable synthetic providers, secure publication/reopening and byte checks, duplicate names, stale/unknown selections, cancel/error behavior, link rejection, missing/damaged rows and tamper detection. Its Windows branch also uses real current-account DPAPI on synthetic values under a disposable temporary directory.
 
-Before release, perform a disposable Windows desktop smoke: run two owned sample desktop application windows and open a local temporary fixture folder in Explorer, then drive **Capture now → select fixtures → Save → reopen history**. Check selected counts and bytes, cancellation, a folder/app becoming missing, that no browser/session/system or raw caption data is captured, and that a separately opened legacy session cannot be promoted. No user files, data, apps, or profiles belong in that run.
+The hosted branch can opt into the separate Windows smoke with
+`pwsh -NoProfile -File native/Verify-Preview.ps1 -Mode WindowsDesktop -LocalCapture`.
+It refuses existing legacy or preview data, creates its own synthetic window,
+cancels once, then selects only that owned fixture and saves one protected record
+in each of English and Arabic. No capture history or screenshots are uploaded.
+
+Before release, also perform a disposable Windows Explorer smoke: run two owned sample desktop application windows and open a local temporary fixture folder in Explorer, then drive **Capture now → select fixtures → Save → reopen history**. Check selected counts and bytes, cancellation, a folder/app becoming missing, that no browser/session/system or raw caption data is captured, and that a separately opened legacy session cannot be promoted. No user files, data, apps, or profiles belong in that run.

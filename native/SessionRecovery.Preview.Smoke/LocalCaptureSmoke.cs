@@ -1,0 +1,170 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Automation;
+
+internal static class LocalCaptureSmoke
+{
+    private static bool OnDisposableRunner() =>
+        OperatingSystem.IsWindows() && Environment.UserInteractive &&
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
+        Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") == "Bilalmesk/session-recovery" &&
+        Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request" &&
+        System.Text.RegularExpressions.Regex.IsMatch(Environment.GetEnvironmentVariable("GITHUB_REF") ?? "",
+            "^refs/pull/[0-9]+/merge$") &&
+        Environment.GetEnvironmentVariable("GITHUB_HEAD_REF") == "bilalmesk/native-preview-ci" &&
+        Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT") == "1";
+
+    internal static void OpenFixtureWindow()
+    {
+        if (!OnDisposableRunner()) throw new InvalidOperationException("This fixture requires disposable hosted Windows.");
+        var thread = new Thread(() =>
+        {
+            var application = new System.Windows.Application();
+            application.Run(new System.Windows.Window
+            {
+                Title = "SNAPSHOT-TEST-CAPTION-NOT-CAPTURED",
+                Width = 420,
+                Height = 160,
+                Content = "A dedicated Session Recovery capture fixture."
+            });
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
+    internal static void Verify(string appExe, string directory)
+    {
+        if (!OnDisposableRunner()) throw new InvalidOperationException("Capture smoke requires disposable hosted Windows.");
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string profile = Path.Combine(local, "Bilalmesk", "Session Recovery Preview Data");
+        string legacy = Path.Combine(local, "SessionRecovery");
+        string installed = Path.Combine(local, "Bilalmesk", "Session Recovery Preview");
+        if (Found(profile) || Found(legacy) || Found(installed))
+            throw new InvalidOperationException("Capture smoke needs a clean account; no existing data was touched.");
+        string harness = Path.Combine(AppContext.BaseDirectory, "SessionRecovery.Preview.Smoke.exe");
+        if (!string.Equals(Environment.ProcessPath, harness, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Launch the exact smoke apphost to run the capture fixture.");
+        using var fixture = Start(harness, AppContext.BaseDirectory, "--local-capture-owned-window");
+        try
+        {
+            Wait(fixture, "sole owned fixture window", () => Window(fixture) != 0);
+            string folder = Path.Combine(profile, "Local Captures");
+            DriveApp(appExe, directory, Path.GetFileName(harness), folder, before: 0, arabic: false);
+            DriveApp(appExe, directory, Path.GetFileName(harness), folder, before: 1, arabic: true);
+            if (Found(legacy) || Found(installed) || Directory.GetFileSystemEntries(profile).Length != 1)
+                throw new InvalidOperationException("Side-by-side capture wrote outside its own local history.");
+        }
+        finally { Close(fixture); }
+        Console.WriteLine("PASS capture: EN and AR select only an owned fake app, cancel without publication, save and list two protected records.");
+    }
+
+    private static void DriveApp(string exe, string directory, string fixtureName, string folder, int before, bool arabic)
+    {
+        using var app = Start(exe, directory, arabic ? "--preview-ar" : "--preview-en",
+            arabic ? "--preview-compact" : "--preview-wide");
+        try
+        {
+            Wait(app, "main preview window", () => Window(app) != 0);
+            var root = AutomationElement.FromHandle(app.MainWindowHandle);
+            if (root.Current.ProcessId != app.Id) throw new InvalidOperationException("Wrong UIA scope.");
+            AutomationElement? Find(string id) =>
+                root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            void Invoke(string id) => ((InvokePattern)(Find(id)?.GetCurrentPattern(InvokePattern.Pattern)
+                ?? throw new InvalidOperationException("Missing control: " + id))).Invoke();
+            bool Says(string label) => Find("LocalCaptureStatus")?.Current.Name.Contains(label) == true;
+            Wait(app, "capture navigation", () => Find("CaptureDestination")?.Current.IsEnabled == true);
+            var nav = Find("CaptureDestination")!;
+            if (nav.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selection))
+                ((SelectionItemPattern)selection).Select();
+            else Invoke("CaptureDestination");
+            Wait(app, "path-free local history", () => Says(arabic ? "تبقى هذه" : "No local captures yet"));
+            int Published() => Directory.Exists(folder) ? Directory.GetFiles(folder, "capture-*.srse").Length : 0;
+            if (Published() != before) throw new InvalidOperationException("History read changed the capture store.");
+
+            void OpenChoices()
+            {
+                Invoke("LocalCaptureStart");
+                Wait(app, "explicit project consent", () => Says(arabic ? "اختر العناصر" : "Choose the items"));
+                if (Find("LocalCaptureSave")?.Current.IsEnabled != false)
+                    throw new InvalidOperationException("Discovery selected items without consent.");
+                if (Published() != before) throw new InvalidOperationException("Inspecting wrote a record.");
+            }
+
+            OpenChoices();
+            Invoke("LocalCaptureCancel");
+            Wait(app, "cancel notice", () => Says(arabic ? "أُلغي" : "Capture cancelled."));
+            if (Published() != before) throw new InvalidOperationException("Cancel wrote a record.");
+
+            OpenChoices();
+            SelectionItemPattern? fixtureItem = null;
+            Wait(app, "owned fixture row", () =>
+            {
+                var choices = Find("LocalCaptureChoices");
+                if (choices is null) return false;
+                foreach (AutomationElement item in choices.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                {
+                    if (!item.Current.Name.Contains(fixtureName, StringComparison.OrdinalIgnoreCase)) continue;
+                    for (var target = item; target is not null && !target.Equals(choices);
+                        target = TreeWalker.ControlViewWalker.GetParent(target))
+                        if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object row))
+                        {
+                            fixtureItem = (SelectionItemPattern)row;
+                            return true;
+                        }
+                }
+                return false;
+            });
+            fixtureItem!.Select();
+            Wait(app, "save enabled only after selection", () =>
+                Find("LocalCaptureSave")?.Current.IsEnabled == true && Says(arabic ? "العناصر المحددة:" : "Selected:"));
+            Invoke("LocalCaptureSave");
+            Wait(app, "saved exact one app", () =>
+                Says(arabic ? "تم حفظ اللقطة · التطبيقات: 1 · المجلدات: 0" : "Capture saved · Apps: 1 · Folders: 0"));
+            Wait(app, "history lists the selected counts", () => Find("LocalCaptureHistory")?.FindAll(
+                TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>()
+                .Any(x => x.Current.Name.Contains(arabic ? "التطبيقات: 1 · المجلدات: 0" : "Apps: 1 · Folders: 0")) == true);
+            if (Published() != before + 1 ||
+                Directory.GetFiles(folder, "capture-*.srse").Any(file =>
+                    !File.ReadAllBytes(file).AsSpan().StartsWith("SRSE\r\n\u001a\n"u8)) ||
+                Directory.GetFiles(folder, "*.part").Length != 0)
+                throw new InvalidOperationException("Capture did not publish one complete protected record.");
+        }
+        finally { Close(app); }
+    }
+
+    private static bool Found(string name) => Directory.Exists(name) || File.Exists(name);
+    private static nint Window(Process process) { process.Refresh(); return process.MainWindowHandle; }
+
+    private static Process Start(string exe, string dir, params string[] args)
+    {
+        var info = new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = false };
+        foreach (string arg in args) info.ArgumentList.Add(arg);
+        return Process.Start(info) ?? throw new InvalidOperationException("Could not start the owned capture fixture.");
+    }
+
+    private static void Wait(Process process, string phase, Func<bool> condition)
+    {
+        long started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(20))
+        {
+            if (process.HasExited) throw new InvalidOperationException("Fixture exited during " + phase);
+            try { if (condition()) return; }
+            catch (ElementNotAvailableException) { }
+            Thread.Sleep(35);
+        }
+        throw new TimeoutException("Capture smoke: " + phase);
+    }
+
+    private static void Close(Process process)
+    {
+        if (process.HasExited) return;
+        process.CloseMainWindow();
+        if (!process.WaitForExit(3000) && !process.HasExited)
+        {
+            process.Kill();
+            process.WaitForExit(3000);
+        }
+    }
+}

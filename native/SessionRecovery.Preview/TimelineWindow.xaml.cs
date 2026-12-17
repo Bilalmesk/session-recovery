@@ -254,7 +254,12 @@ public sealed partial class TimelineWindow : Window
 
     private async void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (_insideHome)
+        if (_insideCapture && _capturePage?.IsWriting == true)
+        {
+            args.Handled = true;
+            return;
+        }
+        if (_insideHome || _insideCapture)
         {
             args.Handled = true;
             await OpenStudioAsync(focusSearch: true);
@@ -411,6 +416,11 @@ public sealed partial class TimelineWindow : Window
 
     private async void GoBackShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_insideCapture)
+        {
+            args.Handled = _capturePage?.HandleEscape() == true;
+            return;
+        }
         if (_stage == ReviewStage.Timeline) return;
         args.Handled = true;
         await GoBackAsync();

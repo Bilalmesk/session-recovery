@@ -57,14 +57,14 @@ public sealed partial class TimelineWindow
 
     private async void OpenFileShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!FileCommandAvailable || _ownedLayoutBusy || _stage != ReviewStage.Timeline || _openFileRequest is not null) return;
+        if (!FileCommandAvailable || _insideCapture || _ownedLayoutBusy || _stage != ReviewStage.Timeline || _openFileRequest is not null) return;
         args.Handled = true;
         await ChooseFileAsync(_insideHome);
     }
 
     private async Task ChooseFileAsync(bool home)
     {
-        if (!FileCommandAvailable || _ownedLayoutBusy || home != _insideHome || _stage != ReviewStage.Timeline ||
+        if (!FileCommandAvailable || _insideCapture || _ownedLayoutBusy || home != _insideHome || _stage != ReviewStage.Timeline ||
             _openFileRequest is not null || _lifetime.IsCancellationRequested) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _openFileRequest = request;
