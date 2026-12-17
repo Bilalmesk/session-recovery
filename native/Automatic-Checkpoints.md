@@ -30,39 +30,36 @@ host misses an interval, the next wake handles at most one eligible attempt.
 
 ## Host contract before enabling
 
-1. Bind `LocalCaptureStore.CreateCheckpointWriteLease()` for the verified
-   fixed local current-user preview store, and use that same outer gate in
-   every native automatic or competing manual capture lane before enabling
-   either lane together. Creating the adapter is inert. On an acquisition it
-   attempts one exclusive open of the empty `.checkpoint-writer.lock`; the
-   distinct inner `.capture.lock` still owns admission and publication.
-   A Windows sharing violation or a Linux would-block returns Busy. Other
-   failures and unsupported platforms block capture, not permission to write.
-   Linux explicitly verifies a nonblocking `flock` instead of relying on
-   optional runtime file locking. The marker is never truncated, filled with
-   a PID, or removed on release; closing the acquired OS handle ends ownership,
-   including process exit. Don't use this for remote storage or remove/replace
-   the marker while writers are running. A token already canceled on entry leaves no files. Cancellation during
-   acquisition may leave the empty directory or lock marker, but releases any
-   handle and does not start collection. Once a writer starts, cancellation does not release
-   ownership until the writer returns. No host or manual screen is wired to
-   the outer lease yet.
-2. Supply a writer bound to the approved scope and the existing protected
-   store. It must respect the token before discovery and before publication,
-   return `Saved` only for a verified published record, and report `Unchanged`
-   only when it knows no new record was written. It must not throw
-   cancellation after a record has landed. Report an ambiguous outcome as
-   `Unknown` and reconcile protected records before calling
-   `ConfirmStoreReconciled`. A production host must persist/read publication
-   evidence across app restarts or power loss; this coordinator's status is
-   in-memory only and must not stand in for that evidence.
-   Use the store's automatic admission path, not its manual save path. Under
-   its own writer lock the store holds the last 16 of 256 capture slots for
-   manual saves. Damaged or foreign capture-shaped entries count toward
-   capacity; neither path prunes or overwrites anything. Map a confirmed
-   capacity refusal to `CapacityReached`: a known no-write result, not
-   `Unchanged`, lease contention, or an unknown outcome. Preserve the last
-   confirmed save and do not fast-retry capacity. None of this enables a host.
+1. The preview's explicit manual Save and the dormant reviewed-scope
+   coordinator share the outer lease supplied by the same
+   `LocalCaptureStore`. The empty `.checkpoint-writer.lock` coordinates both
+   paths; the separate `.capture.lock` still protects store admission and
+   publication. A Windows sharing violation or a Linux would-block is
+   contention; unsupported platforms and other failures block capture.
+   Linux explicitly verifies a nonblocking `flock`. The marker is neither
+   truncated nor removed; closing the owned handle ends ownership, including
+   process exit. Don't use this for remote storage or replace the marker while
+   writers are running. An already-cancelled call leaves no files; cancellation
+   during acquisition may leave only an empty marker or directory, and does
+   not start the writer. Once writing starts, keep ownership until it returns.
+2. The internal `CreateCheckpointCoordinatorForReviewedTargets` composition
+   primitive starts disabled. It freezes a selection from its own reviewed
+   draft, acquires the lease only through the coordinator, and revalidates
+   every selected target before writing. A stale target blocks the whole
+   selection. It does not discover new targets or inspect the desktop during
+   automatic work. The same fixed reviewed paths are saved again on a
+   successful tick, using another slot. Manual Save validates the draft and
+   indices before I/O and returns a busy storage error without revalidation or
+   sealing if the same gate is held. Before enabling a real host, define an
+   unchanged/deduplication policy, explicit consent and the lifetime of the
+   reviewed scope, and durable publication/reconciliation evidence across
+   restart or power loss. Coordinator status is in memory only.
+   The store keeps the last 16 of 256 slots for manual saves. Damaged and
+   foreign capture-shaped entries count toward capacity; neither path prunes
+   or overwrites anything. An automatic save acknowledges `Saved` only after
+   reopening the exact ID and digest. A post-publication readback failure is
+   `Unknown`, never safe to retry; a confirmed reserve refusal is
+   `CapacityReached` and is not fast retried. No host has been enabled.
 3. Subscribe to preview lifecycle and Windows session events only with
    approved wiring. Default to unavailable until the current interactive
    session is verified. Use one async host loop:

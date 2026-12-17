@@ -59,14 +59,28 @@ internal static class LocalCaptureContracts
         await Refuses<ArgumentException>(() => service.SaveAsync(draft, [100]), check, "unknown selection");
         await Refuses<ArgumentException>(() => service.SaveAsync(draft, [1, 1]), check, "duplicate selection");
         await Refuses<ArgumentException>(() => fromOtherService.SaveAsync(draft, [0]), check, "cross-service draft");
-        missing = true;
-        await Refuses<IOException>(() => service.SaveAsync(draft, [1, 2]), check, "a stale path fails before writing");
-        missing = false;
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Refuses<OperationCanceledException>(() => service.DiscoverAsync(cancelled.Token), check, "cancelled inspection");
         await Refuses<OperationCanceledException>(() => service.SaveAsync(draft, [1], cancelled.Token), check, "cancelled capture");
-        check(!Directory.Exists(home), "invalid, stale and cancelled requests leave no files");
+        check(!Directory.Exists(home), "invalid and already cancelled requests leave no files");
+        bool hasWriterLease = OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+        if (hasWriterLease)
+        {
+            missing = true;
+            await Refuses<IOException>(() => service.SaveAsync(draft, [1, 2]), check, "a stale path fails before publication");
+            missing = false;
+            check(Directory.Exists(home) &&
+                Directory.GetFileSystemEntries(home).Select(Path.GetFileName).SequenceEqual([".checkpoint-writer.lock"]) &&
+                new FileInfo(Path.Combine(home, ".checkpoint-writer.lock")).Length == 0,
+                "stale revalidation under ownership leaves only the empty marker");
+        }
+        else
+        {
+            await Refuses<PlatformNotSupportedException>(() => service.SaveAsync(draft, [2, 1]),
+                check, "unsupported manual ownership fails closed");
+            check(!Directory.Exists(home), "unsupported ownership did not touch storage");
+        }
 
         string cancelledHome = Path.Combine(scratch, "local-capture-post-protect");
         using var midCapture = new CancellationTokenSource();
@@ -81,7 +95,8 @@ internal static class LocalCaptureContracts
             check, "cancelling after encryption still prevents publication");
         check(!Directory.Exists(cancelledHome), "post-encryption cancellation leaves no history or staging file");
 
-        var saved = await service.SaveAsync(draft, [2, 1]);
+        var saved = hasWriterLease ? await service.SaveAsync(draft, [2, 1]) :
+            store.Save([second, dir], DateTimeOffset.UtcNow);
         string file = Directory.GetFiles(home, "capture-*.srse").Single();
         byte[] frame = File.ReadAllBytes(file);
         check(saved.Targets.SequenceEqual([second, dir]) && saved.CapturedAt.Offset == TimeSpan.Zero &&
@@ -92,7 +107,8 @@ internal static class LocalCaptureContracts
         check(opened?.Targets.SequenceEqual([second, dir]) == true && store.List().Single().Apps == 1 &&
             store.List().Single().Folders == 1 && store.List().Single().Status == LocalCaptureStatus.Ready,
             "published capture reopens by exact digest and safe counts");
-        var newer = await service.SaveAsync(draft, [0]);
+        var newer = hasWriterLease ? await service.SaveAsync(draft, [0]) :
+            store.Save([app], DateTimeOffset.UtcNow);
         check(newer.Id != saved.Id && File.ReadAllBytes(file).SequenceEqual(frame) && store.List().Count == 2,
             "additional saves never overwrite an existing capture");
         File.WriteAllText(Path.Combine(home, "capture-short.srse"), "ignored");

@@ -47,6 +47,7 @@ public sealed class LocalCaptureService
     private readonly LocalCaptureStore store;
     private readonly Func<CancellationToken, (IReadOnlyList<LocalCaptureTarget> Targets, bool Limited)> discover;
     private readonly Func<LocalCaptureTarget, bool> verify;
+    private readonly ICheckpointWriteLease checkpointLease;
     private int discovering;
 
     public static LocalCaptureService OpenPreviewProfile()
@@ -57,7 +58,11 @@ public sealed class LocalCaptureService
 
     internal LocalCaptureService(LocalCaptureStore store,
         Func<CancellationToken, (IReadOnlyList<LocalCaptureTarget> Targets, bool Limited)> discover,
-        Func<LocalCaptureTarget, bool> verify) => (this.store, this.discover, this.verify) = (store, discover, verify);
+        Func<LocalCaptureTarget, bool> verify)
+    {
+        (this.store, this.discover, this.verify) = (store, discover, verify);
+        checkpointLease = store.CreateCheckpointWriteLease();
+    }
 
     public async Task<LocalCaptureDraft> DiscoverAsync(CancellationToken token = default)
     {
@@ -101,6 +106,29 @@ public sealed class LocalCaptureService
     public Task<LocalCaptureSnapshot> SaveAsync(LocalCaptureDraft draft, IReadOnlyCollection<int> selection,
         CancellationToken token = default)
     {
+        var selected = ReviewedTargets(draft, selection);
+        return Task.Run(() =>
+        {
+            using var held = checkpointLease.TryAcquire(token) ?? throw new LocalCaptureBusyException();
+            if (!StillAvailable(selected, verify, token))
+                throw new IOException("A reviewed target is no longer a supported local location.");
+            return store.Save(selected, DateTimeOffset.UtcNow, token);
+        }, token);
+    }
+
+    // A composition primitive for a future approved host, not an opt-in or a
+    // trigger. Freeze the reviewed selection; never run desktop discovery here.
+    // Only the coordinator owns the outer lease for its automatic writer.
+    internal AutomaticCheckpointCoordinator CreateCheckpointCoordinatorForReviewedTargets(
+        LocalCaptureDraft draft, IReadOnlyCollection<int> selection, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        return new(clock, checkpointLease, new ReviewedCheckpointWriter(
+            store, ReviewedTargets(draft, selection), verify, clock));
+    }
+
+    private LocalCaptureTarget[] ReviewedTargets(LocalCaptureDraft draft, IReadOnlyCollection<int> selection)
+    {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(selection);
         if (!ReferenceEquals(draft.Owner, this) || selection.Count is <= 0 or > LocalCaptureStore.MaxTargets)
@@ -108,18 +136,54 @@ public sealed class LocalCaptureService
         var indexes = selection.Take(LocalCaptureStore.MaxTargets + 1).ToHashSet();
         if (indexes.Count != selection.Count || indexes.Any(i => (uint)i >= (uint)draft.Targets.Count))
             throw new ArgumentException("Select items from this capture review.");
-        var selected = draft.Targets.Where((_, i) => indexes.Contains(i)).ToArray();
-        return Task.Run(() =>
+        return draft.Targets.Where((_, i) => indexes.Contains(i)).ToArray();
+    }
+
+    private static bool StillAvailable(IReadOnlyList<LocalCaptureTarget> selected,
+        Func<LocalCaptureTarget, bool> verify, CancellationToken token)
+    {
+        foreach (var target in selected)
         {
-            foreach (var target in selected)
+            token.ThrowIfCancellationRequested();
+            if (!verify(target)) return false;
+        }
+        token.ThrowIfCancellationRequested();
+        return true;
+    }
+
+    private sealed class ReviewedCheckpointWriter(LocalCaptureStore store, LocalCaptureTarget[] selected,
+        Func<LocalCaptureTarget, bool> verify, TimeProvider clock) : IAutomaticCheckpointWriter
+    {
+        public ValueTask<CheckpointResult> WriteAsync(CheckpointReason reason, CancellationToken token)
+        {
+            if (!StillAvailable(selected, verify, token))
+                return ValueTask.FromResult(CheckpointResult.Blocked);
+
+            return ValueTask.FromResult(store.SaveAutomatic(selected, clock.GetUtcNow(), token) switch
             {
-                token.ThrowIfCancellationRequested();
-                if (!verify(target)) throw new IOException("A reviewed target is no longer a supported local location.");
+                LocalCaptureStore.AutomaticSaveResult.CapacityReached => CheckpointResult.CapacityReached,
+                LocalCaptureStore.AutomaticSaveResult.Published(var saved) => Confirm(saved),
+                _ => CheckpointResult.Unknown
+            });
+        }
+
+        private CheckpointResult Confirm(LocalCaptureSnapshot saved)
+        {
+            // Once publication completed a late cancellation cannot undo it.
+            // Reopen only this ID and digest; an unavailable receipt is never
+            // safe to retry as if no file had been written.
+            try
+            {
+                return store.Read(saved.Id, saved.SourceSha256) is not null
+                    ? CheckpointResult.Saved : CheckpointResult.Unknown;
             }
-            return store.Save(selected, DateTimeOffset.UtcNow, token);
-        }, token);
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            { return CheckpointResult.Unknown; }
+        }
     }
 }
+
+internal sealed class LocalCaptureBusyException() : IOException("A capture is already being saved. Try again.");
 
 internal static class WindowsLocalCapture
 {

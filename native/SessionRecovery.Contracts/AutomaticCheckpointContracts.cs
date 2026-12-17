@@ -9,6 +9,7 @@ internal static class AutomaticCheckpointContracts
     internal static async Task RunAsync(string scratch, Action<bool, string> check)
     {
         await RealStoreLeaseAsync(scratch, check);
+        await SharedCaptureWritersAsync(scratch, check);
         var clock = new FixtureClock();
         var lease = new Lease();
         var store = new Recorder();
@@ -346,6 +347,199 @@ internal static class AutomaticCheckpointContracts
             catch (IOException) { check(File.ReadAllText(sentinel) == "unknown non-empty file", "linked marker leaves its target untouched"); }
         }
     }
+
+    private static async Task SharedCaptureWritersAsync(string scratch, Action<bool, string> check)
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
+        var a = new LocalCaptureTarget(LocalCaptureTargetKind.Folder, @"C:\Verified\One");
+        var b = new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Verified\Two.exe");
+        string home = Path.Combine(scratch, "shared-capture-writers");
+        int manualVerifies = 0, automaticVerifies = 0, automaticScans = 0;
+        int manualSeals = 0, automaticSeals = 0;
+        using var manualEntered = new ManualResetEventSlim();
+        using var releaseManual = new ManualResetEventSlim();
+        using var autoEntered = new ManualResetEventSlim();
+        using var releaseAuto = new ManualResetEventSlim();
+        var manualStore = new LocalCaptureStore(home, clear => { manualSeals++; return XorFixtureFrame(clear); }, XorFixtureFrame);
+        var automaticStore = new LocalCaptureStore(Path.Combine(scratch, ".", "shared-capture-writers"),
+            clear => { automaticSeals++; return XorFixtureFrame(clear); }, XorFixtureFrame);
+        var manual = new LocalCaptureService(manualStore, _ => ([a, b], false), _ =>
+        {
+            manualVerifies++;
+            manualEntered.Set();
+            if (!releaseManual.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("Manual fixture did not resume");
+            return true;
+        });
+        var automatic = new LocalCaptureService(automaticStore, _ => { automaticScans++; return ([a, b], false); }, _ =>
+        {
+            automaticVerifies++;
+            autoEntered.Set();
+            if (!releaseAuto.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("Automatic fixture did not resume");
+            return true;
+        });
+        var manualDraft = await manual.DiscoverAsync();
+        var autoDraft = await automatic.DiscoverAsync();
+        var clock = new FixtureClock();
+        try
+        {
+            automatic.CreateCheckpointCoordinatorForReviewedTargets(manualDraft, [0], clock);
+            check(false, "automatic scope rejects another service's draft");
+        }
+        catch (ArgumentException) { check(!Directory.Exists(home), "automatic scope rejects another service's draft without writing"); }
+        foreach (int[] invalid in new[] { Array.Empty<int>(), [0, 0], [5] })
+        {
+            try
+            {
+                automatic.CreateCheckpointCoordinatorForReviewedTargets(autoDraft, invalid, clock);
+                check(false, "automatic scope rejects invalid selections");
+            }
+            catch (ArgumentException) { check(!Directory.Exists(home), "automatic scope rejects invalid selections without writing"); }
+        }
+        var selection = new List<int> { 0 };
+        var coordinator = automatic.CreateCheckpointCoordinatorForReviewedTargets(autoDraft, selection, clock);
+        selection[0] = 1;
+        clock.Advance(180);
+        var untouched = await coordinator.WakeAsync();
+        check(untouched.Mode == CheckpointMode.Disabled && !Directory.Exists(home) && automaticVerifies == 0,
+            "composing or waking a disabled reviewed coordinator is inert");
+        coordinator.SetSession(CheckpointSession.Ready);
+        coordinator.SetPolicy(Periodic);
+        clock.Advance(180);
+
+        var manualSave = manual.SaveAsync(manualDraft, [1]);
+        try
+        {
+            check(manualEntered.Wait(TimeSpan.FromSeconds(5)) && manualVerifies == 1,
+                "manual fixture owns the gate through target revalidation");
+            var busy = await coordinator.WakeAsync().WaitAsync(TimeSpan.FromSeconds(4));
+            check(busy.LastResult == CheckpointResult.LeaseBusy && automaticVerifies == 0 && automaticSeals == 0,
+                "held manual gate refuses automatic before selecting or sealing anything");
+        }
+        finally { releaseManual.Set(); }
+        var saved = await manualSave.WaitAsync(TimeSpan.FromSeconds(5));
+        check(saved.Targets.SequenceEqual([b]) && manualSeals == 1, "manual save publishes only its reviewed selection");
+
+        clock.Advance(30);
+        var autoSave = Task.Run(async () => await coordinator.WakeAsync());
+        try
+        {
+            check(autoEntered.Wait(TimeSpan.FromSeconds(5)) && automaticVerifies == 1,
+                "automatic retry owns the exact same gate through revalidation");
+            try
+            {
+                await manual.SaveAsync(manualDraft, [0]).WaitAsync(TimeSpan.FromSeconds(4));
+                check(false, "held automatic gate refuses manual save before revalidation");
+            }
+            catch (LocalCaptureBusyException)
+            {
+                check(manualVerifies == 1 && manualSeals == 1,
+                    "held automatic gate refuses manual save before revalidation or sealing");
+            }
+        }
+        finally { releaseAuto.Set(); }
+
+        var confirmed = await autoSave.WaitAsync(TimeSpan.FromSeconds(5));
+        var other = automaticStore.List().Single(row => row.Id != saved.Id);
+        check(confirmed.LastResult == CheckpointResult.Saved && confirmed.LastSavedAt is not null &&
+            automaticVerifies == 1 && automaticSeals == 1 && automaticScans == 1 &&
+            automaticStore.Read(other.Id)?.Targets.SequenceEqual([a]) == true,
+            "automatic retries once from frozen reviewed scope and never re-inspects the desktop");
+
+        string staleHome = Path.Combine(scratch, "shared-writer-stale");
+        int staleSeals = 0;
+        var staleStore = new LocalCaptureStore(staleHome,
+            clear => { staleSeals++; return XorFixtureFrame(clear); }, XorFixtureFrame);
+        var stale = new LocalCaptureService(staleStore, _ => ([a, b], false), target => target != b);
+        var staleDraft = await stale.DiscoverAsync();
+        var staleClock = new FixtureClock();
+        var staleCoordinator = stale.CreateCheckpointCoordinatorForReviewedTargets(staleDraft, [0, 1], staleClock);
+        staleCoordinator.SetSession(CheckpointSession.Ready);
+        staleCoordinator.SetPolicy(Periodic);
+        staleClock.Advance(180);
+        var staleStatus = await staleCoordinator.WakeAsync();
+        check(staleStatus.LastResult == CheckpointResult.Blocked && staleSeals == 0 &&
+            staleStatus.LastSavedAt is null && CaptureCount(staleHome) == 0,
+            "automatic target revalidation refuses the entire stale scope without publishing a surviving subset");
+
+        // Observe cancellation at readback, i.e. after the protected file has
+        // already been published but before the coordinator confirms it.
+        string lateHome = Path.Combine(scratch, "shared-writer-late-cancel");
+        using var lateCancel = new CancellationTokenSource();
+        var lateStore = new LocalCaptureStore(lateHome, XorFixtureFrame, bytes =>
+        {
+            lateCancel.Cancel();
+            return XorFixtureFrame(bytes);
+        });
+        var lateService = new LocalCaptureService(lateStore, _ => ([a], false), _ => true);
+        var lateDraft = await lateService.DiscoverAsync();
+        var lateClock = new FixtureClock();
+        var late = lateService.CreateCheckpointCoordinatorForReviewedTargets(lateDraft, [0], lateClock);
+        late.SetSession(CheckpointSession.Ready);
+        late.SetPolicy(Periodic);
+        lateClock.Advance(180);
+        var lateStatus = await late.WakeAsync(lateCancel.Token);
+        check(lateCancel.IsCancellationRequested && lateStatus.LastResult == CheckpointResult.Saved &&
+            lateStatus.LastSavedAt is not null && CaptureCount(lateHome) == 1,
+            "a late cancellation cannot erase an exact confirmed publication");
+
+        // The adapter must distinguish confirmed capacity from storage errors.
+        string full = Path.Combine(scratch, "shared-writer-capacity");
+        Directory.CreateDirectory(full);
+        for (int i = 0; i < 239; i++) File.WriteAllBytes(Path.Combine(full, $"capture-{i:x32}.srse"), [0x23]);
+        var fullStore = new LocalCaptureStore(full, XorFixtureFrame, XorFixtureFrame);
+        var fullService = new LocalCaptureService(fullStore, _ => ([a], false), _ => true);
+        var fullDraft = await fullService.DiscoverAsync();
+        var fullClock = new FixtureClock();
+        var almostFull = fullService.CreateCheckpointCoordinatorForReviewedTargets(fullDraft, [0], fullClock);
+        almostFull.SetSession(CheckpointSession.Ready);
+        almostFull.SetPolicy(Periodic);
+        fullClock.Advance(180);
+        var lastAutomatic = await almostFull.WakeAsync();
+        check(lastAutomatic.LastResult == CheckpointResult.Saved && CaptureCount(full) == 240,
+            "automatic adapter admits the last available automatic slot with confirmed readback");
+        fullClock.Advance(180);
+        var reached = await almostFull.WakeAsync();
+        check(reached.LastResult == CheckpointResult.CapacityReached && reached.LastSavedAt == lastAutomatic.LastSavedAt &&
+            reached.CheckAgainIn == TimeSpan.FromMinutes(3) && CaptureCount(full) == 240,
+            "automatic adapter preserves the manual reserve without a fast retry or losing prior confirmation");
+        await fullService.SaveAsync(fullDraft, [0]);
+        check(CaptureCount(full) == 241, "manual adapter can write in the reserved slots");
+
+        // A published but unreadable record is ambiguous. Never report Saved
+        // or retry it as though no write was made.
+        string uncertain = Path.Combine(scratch, "shared-writer-uncertain");
+        var uncertainStore = new LocalCaptureStore(uncertain, XorFixtureFrame, _ => null);
+        var uncertainService = new LocalCaptureService(uncertainStore, _ => ([a], false), _ => true);
+        var uncertainDraft = await uncertainService.DiscoverAsync();
+        var uncertainClock = new FixtureClock();
+        var unclear = uncertainService.CreateCheckpointCoordinatorForReviewedTargets(uncertainDraft, [0], uncertainClock);
+        unclear.SetSession(CheckpointSession.Ready);
+        unclear.SetPolicy(Periodic);
+        uncertainClock.Advance(180);
+        var unknown = await unclear.WakeAsync();
+        uncertainClock.Advance(360);
+        var later = await unclear.WakeAsync();
+        check(unknown.LastResult == CheckpointResult.Unknown && unknown.LastSavedAt is null &&
+            later.Mode == CheckpointMode.Reconcile && CaptureCount(uncertain) == 1,
+            "failed exact readback remains Unknown with no automatic duplicate publication");
+
+        string badInner = Path.Combine(scratch, "shared-writer-inner-unavailable");
+        Directory.CreateDirectory(Path.Combine(badInner, ".capture.lock"));
+        var broken = new LocalCaptureService(new LocalCaptureStore(badInner, XorFixtureFrame, XorFixtureFrame),
+            _ => ([a], false), _ => true);
+        var brokenDraft = await broken.DiscoverAsync();
+        var brokenClock = new FixtureClock();
+        var unable = broken.CreateCheckpointCoordinatorForReviewedTargets(brokenDraft, [0], brokenClock);
+        unable.SetSession(CheckpointSession.Ready);
+        unable.SetPolicy(Periodic);
+        brokenClock.Advance(180);
+        var blocked = await unable.WakeAsync();
+        check(blocked.LastResult == CheckpointResult.Unknown && blocked.Mode == CheckpointMode.Reconcile &&
+            blocked.LastSavedAt is null && CaptureCount(badInner) == 0,
+            "inner writer error requires reconciliation, not outer lease contention, confirmed capacity, or a save");
+    }
+
+    private static int CaptureCount(string home) => Directory.GetFiles(home, "capture-*.srse").Length;
 
     private static byte[] XorFixtureFrame(byte[] bytes) => bytes.Select(b => (byte)(b ^ 0xa5)).ToArray();
 

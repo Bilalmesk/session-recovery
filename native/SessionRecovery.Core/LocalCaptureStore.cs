@@ -193,7 +193,7 @@ public sealed class LocalCaptureStore
 
     // Only the capacity decision returns CapacityReached. In particular a busy
     // or inaccessible lock has not proved capacity and must remain a failure
-    // distinct from capacity. The future host owns its separate outer lease.
+    // distinct from capacity. The service/coordinator owns the separate outer lease.
     internal AutomaticSaveResult SaveAutomatic(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
         CancellationToken token = default) =>
         SaveCore(targets, now, WriterIntent.Automatic, token) is { } published
