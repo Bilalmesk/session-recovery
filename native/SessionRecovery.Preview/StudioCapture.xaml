@@ -23,12 +23,14 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Border Grid.Row="1" Padding="12,8" CornerRadius="10" Background="{ThemeResource StudioCard}"
+        <Border x:Name="CaptureActions" Grid.Row="1" Padding="12,8" CornerRadius="10" Background="{ThemeResource StudioCard}"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <StackPanel Spacing="7">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="CaptureNow" Click="CaptureClicked" Style="{StaticResource AccentButtonStyle}"
                             AutomationProperties.AutomationId="LocalCaptureStart" />
+                    <Button x:Name="OpenRestore" Click="OpenRestoreClicked" IsEnabled="False"
+                            AutomationProperties.AutomationId="LocalCaptureOpenRestore" />
                     <Button x:Name="SaveSelection" Click="SaveClicked" Visibility="Collapsed" IsEnabled="False"
                             Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="LocalCaptureSave" />
                     <Button x:Name="CancelReview" Click="CancelClicked" Visibility="Collapsed"
@@ -40,12 +42,12 @@
                              AutomationProperties.AccessibilityView="Raw" />
             </StackPanel>
         </Border>
-        <Border Grid.Row="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
+        <Border x:Name="CaptureList" Grid.Row="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
                 BorderThickness="1" CornerRadius="12" Padding="10">
             <Grid RowDefinitions="Auto,*" RowSpacing="5">
                 <TextBlock x:Name="Section" Margin="4,0" Style="{StaticResource StudioLabel}"
                            AutomationProperties.HeadingLevel="Level2" />
-                <ListView Grid.Row="1" x:Name="History" SelectionMode="None"
+                <ListView Grid.Row="1" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CaptureHistoryRow">
@@ -71,6 +73,11 @@
                     </ListView.ItemTemplate>
                 </ListView>
             </Grid>
+        </Border>
+        <Border Grid.Row="1" Grid.RowSpan="2" x:Name="RestorePanel" Visibility="Collapsed" Padding="12"
+                BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12"
+                Background="{ThemeResource StudioCard}">
+            <local:StudioCaptureRestore x:Name="RestoreSurface" />
         </Border>
     </Grid>
 </UserControl>

@@ -13,9 +13,10 @@ public sealed record CaptureChoiceRow(int Index, string Title, string Details)
     public string AccessibleName => $"{Title}. {Details}";
 }
 
-public sealed record CaptureHistoryRow(string Title, string Details)
+public sealed record CaptureHistoryRow(string Title, string Details, Guid Id = default, string? Digest = null)
 {
     public string AccessibleName => $"{Title}. {Details}";
+    public bool CanRestore => Id != Guid.Empty && Digest is { Length: 64 };
 }
 
 public sealed partial class StudioCapture : UserControl
@@ -27,7 +28,7 @@ public sealed partial class StudioCapture : UserControl
     private CancellationTokenSource? _request;
     private LocalCaptureService? _service;
     private LocalCaptureDraft? _draft;
-    private enum Phase { History, Inspecting, Review, Writing }
+    private enum Phase { History, Inspecting, Review, Writing, Restoring }
     private Phase _phase;
     private readonly Func<LocalCaptureService> _openService;
     private readonly Func<CancellationToken, IReadOnlyList<LocalCaptureSummary>> _readHistory;
@@ -47,10 +48,14 @@ public sealed partial class StudioCapture : UserControl
         _readHistory = readHistory;
         InitializeComponent();
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
-        Heading.Text = L("Capture this workspace", "التقاط مساحة العمل الحالية");
-        Intro.Text = L("Save a list of selected apps and folders. No browser tabs, window titles, or open documents are copied.",
-            "احفظ قائمة بالتطبيقات والمجلدات التي تختارها. لن تُنسخ علامات تبويب المتصفح أو عناوين النوافذ أو المستندات المفتوحة.");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
+        OpenRestore.Content = L("Review a restore", "مراجعة الاستعادة");
+        RestoreSurface.ReturnToHistory += (_, _) =>
+        {
+            if (!_visiblePage || _phase != Phase.Restoring) return;
+            Present(Phase.History);
+            FocusWhenVisible(OpenRestore.IsEnabled ? OpenRestore : CaptureNow, Phase.History);
+        };
         SaveSelection.Content = L("Save capture", "حفظ اللقطة");
         CancelReview.Content = L("Cancel", "إلغاء");
         AutomationProperties.SetName(Choices, L("Apps and folders to capture", "التطبيقات والمجلدات المراد التقاطها"));
@@ -74,6 +79,7 @@ public sealed partial class StudioCapture : UserControl
     internal void Leave()
     {
         _visiblePage = false;
+        RestoreSurface.Leave();
         _request?.Cancel();
         _draft = null;
         Choices.ItemsSource = null;
@@ -84,6 +90,7 @@ public sealed partial class StudioCapture : UserControl
 
     internal bool HandleEscape()
     {
+        if (_phase == Phase.Restoring) return RestoreSurface.HandleEscape();
         if (_phase == Phase.Writing) return true; // Commit already confirmed.
         if (_phase == Phase.History) return false;
         _ = CancelAsync();
@@ -114,8 +121,9 @@ public sealed partial class StudioCapture : UserControl
         {
             var rows = await Task.Run(() => _readHistory(request.Token), request.Token);
             if (!Current(request)) return;
-            History.ItemsSource = rows.Select(row => row.CapturedAt is { } date
-                ? new CaptureHistoryRow(date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders))
+            History.ItemsSource = rows.Select(row => row.Status == LocalCaptureStatus.Ready && row.CapturedAt is { } date
+                ? new CaptureHistoryRow(date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders),
+                    row.Id, row.SourceSha256)
                 : new CaptureHistoryRow(L("Capture unavailable", "اللقطة غير متاحة"),
                     L("Kept on this PC. It may be locked or damaged.", "حُفظت على هذا الكمبيوتر. قد تكون مقفلة أو تالفة.")))
                 .ToArray();
@@ -136,6 +144,21 @@ public sealed partial class StudioCapture : UserControl
                 : result + L(" Could not refresh history.", " تعذر تحديث السجل.");
         }
         finally { Complete(request); }
+    }
+
+    private async void OpenRestoreClicked(object sender, RoutedEventArgs args)
+    {
+        if (!_visiblePage || _phase != Phase.History || _windowToken.IsCancellationRequested ||
+            History.SelectedItem is not CaptureHistoryRow { CanRestore: true, Digest: { } digest } row) return;
+        _request?.Cancel();
+        Present(Phase.Restoring);
+        await RestoreSurface.EnterAsync(_culture, row.Id, digest, _windowToken);
+    }
+
+    private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_ready) return;
+        OpenRestore.IsEnabled = _phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
     }
 
     private async void CaptureClicked(object sender, RoutedEventArgs args)
@@ -221,7 +244,7 @@ public sealed partial class StudioCapture : UserControl
 
     private Task CancelAsync()
     {
-        if (_phase is Phase.Writing or Phase.History) return Task.CompletedTask;
+        if (_phase is not (Phase.Inspecting or Phase.Review)) return Task.CompletedTask;
         _request?.Cancel();
         _draft = null;
         Choices.ItemsSource = null;
@@ -248,6 +271,18 @@ public sealed partial class StudioCapture : UserControl
     private void Present(Phase phase)
     {
         _phase = phase;
+        bool restoring = phase == Phase.Restoring;
+        Heading.Text = restoring ? L("Open from a saved capture", "الفتح من لقطة محفوظة")
+            : L("Capture this workspace", "التقاط مساحة العمل الحالية");
+        Intro.Text = restoring ? L("Review the apps and folders you want Windows to open. Nothing opens without your confirmation.",
+            "راجع التطبيقات والمجلدات التي تريد أن يفتحها ويندوز. لن يُفتح أي عنصر دون تأكيدك.")
+            : L("Save a list of selected apps and folders. No browser tabs, window titles, or open documents are copied.",
+                "احفظ قائمة بالتطبيقات والمجلدات التي تختارها. لن تُنسخ علامات تبويب المتصفح أو عناوين النوافذ أو المستندات المفتوحة.");
+        CaptureActions.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
+        CaptureList.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
+        RestorePanel.Visibility = restoring ? Visibility.Visible : Visibility.Collapsed;
+        OpenRestore.Visibility = phase == Phase.History ? Visibility.Visible : Visibility.Collapsed;
+        OpenRestore.IsEnabled = phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
         bool choosing = phase is Phase.Review or Phase.Writing;
         CaptureNow.Visibility = phase == Phase.History ? Visibility.Visible : Visibility.Collapsed;
         SaveSelection.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;

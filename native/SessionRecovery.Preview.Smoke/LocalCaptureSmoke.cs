@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
 using System.Windows.Automation;
 
 internal static class LocalCaptureSmoke
@@ -57,7 +58,7 @@ internal static class LocalCaptureSmoke
                 throw new InvalidOperationException("Side-by-side capture wrote outside its own local history.");
         }
         finally { Close(fixture); }
-        Console.WriteLine("PASS capture: EN and AR select only an owned fake app, cancel without publication, save and list two protected records.");
+        Console.WriteLine("PASS capture and restore review: EN and AR save two protected fixtures, start with empty restore selection, and cancel without requests.");
     }
 
     private static void DriveApp(string exe, string directory, string fixtureName, string folder, int before, bool arabic)
@@ -130,6 +131,73 @@ internal static class LocalCaptureSmoke
                     !File.ReadAllBytes(file).AsSpan().StartsWith("SRSE\r\n\u001a\n"u8)) ||
                 Directory.GetFiles(folder, "*.part").Length != 0)
                 throw new InvalidOperationException("Capture did not publish one complete protected record.");
+
+            Wait(app, "capture history available", () => Find("LocalCaptureOpenRestore") is not null);
+            if (Find("LocalCaptureOpenRestore")?.Current.IsEnabled != false)
+                throw new InvalidOperationException("No local capture was explicitly selected.");
+            SelectByName("LocalCaptureHistory", arabic ? "التطبيقات: 1 · المجلدات: 0" : "Apps: 1 · Folders: 0");
+            Wait(app, "selected protected history entry enables only review", () =>
+                Find("LocalCaptureOpenRestore")?.Current.IsEnabled == true);
+            Invoke("LocalCaptureOpenRestore");
+            bool RestoreSays(string label) => Find("LocalRestoreStatus")?.Current.Name.Contains(label) == true;
+            Wait(app, "restore selection starts empty", () => RestoreSays(arabic ? "لم يُحدد أي" : "Nothing is selected."));
+            if (Find("LocalRestoreNext")?.Current.IsEnabled != false ||
+                Find("LocalRestoreOpen")?.Current.IsEnabled == true)
+                throw new InvalidOperationException("An empty selection exposed consent or launch.");
+            var back = Find("LocalRestoreBack") ?? throw new InvalidOperationException("No restore back action.");
+            var next = Find("LocalRestoreNext") ?? throw new InvalidOperationException("No restore review action.");
+            if (back.Current.IsOffscreen || next.Current.IsOffscreen || back.Current.BoundingRectangle.IsEmpty ||
+                next.Current.BoundingRectangle.IsEmpty ||
+                (back.Current.BoundingRectangle.Left > next.Current.BoundingRectangle.Left) != arabic)
+                throw new InvalidOperationException("Restore actions are clipped or use the wrong reading direction.");
+            back.SetFocus();
+            OwnedPreviewKeyboard.PostEscape(app.MainWindowHandle, app.Id);
+            Wait(app, "Escape returns to capture history", () => Find("LocalCaptureOpenRestore")?.Current.IsEnabled == true &&
+                Find("LocalRestoreBack")?.Current.IsOffscreen != false);
+            Invoke("LocalCaptureOpenRestore");
+            Wait(app, "second restore selection starts empty", () => RestoreSays(arabic ? "لم يُحدد أي" : "Nothing is selected."));
+            SelectByName("LocalRestoreChoices", fixtureName);
+            Wait(app, "selected restore entry permits review only", () => Find("LocalRestoreNext")?.Current.IsEnabled == true);
+            Invoke("LocalRestoreNext");
+            using var account = WindowsIdentity.GetCurrent();
+            bool elevated = new WindowsPrincipal(account).IsInRole(WindowsBuiltInRole.Administrator);
+            if (elevated)
+                Wait(app, "elevated runner refuses restore review", () =>
+                    RestoreSays(arabic ? "تعذّر التحقق" : "could not be verified.") &&
+                    Find("LocalRestoreOpen")?.Current.IsEnabled != true);
+            else
+            {
+                Wait(app, "exact confirmation appears", () => Find("LocalRestoreConsentCheck")?.Current.IsOffscreen == false);
+                var consent = (TogglePattern)Find("LocalRestoreConsentCheck")!.GetCurrentPattern(TogglePattern.Pattern);
+                Wait(app, "safe default focus in restore confirmation", () =>
+                    Find("LocalRestoreBack")?.Current.HasKeyboardFocus == true);
+                if (consent.Current.ToggleState != ToggleState.Off || Find("LocalRestoreOpen")?.Current.IsEnabled != false ||
+                    Find("LocalRestoreExactItems")?.Current.IsOffscreen != false)
+                    throw new InvalidOperationException("Restore confirmation opened without checking the exact selection.");
+                Invoke("LocalRestoreBack");
+                Wait(app, "cancelling exact review returns to choices", () => RestoreSays(arabic ? "أُلغيت المراجعة" : "Review cancelled."));
+            }
+            if (Found(Path.Combine(Path.GetDirectoryName(folder)!, "Restore Requests")) || Published() != before + 1)
+                throw new InvalidOperationException("Review or cancellation wrote a restore request.");
+
+            void SelectByName(string listId, string itemLabel)
+            {
+                SelectionItemPattern? rowPattern = null;
+                Wait(app, "select synthetic review row", () =>
+                {
+                    if (Find(listId) is not { } list) return false;
+                    foreach (AutomationElement item in list.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                    {
+                        if (!item.Current.Name.Contains(itemLabel, StringComparison.OrdinalIgnoreCase)) continue;
+                        for (var target = item; target is not null && !target.Equals(list);
+                            target = TreeWalker.ControlViewWalker.GetParent(target))
+                            if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object row))
+                            { rowPattern = (SelectionItemPattern)row; return true; }
+                    }
+                    return false;
+                });
+                rowPattern!.Select();
+            }
         }
         finally { Close(app); }
     }
