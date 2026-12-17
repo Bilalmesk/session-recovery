@@ -77,6 +77,34 @@ host misses an interval, the next wake handles at most one eligible attempt.
    and “currently in flight” distinct. No fake completion, raw exceptions, or
    secrets in the status. Surface only clear user actions and problems.
 
+## Exact evidence for future reconciliation
+
+New automatic captures carry a distinct scope inside the same atomic,
+current-user protected capture. Manual and older untagged captures keep
+their v1 scope and remain readable; older previews may show newly tagged
+automatic records as unavailable. Nothing migrates, overwrites, or deletes
+a capture. Legacy or manual records cannot stand in for automatic evidence.
+
+The internal proof reader accepts a caller-held exact capture ID and SHA-256,
+a reviewed target selection, the current time and an explicit maximum age
+(no longer than 24 hours). It opens only that capture in this store. It
+checks the protected record, ID, digest, automatic scope, and protected
+capture time, then compares the exact kind/path set, not its row order.
+Missing, damaged, manually tagged, future, or expired evidence cannot prove
+an unchanged selection. File names and filesystem timestamp ordering play
+no part in that decision.
+
+The reader is not called by the coordinator, doesn't suppress any write,
+and proves only equality of a stored selection, not a live workspace
+observation. A matching same-user protected file and a matching externally
+nominated ID/digest are not evidence of a local grant or of the most recent
+or unique publication. No consent, restore, or decision to skip can be
+inferred from this result on its own. Before using it, a future host still
+needs authority for the current scope, a live freshness policy that cannot
+skip forever, and authenticated durable ownership of the current receipt,
+including pending write reconciliation. There's no exactly-once claim
+across a restart or power loss.
+
 The Linux contract drives this exact coordinator API with portable fake
 clock/timer, synthetic results and a test-only shared lease. It covers quiet and
 maximum delays, clock jumps, long pauses, no catch-up, cancellation while

@@ -153,6 +153,121 @@ internal static class LocalCaptureContracts
                 "Windows current-user DPAPI presents and reopens exactly one local capture");
         }
         await CheckAutomaticHeadroom(scratch, app, Seal, Open, check);
+        CheckExactAutomaticEvidence(scratch, app, dir, Seal, Open, check);
+    }
+
+    private static void CheckExactAutomaticEvidence(string scratch, LocalCaptureTarget app, LocalCaptureTarget folder,
+        Func<byte[], byte[]> seal, Func<byte[], byte[]?> open, Action<bool, string> check)
+    {
+        string home = Path.Combine(scratch, "exact-checkpoint-evidence");
+        var store = new LocalCaptureStore(home, seal, open);
+        var captured = DateTimeOffset.UnixEpoch.AddYears(50);
+        var verifyAt = captured.AddMinutes(5);
+        var maximumAge = TimeSpan.FromMinutes(15);
+        LocalCaptureTarget[] reviewed = [app, folder];
+        var manual = store.Save(reviewed, captured);
+        var automatic = ((LocalCaptureStore.AutomaticSaveResult.Published)store.SaveAutomatic(reviewed, captured)).Snapshot;
+        // A malformed historical neighbor cannot affect an exact-by-ID proof.
+        File.WriteAllBytes(Path.Combine(home, $"capture-{Guid.NewGuid():N}.srse"), [1, 2, 3]);
+        string automaticFile = Path.Combine(home, $"capture-{automatic.Id:N}.srse");
+        byte[] authenticFrame = File.ReadAllBytes(automaticFile);
+        File.SetLastWriteTimeUtc(automaticFile, DateTime.UtcNow.AddDays(-500));
+
+        var evidencePath = Path.Combine(scratch, "caller-held-evidence.txt");
+        File.WriteAllLines(evidencePath, [automatic.Id.ToString("N"), automatic.SourceSha256]);
+        string[] durableHandle = File.ReadAllLines(evidencePath);
+        var proof = new LocalCaptureStore.AutomaticCaptureProof(Guid.ParseExact(durableHandle[0], "N"), durableHandle[1]);
+        int opens = 0;
+        var reopened = new LocalCaptureStore(home, seal, bytes => { opens++; return open(bytes); });
+
+        check(reopened.VerifyExactAutomaticEvidence(proof, [folder, app], verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.ExactTargets && opens == 1,
+            "durable automatic proof opens only the nominated protected capture; authenticated time and exact set matter");
+        check(reopened.Read(automatic.Id, automatic.SourceSha256)?.Targets.SequenceEqual(reviewed) == true &&
+            reopened.Read(manual.Id, manual.SourceSha256)?.Targets.SequenceEqual(reviewed) == true,
+            "normal capture reads still open manual and newly tagged automatic records");
+        using (var manualFrame = System.Text.Json.JsonDocument.Parse(open(
+            File.ReadAllBytes(Path.Combine(home, $"capture-{manual.Id:N}.srse"))) ?? throw new InvalidOperationException()))
+        {
+            check(manualFrame.RootElement.GetProperty("Scope").GetString() == "SessionRecovery.Preview.LocalCapture.v1" &&
+                manualFrame.RootElement.EnumerateObject().Count() == 4,
+                "manual payload retains the old scope and unchanged record shape");
+        }
+
+        string copiedHome = Path.Combine(scratch, "exact-checkpoint-evidence-copy");
+        Directory.CreateDirectory(copiedHome);
+        File.Copy(automaticFile, Path.Combine(copiedHome, Path.GetFileName(automaticFile)));
+        check(new LocalCaptureStore(copiedHome, seal, open).VerifyExactAutomaticEvidence(proof, reviewed, verifyAt,
+            maximumAge) == LocalCaptureStore.AutomaticEvidenceStatus.ExactTargets,
+            "an explicitly nominated same-user copy proves stored equality only, not a local write or grant");
+
+        check(reopened.VerifyExactAutomaticEvidence(new(manual.Id, manual.SourceSha256), reviewed, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable,
+            "v1 manual or old untagged records cannot prove automatic origin even with exactly matching targets");
+        check(reopened.VerifyExactAutomaticEvidence(proof, [app], verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.DifferentTargets &&
+            reopened.VerifyExactAutomaticEvidence(proof, [app with { Kind = LocalCaptureTargetKind.Folder }, folder],
+                verifyAt, maximumAge) == LocalCaptureStore.AutomaticEvidenceStatus.DifferentTargets &&
+            reopened.VerifyExactAutomaticEvidence(proof, [app with { Path = app.Path.ToLowerInvariant() }, folder],
+                verifyAt, maximumAge) == LocalCaptureStore.AutomaticEvidenceStatus.DifferentTargets,
+            "an authenticated record distinguishes a partial selection, other kind, or differently spelled path");
+        check(reopened.VerifyExactAutomaticEvidence(proof, reviewed, captured.AddMinutes(15), maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.ExactTargets &&
+            reopened.VerifyExactAutomaticEvidence(proof, reviewed, captured.AddMinutes(16), maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable &&
+            reopened.VerifyExactAutomaticEvidence(proof, reviewed, captured.AddSeconds(-1), maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable,
+            "proof expires by protected capture time and refuses future evidence after clock rollback");
+        int beforeInvalid = opens;
+        check(reopened.VerifyExactAutomaticEvidence(proof, reviewed, verifyAt, TimeSpan.Zero) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable &&
+            reopened.VerifyExactAutomaticEvidence(proof, reviewed, verifyAt, TimeSpan.FromDays(2)) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable &&
+            reopened.VerifyExactAutomaticEvidence(proof, [app, app], verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable &&
+            reopened.VerifyExactAutomaticEvidence(default, reviewed, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable &&
+            reopened.VerifyExactAutomaticEvidence(proof, null, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable && opens == beforeInvalid,
+            "invalid maximum age, duplicate or missing evidence fail closed before reading payloads");
+        string wrongDigest = (proof.SourceSha256[0] == '0' ? "1" : "0") + proof.SourceSha256[1..];
+        check(reopened.VerifyExactAutomaticEvidence(proof with { SourceSha256 = wrongDigest }, reviewed,
+            verifyAt, maximumAge) == LocalCaptureStore.AutomaticEvidenceStatus.Unavailable,
+            "a changed nominated digest does not prove that evidence");
+
+        byte[] damaged = (byte[])authenticFrame.Clone();
+        damaged[^1] ^= 0x7f;
+        File.WriteAllBytes(automaticFile, damaged);
+        var damageProof = proof with { SourceSha256 = Convert.ToHexStringLower(SHA256.HashData(damaged)) };
+        check(reopened.VerifyExactAutomaticEvidence(damageProof, reviewed, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable && File.ReadAllBytes(automaticFile).SequenceEqual(damaged),
+            "even a recomputed digest cannot replace protection and the proof reader does not repair data");
+
+        string replacementPath = Path.Combine(home, $"capture-{manual.Id:N}.srse");
+        byte[] replacement = File.ReadAllBytes(replacementPath);
+        File.WriteAllBytes(automaticFile, replacement);
+        var swapped = proof with { SourceSha256 = Convert.ToHexStringLower(SHA256.HashData(replacement)) };
+        check(reopened.VerifyExactAutomaticEvidence(swapped, reviewed, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable,
+            "an authenticated different record at the nominated filename cannot satisfy the record ID");
+        File.Delete(automaticFile);
+        check(reopened.VerifyExactAutomaticEvidence(proof, reviewed, verifyAt, maximumAge) ==
+            LocalCaptureStore.AutomaticEvidenceStatus.Unavailable && !File.Exists(automaticFile) &&
+            File.ReadAllBytes(replacementPath).SequenceEqual(replacement),
+            "absent proof never selects a different historical capture or writes a replacement");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // The hosted Windows contract may exercise real DPAPI on synthetic
+            // target strings in an owned scratch folder, never a desktop scan.
+            string dpapiHome = Path.Combine(scratch, "exact-checkpoint-dpapi-evidence");
+            var dpapiStore = LocalCaptureStore.OpenProtected(dpapiHome);
+            var native = ((LocalCaptureStore.AutomaticSaveResult.Published)dpapiStore.SaveAutomatic(reviewed, captured)).Snapshot;
+            check(LocalCaptureStore.OpenProtected(dpapiHome).VerifyExactAutomaticEvidence(
+                new(native.Id, native.SourceSha256), reviewed, verifyAt, maximumAge) ==
+                LocalCaptureStore.AutomaticEvidenceStatus.ExactTargets,
+                "Windows CurrentUser DPAPI reopens the exact automatic tagged synthetic proof");
+        }
     }
 
     private static async Task CheckAutomaticHeadroom(string scratch, LocalCaptureTarget app,

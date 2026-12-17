@@ -78,7 +78,9 @@ internal static class LocalCapturePath
 /// </summary>
 public sealed class LocalCaptureStore
 {
-    private const string Scope = "SessionRecovery.Preview.LocalCapture.v1";
+    private const string ManualScope = "SessionRecovery.Preview.LocalCapture.v1";
+    private const string AutomaticScope = "SessionRecovery.Preview.LocalCapture.Automatic.v1";
+    private static readonly TimeSpan MaximumEvidenceAge = TimeSpan.FromHours(24);
     internal const int MaxTargets = 128;
     private const int MaxCaptures = 256;
     private const int ManualCaptureReserve = 16;
@@ -93,6 +95,10 @@ public sealed class LocalCaptureStore
     private readonly Func<byte[], byte[]> seal;
     private readonly Func<byte[], byte[]?> open;
     private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets);
+    private enum WriterIntent { Manual, Automatic }
+
+    internal readonly record struct AutomaticCaptureProof(Guid CaptureId, string SourceSha256);
+    internal enum AutomaticEvidenceStatus { Unavailable, DifferentTargets, ExactTargets }
 
     /// <summary>Read and save only under the fixed current-user preview data location.</summary>
     public static LocalCaptureStore OpenPreviewProfile()
@@ -146,7 +152,10 @@ public sealed class LocalCaptureStore
     }
 
     /// <summary>Read only one immutable capture, optionally bound to a previously displayed digest.</summary>
-    public LocalCaptureSnapshot? Read(Guid id, string? expectedSourceSha256 = null)
+    public LocalCaptureSnapshot? Read(Guid id, string? expectedSourceSha256 = null) =>
+        ReadRecord(id, expectedSourceSha256)?.Snapshot;
+
+    private (WriterIntent Intent, LocalCaptureSnapshot Snapshot)? ReadRecord(Guid id, string? expectedSourceSha256)
     {
         if (id == Guid.Empty) throw new ArgumentException("An exact saved capture is required.");
         string path = Path.Combine(root, Name(id));
@@ -168,16 +177,47 @@ public sealed class LocalCaptureStore
         try
         {
             var record = JsonSerializer.Deserialize<Record>(clear, Json);
-            if (record is null || record.Scope != Scope || record.Id != id || record.CapturedAt == default ||
-                record.CapturedAt.Offset != TimeSpan.Zero || !TargetsValid(record.Targets))
+            if (record is null || record.Scope is not (ManualScope or AutomaticScope) || record.Id != id ||
+                record.CapturedAt == default || record.CapturedAt.Offset != TimeSpan.Zero || !TargetsValid(record.Targets))
                 throw new IOException("This record is not a valid local capture for this preview.");
-            return new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest);
+            return (record.Scope == AutomaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
+                new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest));
         }
         catch (JsonException) { throw new IOException("This protected capture has an unsupported format."); }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
 
-    private enum WriterIntent { Manual, Automatic }
+    /// <summary>
+    /// Verify one caller-nominated, protected automatic record, not a history
+    /// search. ExactTargets reports stored selection equality only; it is not
+    /// a grant, proof of the latest publication, or permission to skip a save.
+    /// </summary>
+    internal AutomaticEvidenceStatus VerifyExactAutomaticEvidence(AutomaticCaptureProof proof,
+        IReadOnlyList<LocalCaptureTarget>? reviewedTargets, DateTimeOffset now, TimeSpan maximumAge)
+    {
+        if (proof.CaptureId == Guid.Empty || proof.SourceSha256 is not { Length: 64 } ||
+            !proof.SourceSha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+            now == default || maximumAge <= TimeSpan.Zero || maximumAge > MaximumEvidenceAge ||
+            reviewedTargets is not { Count: > 0 and <= MaxTargets })
+            return AutomaticEvidenceStatus.Unavailable;
+
+        var reviewed = reviewedTargets.Take(MaxTargets + 1).ToArray();
+        if (reviewed.Length != reviewedTargets.Count || !TargetsValid(reviewed))
+            return AutomaticEvidenceStatus.Unavailable;
+
+        try
+        {
+            if (ReadRecord(proof.CaptureId, proof.SourceSha256) is not { Intent: WriterIntent.Automatic, Snapshot: var prior } ||
+                prior.CapturedAt > now || now - prior.CapturedAt > maximumAge)
+                return AutomaticEvidenceStatus.Unavailable;
+            // Do not normalize spelling or make a claim about the live paths;
+            // only the order of the same exact kind/path records is irrelevant.
+            return new HashSet<LocalCaptureTarget>(reviewed).SetEquals(prior.Targets)
+                ? AutomaticEvidenceStatus.ExactTargets : AutomaticEvidenceStatus.DifferentTargets;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        { return AutomaticEvidenceStatus.Unavailable; }
+    }
 
     internal abstract record AutomaticSaveResult
     {
@@ -207,7 +247,8 @@ public sealed class LocalCaptureStore
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
         var items = targets.ToArray();
         if (!TargetsValid(items) || now == default) throw new ArgumentException("Invalid local capture.");
-        var record = new Record(Scope, Guid.NewGuid(), now.ToUniversalTime(), items);
+        var record = new Record(intent == WriterIntent.Automatic ? AutomaticScope : ManualScope,
+            Guid.NewGuid(), now.ToUniversalTime(), items);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
         byte[] frame;
         try { frame = seal(clear); }
