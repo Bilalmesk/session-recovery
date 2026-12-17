@@ -1,0 +1,80 @@
+name: Native recovery parity checks
+
+on:
+  pull_request:
+    branches: [bilalmesk/native-preview-ci]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-recovery-parity.yml'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  windows-capture-review:
+    name: Windows native capture and review (synthetic)
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.number == 15 &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'bilalmesk/native-recovery-parity'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact recovery review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify event-time merge tree matches the exact review head
+        shell: pwsh
+        env:
+          SR_NATIVE_CAPTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          SR_NATIVE_CAPTURE_HEAD: ${{ github.event.pull_request.head.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = $env:SR_NATIVE_CAPTURE_HEAD
+          $base = $env:SR_NATIVE_CAPTURE_BASE
+          $merge = $env:GITHUB_SHA
+          foreach ($sha in @($head, $base, $merge)) {
+            if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing exact proof revision.' }
+          }
+          if ((git rev-parse HEAD) -cne $head) { throw 'Wrong recovery review source.' }
+          # Fetch the event's immutable commit, not the moving refs/pull/15/merge.
+          $mergeRef = 'refs/native-capture-proof/event-merge'
+          git -c credential.helper= fetch --no-tags --no-recurse-submodules --depth=1 origin (('{0}:{1}' -f $merge, $mergeRef))
+          if ((git rev-parse $mergeRef) -cne $merge) { throw 'Wrong proposed merge revision.' }
+          # cat-file exposes the actual parent lines even for a shallow commit.
+          $commit = @(git cat-file -p $mergeRef)
+          if ($commit.Count -lt 4 -or $commit[0] -cnotmatch '^tree [0-9a-f]{40}$' -or
+              $commit[1] -cne "parent $base" -or $commit[2] -cne "parent $head" -or
+              $commit[3].StartsWith('parent ')) {
+            throw 'Proposed merge does not have the exact event base and head as its two parents.'
+          }
+          $tree = git rev-parse 'HEAD^{tree}'
+          if ($commit[0] -cne "tree $tree") {
+            throw 'Proposed merge tree differs from the review head. Merge the updated stack base into this branch and rerun.'
+          }
+          Write-Host "Native parity tree: base=$base head=$head merge=$merge tree=$tree"
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify native DPAPI capture and restore-review safety
+        shell: pwsh
+        env:
+          SR_NATIVE_CAPTURE_PR: ${{ github.event.pull_request.number }}
+          SR_NATIVE_CAPTURE_HEAD: ${{ github.event.pull_request.head.sha }}
+        # Standard hosted Windows uses an administrator token. Do not call the
+        # ordinary-user launch proof here or report that review proved a launch.
+        run: ./native/Verify-Preview.ps1 -Mode WindowsDesktop -LocalCapture

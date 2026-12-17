@@ -9,12 +9,18 @@ internal static class LocalCaptureSmoke
         OperatingSystem.IsWindows() && Environment.UserInteractive &&
         Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
         Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
-        Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") == "Bilalmesk/session-recovery" &&
+        Process.GetCurrentProcess().SessionId != 0 &&
+        Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows" &&
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RUNNER_TEMP")) &&
+        string.Equals(Environment.GetEnvironmentVariable("GITHUB_REPOSITORY"), "Bilalmesk/session-recovery",
+            StringComparison.OrdinalIgnoreCase) &&
         Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request" &&
-        System.Text.RegularExpressions.Regex.IsMatch(Environment.GetEnvironmentVariable("GITHUB_REF") ?? "",
-            "^refs/pull/[0-9]+/merge$") &&
-        Environment.GetEnvironmentVariable("GITHUB_HEAD_REF") == "bilalmesk/native-preview-ci" &&
-        Environment.GetEnvironmentVariable("GITHUB_RUN_ATTEMPT") == "1";
+        Environment.GetEnvironmentVariable("GITHUB_REF") == "refs/pull/15/merge" &&
+        Environment.GetEnvironmentVariable("GITHUB_BASE_REF") == "bilalmesk/native-preview-ci" &&
+        Environment.GetEnvironmentVariable("GITHUB_HEAD_REF") == "bilalmesk/native-recovery-parity" &&
+        Environment.GetEnvironmentVariable("SR_NATIVE_CAPTURE_PR") == "15" &&
+        System.Text.RegularExpressions.Regex.IsMatch(Environment.GetEnvironmentVariable("SR_NATIVE_CAPTURE_HEAD") ?? "",
+            @"\A[0-9a-f]{40}\z");
 
     internal static void OpenFixtureWindow()
     {
@@ -58,7 +64,8 @@ internal static class LocalCaptureSmoke
                 throw new InvalidOperationException("Side-by-side capture wrote outside its own local history.");
         }
         finally { Close(fixture); }
-        Console.WriteLine("PASS capture and restore review: EN and AR save two protected fixtures, start with empty restore selection, and cancel without requests.");
+        Console.WriteLine("PASS capture and restore review: EN and AR save two protected fixtures and no launch requests.");
+        Console.WriteLine("No actual restore launch was requested by this hosted capture fixture.");
     }
 
     private static void DriveApp(string exe, string directory, string fixtureName, string folder, int before, bool arabic)
@@ -162,9 +169,12 @@ internal static class LocalCaptureSmoke
             using var account = WindowsIdentity.GetCurrent();
             bool elevated = new WindowsPrincipal(account).IsInRole(WindowsBuiltInRole.Administrator);
             if (elevated)
+            {
                 Wait(app, "elevated runner refuses restore review", () =>
                     RestoreSays(arabic ? "تعذّر التحقق" : "could not be verified.") &&
                     Find("LocalRestoreOpen")?.Current.IsEnabled != true);
+                Console.WriteLine($"PASS elevation refused before restore consent ({(arabic ? "AR" : "EN")}).");
+            }
             else
             {
                 Wait(app, "exact confirmation appears", () => Find("LocalRestoreConsentCheck")?.Current.IsOffscreen == false);

@@ -48,13 +48,30 @@ if ($ControlledWindowsRestore -and ($Mode -ne 'WindowsDesktop' -or $HostedDocIma
     $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
     throw 'Real Windows capture/restore lab requires the approved disposable hosted draft runner and no image capture.'
 }
-if ($LocalCapture -and ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or $HostedDocImages -or
-    $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or $OwnedWindowLayout -or $ControlledWindowsRestore -or
-    $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
-    $env:GITHUB_REF -cnotmatch '^refs/pull/[0-9]+/merge$' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
-    $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
-    throw 'Local capture smoke requires the disposable hosted Windows preview runner and no other fixtures.'
+if ($LocalCapture) {
+    if ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or $HostedDocImages -or
+        $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or
+        $OwnedWindowLayout -or $ControlledWindowsRestore) {
+        throw 'Native capture proof requires WindowsDesktop without other fixtures.'
+    }
+    if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+        $env:RUNNER_OS -cne 'Windows' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or
+        $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
+        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/15/merge' -or
+        $env:GITHUB_BASE_REF -cne 'bilalmesk/native-preview-ci' -or
+        $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-recovery-parity' -or
+        $env:SR_NATIVE_CAPTURE_PR -cne '15' -or $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Native capture proof requires exact draft PR #15 on the disposable hosted Windows runner.'
+    }
+    $sourceHead = & git -C $PSScriptRoot rev-parse HEAD
+    if ($sourceHead -cne $env:SR_NATIVE_CAPTURE_HEAD) {
+        throw 'Native capture proof is not running the exact approved checkout.'
+    }
+    $trackedChanges = @(& git -C $PSScriptRoot status --porcelain --untracked-files=no)
+    if ($trackedChanges.Count -ne 0) {
+        throw 'Native capture proof requires a clean tracked checkout.'
+    }
+    Write-Host "Native capture proof source: $sourceHead"
 }
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
