@@ -80,6 +80,45 @@ internal static class SelectedFileContracts
         check((await SnapshotReader.ReadSelectedFileAsync(gzip)).Items.Count == 5,
             "gzip snapshot supported by content, not extension alone");
 
+        // v4.0.1 Save-SRSnapshot uses .json (not .json.gz) when DPAPI wraps
+        // gzip. Exercise the actual picker reader beside a synthetic legacy
+        // home, not just the catalog reader or an in-memory unprotect mock.
+        using (var legacy = new ScratchCopies())
+        {
+            string home = legacy.DirectoryPath;
+            string snapshots = Directory.CreateDirectory(Path.Combine(home, "snapshots")).FullName;
+            File.WriteAllText(Path.Combine(home, "installation.id"), "a8d35be4-7fd1-48f6-a0fe-558439b096d4");
+            File.WriteAllText(Path.Combine(home, "config.json"),
+                """{"compressSnapshots":true,"encryptSnapshots":true,"unknown":{"preserve":true}}""");
+            string compressed = Path.Combine(snapshots, "session-20251007-081500-000.json.gz");
+            File.Copy(gzip, compressed);
+            string wrapped = Path.Combine(snapshots, "session-20251007-081500-001.json");
+            byte[] payload = OperatingSystem.IsWindows()
+                ? ProtectedData.Protect(File.ReadAllBytes(compressed), "SessionRecovery.Snapshot.v1"u8.ToArray(),
+                    DataProtectionScope.CurrentUser)
+                : [1, 2, 3]; // A locked fixture, never an emulation of a successful DPAPI read.
+            File.WriteAllBytes(wrapped, [.."SRDP1"u8, ..payload]);
+            Dictionary<string, (DateTime, string)> SnapshotFiles() =>
+                Directory.EnumerateFiles(home, "*", SearchOption.AllDirectories)
+                    .ToDictionary(file => file, file => (File.GetLastWriteTimeUtc(file),
+                        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
+            var before = SnapshotFiles();
+            var protectedCopy = await SnapshotReader.ReadSelectedFileAsync(wrapped);
+            if (OperatingSystem.IsWindows())
+                check(protectedCopy.Status == SelectedSnapshotStatus.Ready &&
+                    protectedCopy.Items.SequenceEqual(selected.Items) &&
+                    workflow.InspectSelected(protectedCopy, true, true, default).Trust.Contains("Source unconfirmed"),
+                    "Windows: gzip under SRDP1 in a .json file opens read-only, matching adjacent ID never adopts it");
+            else
+                check(protectedCopy.Status == SelectedSnapshotStatus.Locked && !protectedCopy.CanReview,
+                    "without DPAPI, a locked .json capture has no plaintext fallback");
+            check((await SnapshotReader.ReadSelectedFileAsync(compressed)).Items.SequenceEqual(selected.Items),
+                "a valid neighboring v1 capture is independently reviewable after opening a protected file");
+            var current = SnapshotFiles();
+            check(current.Count == before.Count && before.All(p => current.TryGetValue(p.Key, out var value) &&
+                value == p.Value), "legacy ID, config and both captures retain their bytes and timestamps");
+        }
+
         string oversized = Path.Combine(fixture.DirectoryPath, "oversized.json");
         using (var output = File.Create(oversized)) output.SetLength(16 * 1024 * 1024 + 1);
         check((await SnapshotReader.ReadSelectedFileAsync(oversized)).Status == SelectedSnapshotStatus.TooLarge,

@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
+using System.Text.Json;
 using Accessibility;
 
 // Invoked solely by Verify-Installer on the isolated hosted fixture. SetupLdr's
@@ -31,7 +33,7 @@ internal static class HostedFinishSmoke
         if (!ok) throw new InvalidOperationException(reason);
     }
 
-    private static void Until(Process owner, string step, Func<bool> test)
+    private static void Until(Process owner, string step, Func<bool> test, Func<string>? describe = null)
     {
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed.TotalSeconds < 60)
@@ -41,7 +43,7 @@ internal static class HostedFinishSmoke
             catch (ElementNotAvailableException) { }
             Thread.Sleep(75);
         }
-        throw new TimeoutException(step);
+        throw new TimeoutException(describe is null ? step : step + ": " + describe());
     }
 
     internal static void Drive(int pid, bool arabic, bool launch)
@@ -54,42 +56,80 @@ internal static class HostedFinishSmoke
             "Wrong wizard process.");
         bool Owned(nint hwnd) => !process.HasExited && GetWindowThreadProcessId(hwnd, out var id) != 0 &&
             id == pid && IsWindowVisible(hwnd);
-        nint Find(nint parent, string type, string? caption = null)
+        List<nint> Windows(nint parent)
         {
-            List<nint> matches = [];
+            List<nint> handles = [];
             bool Inspect(nint hwnd, nint unused)
             {
-                if (!Owned(hwnd)) return true;
-                var text = new StringBuilder(256);
-                if (GetClassName(hwnd, text, text.Capacity) == 0 || text.ToString() != type) return true;
-                if (caption != null && (SendMessageTimeout(hwnd, 0x000D, (nuint)text.Capacity, text.Clear(),
-                    2, 1000, out _) == 0 || text.ToString().Replace("&", "") != caption)) return true;
-                matches.Add(hwnd);
+                if (Owned(hwnd)) handles.Add(hwnd);
                 return true;
             }
             if (parent == 0) EnumWindows(Inspect, 0);
             else EnumChildWindows(parent, Inspect, 0);
-            return matches.SingleOrDefault();
+            return handles;
         }
+        static string Class(nint hwnd)
+        {
+            var text = new StringBuilder(128);
+            return GetClassName(hwnd, text, text.Capacity) == 0 ? "" : text.ToString();
+        }
+        static string? Caption(nint hwnd)
+        {
+            var text = new StringBuilder(512);
+            return SendMessageTimeout(hwnd, 0x000D, (nuint)text.Capacity, text, 2, 1000, out _) == 0
+                ? null : text.ToString();
+        }
+        static string? ButtonLabel(nint hwnd)
+        {
+            var raw = Caption(hwnd);
+            // Also ignore RTL direction markers that have no display width.
+            return raw is null ? null : string.Concat(raw.Where(ch => ch != '&' &&
+                char.GetUnicodeCategory(ch) != UnicodeCategory.Format)).Trim();
+        }
+        static bool IsButton(nint hwnd) => Class(hwnd) is "TNewButton" or "Button";
         nint root = 0;
-        Until(process, "owned Setup wizard", () => (root = Find(0, "TWizardForm")) != 0);
-        void Click(string label)
+        nint FindChild(Func<nint, bool> match) => Windows(root).SingleOrDefault(match);
+        string Describe()
+        {
+            // All HWNDs come from the exact Setup.tmp process. Log structure,
+            // not Edit/capture contents or installer/account paths.
+            var forms = Windows(0).Take(8).Select(h => $"{Class(h)} enabled={IsWindowEnabled(h)}");
+            var controls = root == 0 ? [] : Windows(root);
+            var buttons = controls.Where(IsButton).Take(12).Select(h =>
+                $"{Class(h)} caption={JsonSerializer.Serialize(Caption(h))} enabled={IsWindowEnabled(h)}");
+            return $"locale={(arabic ? "ar" : "en")}; forms=[{string.Join(", ", forms)}]; " +
+                $"buttons=[{string.Join(", ", buttons)}]; child classes=[{string.Join(", ", controls.Select(Class).Distinct().Take(16))}]";
+        }
+        Until(process, "owned Setup wizard", () => (root = Windows(0).SingleOrDefault(
+            h => Class(h) == "TWizardForm")) != 0, Describe);
+        bool ButtonMatches(nint hwnd, string label) =>
+            Owned(hwnd) && IsButton(hwnd) && IsWindowEnabled(hwnd) && ButtonLabel(hwnd) == label;
+        void Click(string page, string label)
         {
             nint button = 0;
-            Until(process, "enabled " + label, () => Owned(root) &&
-                (button = Find(root, "TNewButton", label)) != 0 && IsWindowEnabled(button));
-            Require(Owned(button) && PostMessage(button, 0x00F5, 0, 0), "Could not post BM_CLICK.");
+            Until(process, $"{page}: enabled {label}", () => Owned(root) && IsWindowEnabled(root) &&
+                (button = FindChild(h => ButtonMatches(h, label))) != 0, Describe);
+            Require(ButtonMatches(button, label) && IsWindowEnabled(root) && PostMessage(button, 0x00F5, 0, 0),
+                $"{page}: could not click the exact enabled Setup button.");
         }
-        var next = arabic ? "التالي >" : "Next >";
-        Click(next);
-        Until(process, "installation directory page", () => Find(root, "TNewPathEdit") != 0);
-        Click(next);
-        Click(arabic ? "تثبيت" : "Install");
+        // Inno 7.1.1 SetActiveLanguage removes the legacy " >" suffix after
+        // parsing the .isl files. These are the runtime captions with the
+        // accelerator removed, not the literal messages in Default/Arabic.isl.
+        var next = arabic ? "التالي" : "Next";
+        Click("welcome", next);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var destination = Path.Combine(local, "Bilalmesk", "Session Recovery Preview");
+        Until(process, "installation directory page", () =>
+            FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
+                string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
+        Click("directory", next);
+        Click("ready", arabic ? "تثبيت" : "Install");
         var finish = arabic ? "إنهاء" : "Finish";
         var choice = arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
         nint list = 0;
-        Until(process, "launch checklist on Finish", () => Find(root, "TNewButton", finish) != 0 &&
-            (list = Find(root, "TNewCheckListBox")) != 0 && IsWindowEnabled(list));
+        Until(process, "launch checklist on Finish", () => FindChild(h => ButtonMatches(h, finish)) != 0 &&
+            (list = FindChild(h => Class(h) == "TNewCheckListBox")) != 0 &&
+            IsWindowEnabled(list), Describe);
 
         IAccessible Read()
         {
@@ -112,16 +152,16 @@ internal static class HostedFinishSmoke
             // Inno 7.1.1's MSAA implementation has no default action. Focus
             // only the single item and send Space to that exact HWND.
             Read().accSelect(3, 1); // TAKEFOCUS | TAKESELECTION
-            Until(process, "focused launch choice", () => ((int)Read().get_accState(1) & 4) != 0);
+            Until(process, "focused launch choice", () => ((int)Read().get_accState(1) & 4) != 0, Describe);
             Require(!Checked() && Owned(list) &&
                 PostMessage(list, 0x100, 0x20, 0x390001) &&
                 PostMessage(list, 0x101, 0x20, unchecked((nint)0xc0390001)), "Could not post Space.");
-            Until(process, "checked launch choice", Checked);
+            Until(process, "checked launch choice", Checked, Describe);
         }
         Require(Checked() == launch, "Incorrect launch choice.");
         Require(Process.GetProcessesByName("SessionRecovery.Preview").Length == 0,
             "Preview started before Finish.");
-        Click(finish);
+        Click("finished", finish);
         Require(process.WaitForExit(30000) && process.ExitCode == 0, "Wizard did not exit cleanly.");
     }
 
