@@ -10,7 +10,9 @@ yourself before reinstalling. Setup will not move or delete those files.
 
 The normal Welcome, location, review, progress and finish steps use Inno's
 modern wizard in system light/dark, in English or Arabic (RTL).
-Finish never launches the app. Start gets one preview-specific shortcut. No
+The final screen offers **Launch Session Recovery Preview**. It is unchecked by
+default and absent in silent installation. Selecting it starts the installed
+preview when you choose **Finish**. Start gets one preview-specific shortcut. No
 background tasks, tray, updater, file associations or recovery actions are added.
 
 **Remove:** close the preview, then select **Session Recovery Preview** in
@@ -86,8 +88,12 @@ not a dedicated standard-user-account or real installed-data migration test.
 The generated Setup.exe stays in runner temp storage and is never uploaded.
 
 On another clean VM snapshot, do an interactive run in each language. Cancel
-before Install, review location, install, verify no launch, decline removal
-once in Apps, then confirm it. Test keyboard-only operation, light/dark/high
+before Install, review the location, install, and leave the launch option
+unchecked: **Finish** must not start the app. From a fresh snapshot, repeat with
+the option checked: **Finish** must open the installed preview once on Home,
+without starting the stable app or changing its data. Verify a silent install
+still opens nothing. Decline removal once in Apps, then confirm it.
+Test keyboard-only operation, light/dark/high
 contrast and 100%, 150%, 200%, 250%, including a compact desktop at each scale.
 Claims about Windows builds or polish depend on those gates; Linux cannot
 execute the WinUI XAML compiler or Inno compiler.

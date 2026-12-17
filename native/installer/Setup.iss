@@ -48,15 +48,17 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [Messages]
 en.WelcomeLabel2=Install the preview for this Windows account. It works alongside the current Session Recovery and does not read or change your saved sessions.%n%nNo background task is installed, and the preview will not open automatically.
-en.FinishedLabel=The preview is installed. You can open it from Start when you’re ready, or remove it from Settings > Apps. The current Session Recovery and your saved data were not changed.
+en.FinishedLabel=The preview is installed. Select the launch option below to open it now, or open it later from Start. The current Session Recovery and your saved data were not changed.
 en.ConfirmUninstall=Remove %1 and its Start menu shortcut? The current Session Recovery, saved sessions, settings and exported files will be kept.
 en.UninstalledAll=%1 was removed. Data and exported files were kept.
 ar.WelcomeLabel2=ثبّت المعاينة لحساب Windows الحالي. تعمل بجانب تطبيق استعادة الجلسة الحالي ولا تقرأ جلساتك المحفوظة أو تغيّرها.%n%nلن يتم تثبيت أي مهمة في الخلفية، ولن تُفتح المعاينة تلقائيًا.
-ar.FinishedLabel=تم تثبيت المعاينة. يمكنك فتحها من قائمة ابدأ، أو إزالتها من الإعدادات > التطبيقات. لم يتغيّر تطبيق استعادة الجلسة الحالي أو بياناتك المحفوظة.
+ar.FinishedLabel=تم تثبيت المعاينة. حدّد خيار التشغيل أدناه لفتحها الآن، أو افتحها لاحقًا من قائمة ابدأ. لم يتغيّر تطبيق استعادة الجلسة الحالي أو بياناتك المحفوظة.
 ar.ConfirmUninstall=هل تريد إزالة %1 واختصارها في قائمة ابدأ؟ سيبقى تطبيق استعادة الجلسة الحالي والجلسات المحفوظة والإعدادات والملفات المصدّرة.
 ar.UninstalledAll=تمت إزالة %1. تم الاحتفاظ بالبيانات والملفات المصدّرة.
 
 [CustomMessages]
+en.LaunchPreview=Launch Session Recovery Preview
+ar.LaunchPreview=تشغيل معاينة استعادة الجلسة
 en.UnsafePreviewLocation=Setup or removal cannot continue because the preview folder was changed or includes a link. No preview files were changed.
 en.PreviewLocationInUse=The preview folder already contains files. If a preview is installed, remove it in Settings > Apps. Move any remaining files to another folder before installing again.
 ar.UnsafePreviewLocation=يتعذر متابعة التثبيت أو الإزالة لأن مجلد المعاينة تغيّر أو يحتوي على رابط. لم تتغيّر ملفات المعاينة.
@@ -68,6 +70,10 @@ ar.PreviewLocationInUse=يحتوي مجلد المعاينة على ملفات. 
 
 [Icons]
 Name: "{userprograms}\Session Recovery Preview"; Filename: "{app}\{#PreviewExe}"; WorkingDir: "{app}"
+
+[Run]
+; Explicit finish-page choice. Silent installs must never start the preview.
+Filename: "{app}\{#PreviewExe}"; Description: "{cm:LaunchPreview}"; WorkingDir: "{app}"; Flags: postinstall unchecked skipifsilent nowait runasoriginaluser
 
 [Code]
 const

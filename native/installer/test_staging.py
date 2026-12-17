@@ -94,10 +94,28 @@ class StagingContract(unittest.TestCase):
             self.assertFalse(build.safe_name(bad), bad)
         self.assertTrue(build.safe_name("Microsoft.UI.Xaml.dll"))
 
+    def test_finish_launch_is_explicit_and_targets_only_installed_preview(self):
+        source = (Path(__file__).parent / "Setup.iss").read_text(encoding="utf-8-sig")
+        sections = source.split("[Run]\n")
+        self.assertEqual(len(sections), 2, "require exactly one [Run] section")
+        body = sections[1].split("\n[", 1)[0]
+        entries = [line.strip() for line in body.splitlines()
+                   if line.strip() and not line.lstrip().startswith(";")]
+        self.assertEqual(len(entries), 1)
+        fields = dict(tuple(item.strip().split(":", 1)) for item in entries[0].split(";"))
+        self.assertEqual(set(fields), {"Filename", "Description", "WorkingDir", "Flags"})
+        self.assertEqual(fields["Filename"].strip(), r'"{app}\{#PreviewExe}"')
+        self.assertEqual(fields["WorkingDir"].strip(), '"{app}"')
+        self.assertEqual(fields["Description"].strip(), '"{cm:LaunchPreview}"')
+        self.assertEqual(set(fields["Flags"].split()),
+                         {"postinstall", "unchecked", "skipifsilent", "nowait", "runasoriginaluser"})
+        for language in ("en", "ar"):
+            self.assertIn(f"\n{language}.LaunchPreview=", source)
+
     def test_inno_ownership_contract(self):
         source = (Path(__file__).parent / "Setup.iss").read_text(encoding="utf-8-sig")
         self.assertNotIn("WizardResizable=", source)
-        for section in ("[Run]", "[UninstallRun]", "[UninstallDelete]", "[InstallDelete]", "[Registry]"):
+        for section in ("[UninstallRun]", "[UninstallDelete]", "[InstallDelete]", "[Registry]"):
             self.assertNotIn(section, source)
         for line in (
             "AppId={{4B746EB3-A4AE-4A38-8B33-EB20C67C9543}",
