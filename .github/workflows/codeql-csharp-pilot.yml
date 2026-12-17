@@ -67,22 +67,28 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $sarif = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'sr-pilot-sarif') -Filter '*.sarif' -File)
-          if ($sarif.Count -eq 0) { throw 'No local CodeQL SARIF was produced.' }
-          $values = [System.Collections.Generic.List[string]]::new()
-          foreach ($file in $sarif) {
-            $doc = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 100
-            foreach ($note in $doc.runs.invocations.toolExecutionNotifications) {
-              $msg = [string]$note.message.text + ' ' + [string]$note.message.markdown
-              foreach ($label in @('calls with call target', 'expressions with known type')) {
-                $pattern = [regex]::Escape($label) + '\s*:\s*(\d+(?:\.\d+)?)\s*%'
-                $match = [regex]::Match($msg, $pattern, 'IgnoreCase')
-                if ($match.Success) { $values.Add("$label : $($match.Groups[1].Value)%") }
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cli = Join-Path $env:CODEQL_DIST 'codeql.exe'
+          $database = $env:CODEQL_EXTRACTOR_CSHARP_WIP_DATABASE
+          $metric = Join-Path $database 'results\codeql\csharp-queries\Telemetry\ExtractorInformation.bqrs'
+          if (-not (Test-Path -LiteralPath $metric -PathType Leaf)) {
+            throw 'The C# extraction telemetry query result was not retained locally.'
+          }
+          $csv = Join-Path $env:RUNNER_TEMP 'sr-csharp-aggregate-metrics.csv'
+          $wanted = '^(?:(?:number|percentage) of )?(calls with (?:call target|missing call target)|expressions with (?:known|unknown) type)$'
+          $numeric = '^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$'
+          try {
+            & $cli bqrs decode --format=csv "--output=$csv" -- $metric
+            $rows = @(Import-Csv -LiteralPath $csv)
+            $selected = @($rows | Where-Object { $_.key -match $wanted -and $_.value -match $numeric })
+            foreach ($label in @('calls with call target', 'expressions with known type')) {
+              if (-not ($selected.key -contains "Percentage of $label")) {
+                throw "Expected extraction percentage was not found for $label."
               }
             }
-          }
-          if ($values.Count -gt 0) {
-            $values | Sort-Object -Unique | Write-Host
-          } else {
-            Write-Host 'These two percentages were not present in local SARIF notifications.'
+            foreach ($row in ($selected | Sort-Object key -Unique)) {
+              Write-Host ("C# extraction metric: {0} = {1}" -f $row.key, $row.value)
+            }
+          } finally {
+            Remove-Item -LiteralPath $csv -Force -ErrorAction SilentlyContinue
           }
