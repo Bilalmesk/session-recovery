@@ -30,12 +30,23 @@ host misses an interval, the next wake handles at most one eligible attempt.
 
 ## Host contract before enabling
 
-1. Supply a native current-user, current-preview-profile **nonblocking
-   exclusive lease** and reuse that same ownership gate in every native
-   automatic or competing manual capture lane. The interface alone is not an
-   OS mutex. Distinguish it from the lower-level atomic writer/file lock so
-   acquiring the outer lease cannot deadlock publication. Never fall back
-   to uncoordinated writes when a lease is unavailable.
+1. Bind `LocalCaptureStore.CreateCheckpointWriteLease()` for the verified
+   fixed local current-user preview store, and use that same outer gate in
+   every native automatic or competing manual capture lane before enabling
+   either lane together. Creating the adapter is inert. On an acquisition it
+   attempts one exclusive open of the empty `.checkpoint-writer.lock`; the
+   distinct inner `.capture.lock` still owns admission and publication.
+   A Windows sharing violation or a Linux would-block returns Busy. Other
+   failures and unsupported platforms block capture, not permission to write.
+   Linux explicitly verifies a nonblocking `flock` instead of relying on
+   optional runtime file locking. The marker is never truncated, filled with
+   a PID, or removed on release; closing the acquired OS handle ends ownership,
+   including process exit. Don't use this for remote storage or remove/replace
+   the marker while writers are running. A token already canceled on entry leaves no files. Cancellation during
+   acquisition may leave the empty directory or lock marker, but releases any
+   handle and does not start collection. Once a writer starts, cancellation does not release
+   ownership until the writer returns. No host or manual screen is wired to
+   the outer lease yet.
 2. Supply a writer bound to the approved scope and the existing protected
    store. It must respect the token before discovery and before publication,
    return `Saved` only for a verified published record, and report `Unchanged`
@@ -74,6 +85,6 @@ clock/timer, synthetic results and a test-only shared lease. It covers quiet and
 maximum delays, clock jumps, long pauses, no catch-up, cancellation while
 busy, late successful publication, shared lease contention, bounded retry,
 unknown outcomes and explicit reconciliation. It does not verify a real
-Windows user-level lease, suspend/resume events, tray ownership, protected
-capture under contention, or background behavior. Do not enable automatic
+Windows user-level lease behavior in the Linux run, suspend/resume events,
+tray ownership, real DPAPI capture under contention, or background behavior. Do not enable automatic
 capture or promise those things on this test alone.

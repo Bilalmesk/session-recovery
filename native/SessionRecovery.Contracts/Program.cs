@@ -201,7 +201,7 @@ try
     RestoreReceiptContracts.Run(Check);
     OwnedWindowContracts.Run(Check);
     await LocalCaptureContracts.RunAsync(root, Check);
-    await AutomaticCheckpointContracts.RunAsync(Check);
+    await AutomaticCheckpointContracts.RunAsync(root, Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);

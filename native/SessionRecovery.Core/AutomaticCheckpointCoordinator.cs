@@ -20,7 +20,10 @@ public sealed record AutomaticCheckpointStatus(CheckpointMode Mode, bool WorkInF
 /// <summary>Must coordinate all writers for the current user and preview store. Never wait or bypass another owner.</summary>
 public interface ICheckpointWriteLease
 {
-    IDisposable? TryAcquire();
+    /// <summary>
+    /// Returns an owned lease, or null only for contention. Throws on cancellation or unavailable storage.
+    /// </summary>
+    IDisposable? TryAcquire(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -259,7 +262,7 @@ public sealed class AutomaticCheckpointCoordinator
         try
         {
             work.Token.ThrowIfCancellationRequested();
-            lease = _leases.TryAcquire();
+            lease = _leases.TryAcquire(work.Token);
             // An asynchronous cancel or config change may arrive while taking
             // the lease. Never call the collector after observing one.
             lock (_gate)

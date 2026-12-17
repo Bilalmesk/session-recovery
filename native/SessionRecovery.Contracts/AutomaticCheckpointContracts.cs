@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using SessionRecovery.Core;
 
 internal static class AutomaticCheckpointContracts
@@ -5,8 +6,9 @@ internal static class AutomaticCheckpointContracts
     private static readonly AutomaticCheckpointPolicy Periodic = new() { Enabled = true };
     private static readonly AutomaticCheckpointPolicy Events = Periodic with { WorkspaceEvents = true };
 
-    internal static async Task RunAsync(Action<bool, string> check)
+    internal static async Task RunAsync(string scratch, Action<bool, string> check)
     {
+        await RealStoreLeaseAsync(scratch, check);
         var clock = new FixtureClock();
         var lease = new Lease();
         var store = new Recorder();
@@ -254,6 +256,109 @@ internal static class AutomaticCheckpointContracts
         full.Stop();
     }
 
+    private static async Task RealStoreLeaseAsync(string scratch, Action<bool, string> check)
+    {
+        FileCheckpointWriteLease.RequireSupportedPlatform(OSPlatform.Windows);
+        FileCheckpointWriteLease.RequireSupportedPlatform(OSPlatform.Linux);
+        try
+        {
+            FileCheckpointWriteLease.RequireSupportedPlatform(OSPlatform.FreeBSD);
+            check(false, "unknown lease platform fails closed");
+        }
+        catch (PlatformNotSupportedException) { check(true, "unknown lease platform fails closed"); }
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
+
+        string home = Path.Combine(scratch, "checkpoint-writer");
+        var store = new LocalCaptureStore(home, XorFixtureFrame, XorFixtureFrame);
+        var lease = store.CreateCheckpointWriteLease();
+        var peer = new LocalCaptureStore(Path.Combine(scratch, ".", "checkpoint-writer"),
+            XorFixtureFrame, XorFixtureFrame).CreateCheckpointWriteLease();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        try { lease.TryAcquire(cancellation.Token); check(false, "lease rejects pre-cancelled callers"); }
+        catch (OperationCanceledException ex) { check(ex.CancellationToken == cancellation.Token, "lease preserves cancellation"); }
+        check(!Directory.Exists(home), "lease factory and refused pre-cancel do not create a directory");
+
+        var clock = new FixtureClock();
+        var writer = new Recorder();
+        var coordinator = new AutomaticCheckpointCoordinator(clock, peer, writer);
+        coordinator.SetSession(CheckpointSession.Ready);
+        coordinator.SetPolicy(Periodic);
+        clock.Advance(180);
+        string sentinel = Path.Combine(home, ".checkpoint-writer.lock");
+        using (var hold = lease.TryAcquire())
+        {
+            check(hold is not null && !File.Exists(Path.Combine(home, ".capture.lock")),
+                "outer ownership does not take or create the capture writer lock");
+            using var other = peer.TryAcquire();
+            check(other is null && lease.TryAcquire() is null, "same store path and same instance cannot borrow twice");
+            var separate = new LocalCaptureStore(Path.Combine(scratch, "another-checkpoint-writer"),
+                XorFixtureFrame, XorFixtureFrame).CreateCheckpointWriteLease();
+            using var separateHold = separate.TryAcquire();
+            check(separateHold is not null, "different preview store is not blocked by this lease");
+            var busy = await coordinator.WakeAsync();
+            check(busy.LastResult == CheckpointResult.LeaseBusy && writer.Count == 0 && busy.LastSavedAt is null,
+                "real busy lease is retryable contention, not publication or failure");
+        }
+        check(File.Exists(sentinel) && new FileInfo(sentinel).Length == 0,
+            "release does not delete, populate or replace the persistent gate");
+
+        writer.Next = (_, token) =>
+        {
+            var recorded = store.SaveAutomatic([new(LocalCaptureTargetKind.Folder, @"C:\Fictional\Checkpoint")],
+                clock.GetUtcNow(), token);
+            return ValueTask.FromResult(recorded is LocalCaptureStore.AutomaticSaveResult.Published saved &&
+                store.Read(saved.Snapshot.Id, saved.Snapshot.SourceSha256) is not null
+                ? CheckpointResult.Saved : CheckpointResult.Unknown);
+        };
+        clock.Advance(30);
+        var beforeFailure = await coordinator.WakeAsync();
+        check(beforeFailure.LastReason == CheckpointReason.Retry && beforeFailure.LastResult == CheckpointResult.Saved &&
+            writer.Count == 1 && store.List().Count == 1 && File.Exists(Path.Combine(home, ".capture.lock")),
+            "held outer ownership allows a verified protected-store fixture publish under the separate inner gate");
+
+        using var afterAcquire = new CancellationTokenSource();
+        var cancelledWriter = new Recorder();
+        var cancelled = new AutomaticCheckpointCoordinator(clock, new CancelOnAcquire(peer, afterAcquire), cancelledWriter);
+        cancelled.SetSession(CheckpointSession.Ready);
+        cancelled.SetPolicy(Periodic);
+        clock.Advance(180);
+        var stopped = await cancelled.WakeAsync(afterAcquire.Token);
+        check(stopped.LastResult == CheckpointResult.Cancelled && !stopped.WorkInFlight && cancelledWriter.Count == 0,
+            "cancellation as the real lease is obtained never reaches the writer");
+        using (var again = lease.TryAcquire())
+            check(again is not null, "post-acquisition cancellation releases the actual store lease");
+
+        File.WriteAllText(sentinel, "unknown non-empty file");
+        var blocked = await coordinator.WakeAsync();
+        check(blocked.LastResult == CheckpointResult.Blocked && blocked.LastSavedAt == beforeFailure.LastSavedAt &&
+            !blocked.WorkInFlight && blocked.CheckAgainIn == TimeSpan.FromMinutes(3) &&
+            writer.Count == 1 && File.ReadAllText(sentinel) == "unknown non-empty file",
+            "invalid marker fails closed, preserves existing bytes and does not masquerade as Busy");
+
+        if (OperatingSystem.IsLinux())
+        {
+            var linked = Path.Combine(scratch, "linked-checkpoint-writer");
+            Directory.CreateDirectory(linked);
+            File.CreateSymbolicLink(Path.Combine(linked, ".checkpoint-writer.lock"), sentinel);
+            var linkedLease = new LocalCaptureStore(linked, XorFixtureFrame, XorFixtureFrame).CreateCheckpointWriteLease();
+            try { linkedLease.TryAcquire(); check(false, "reject a linked marker"); }
+            catch (IOException) { check(File.ReadAllText(sentinel) == "unknown non-empty file", "linked marker leaves its target untouched"); }
+        }
+    }
+
+    private static byte[] XorFixtureFrame(byte[] bytes) => bytes.Select(b => (byte)(b ^ 0xa5)).ToArray();
+
+    private sealed class CancelOnAcquire(ICheckpointWriteLease inner, CancellationTokenSource source) : ICheckpointWriteLease
+    {
+        public IDisposable? TryAcquire(CancellationToken cancellationToken = default)
+        {
+            var held = inner.TryAcquire(cancellationToken);
+            source.Cancel();
+            return held;
+        }
+    }
+
     private static async Task<CheckpointResult> AwaitCancellation(CancellationToken token)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, token);
@@ -264,8 +369,9 @@ internal static class AutomaticCheckpointContracts
     {
         internal bool Held;
         internal int Attempts;
-        public IDisposable? TryAcquire()
+        public IDisposable? TryAcquire(CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Attempts++;
             if (Held) return null;
             Held = true;

@@ -113,6 +113,11 @@ public sealed class LocalCaptureStore
     internal LocalCaptureStore(string root, Func<byte[], byte[]> seal, Func<byte[], byte[]?> open) =>
         (this.root, this.seal, this.open) = (Path.GetFullPath(root), seal, open);
 
+    /// <summary>
+    /// An outer writer gate for this verified local preview store. Creating the adapter does not acquire it.
+    /// </summary>
+    public ICheckpointWriteLease CreateCheckpointWriteLease() => new FileCheckpointWriteLease(root);
+
     private static string Name(Guid id) => $"capture-{id:N}.srse";
 
     /// <summary>Lists bounded, path-free summaries; damaged records are not hidden or erased.</summary>
