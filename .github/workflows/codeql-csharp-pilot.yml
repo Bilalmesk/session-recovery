@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [none, manual]
+        mode: [none]
     steps:
       - name: Check out the same C# revision for both modes
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -34,42 +34,36 @@ jobs:
         with:
           dotnet-version: '10.0.405'
       - name: Initialize C# extraction
+        id: initialize
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: csharp
           build-mode: ${{ matrix.mode }}
           dependency-caching: 'off'
-      - name: Build WinUI with x64 Visual Studio MSBuild
-        if: matrix.mode == 'manual'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\amd64\MSBuild.exe' | Select-Object -First 1
-          if (-not $msbuild -or -not (Test-Path -LiteralPath $msbuild -PathType Leaf)) {
-            throw 'The x64 Visual Studio MSBuild executable is required.'
-          }
-          $project = 'native/SessionRecovery.Preview/SessionRecovery.Preview.csproj'
-          $destination = Join-Path $env:RUNNER_TEMP 'sr-pilot-winui'
-          dotnet restore $project --locked-mode
-          & $msbuild $project /nologo /m:1 /nr:false /v:minimal /t:Publish /p:Configuration=Release "/p:PublishDir=$destination"
-          if (-not (Test-Path (Join-Path $destination 'SessionRecovery.Preview.exe') -PathType Leaf)) {
-            throw 'The WinUI publish did not produce the executable.'
-          }
+          tools: linked
       - name: Analyze without publishing SARIF or databases
+        id: analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           upload: never
           upload-database: false
           output: ${{ runner.temp }}/sr-pilot-sarif
       - name: Report aggregate extraction diagnostics only
+        env:
+          PILOT_CODEQL_EXE: ${{ steps.initialize.outputs.codeql-path }}
+          PILOT_DB_LOCATIONS: ${{ steps.analyze.outputs.db-locations }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $cli = Join-Path $env:CODEQL_DIST 'codeql.exe'
-          $database = $env:CODEQL_EXTRACTOR_CSHARP_WIP_DATABASE
+          $cli = $env:PILOT_CODEQL_EXE
+          if (-not $cli -or -not (Test-Path -LiteralPath $cli -PathType Leaf)) {
+            throw 'The CodeQL init step did not expose a valid binary path.'
+          }
+          $versions = & $cli version --format=json | ConvertFrom-Json
+          if ($versions.version -ne '2.27.7') { throw 'The CLI differs from the manual baseline.' }
+          $database = ($env:PILOT_DB_LOCATIONS | ConvertFrom-Json).csharp
+          if (-not $database) { throw 'Analyze did not report a C# database location.' }
           $metric = Join-Path $database 'results\codeql\csharp-queries\Telemetry\ExtractorInformation.bqrs'
           if (-not (Test-Path -LiteralPath $metric -PathType Leaf)) {
             throw 'The C# extraction telemetry query result was not retained locally.'
