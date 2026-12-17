@@ -12,6 +12,8 @@ param(
     [switch]$ControlledWindowsRestore,
     [switch]$OwnedWindowLayout,
     [switch]$LocalCapture,
+    # Explicit disposable, standard-user Windows lab only; not called by hosted CI.
+    [switch]$LocalCaptureLaunch,
     [ValidateSet(2000, 10000)]
     [int[]]$StudioRows = @(2000, 10000)
 )
@@ -63,13 +65,42 @@ if ($LocalCapture) {
         $env:SR_NATIVE_CAPTURE_PR -cne '15' -or $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
         throw 'Native capture proof requires exact draft PR #15 on the disposable hosted Windows runner.'
     }
+}
+if ($LocalCaptureLaunch) {
+    if ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or -not [Environment]::Is64BitProcess -or
+        $LocalCapture -or $HostedDocImages -or $StudioBenchmark -or $StudioCompareOnly -or
+        $SelectedSnapshotFile -or $OwnedWindowLayout -or $ControlledWindowsRestore) {
+        throw 'Native launch proof requires 64-bit WindowsDesktop without other fixtures.'
+    }
+    if (-not [string]::IsNullOrEmpty($env:GITHUB_ACTIONS) -or
+        -not [string]::IsNullOrEmpty($env:RUNNER_ENVIRONMENT) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_REPOSITORY) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_EVENT_NAME) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_REF)) {
+        throw 'Native launch proof is not enabled on hosted CI. Use a disposable Windows test VM.'
+    }
+    if ($env:SR_NATIVE_CAPTURE_LAB -cne '1' -or $env:SR_NATIVE_CAPTURE_PR -cne '15' -or
+        $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'The launch proof requires explicit lab opt-in and the exact PR #15 revision.'
+    }
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        if ([System.Security.Principal.WindowsPrincipal]::new($identity).IsInRole(
+            [System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The native launch proof requires a non-administrator Windows user. No launch test ran.'
+        }
+    } finally {
+        $identity.Dispose()
+    }
+}
+if ($LocalCapture -or $LocalCaptureLaunch) {
     $sourceHead = & git -C $PSScriptRoot rev-parse HEAD
     if ($sourceHead -cne $env:SR_NATIVE_CAPTURE_HEAD) {
         throw 'Native capture proof is not running the exact approved checkout.'
     }
-    $trackedChanges = @(& git -C $PSScriptRoot status --porcelain --untracked-files=no)
-    if ($trackedChanges.Count -ne 0) {
-        throw 'Native capture proof requires a clean tracked checkout.'
+    $changes = @(& git -C $PSScriptRoot status --porcelain --untracked-files=all)
+    if ($changes.Count -ne 0) {
+        throw 'Native capture proof requires a clean checkout.'
     }
     Write-Host "Native capture proof source: $sourceHead"
 }
@@ -194,6 +225,9 @@ try {
     }
     if ($LocalCapture) {
         & $smoke --local-capture-fixture
+    }
+    if ($LocalCaptureLaunch) {
+        & $smoke --local-capture-launch-fixture
     }
     if ($ControlledWindowsRestore) {
         $fixture = Join-Path $PSScriptRoot 'SessionRecovery.Contracts/bin/Release/net10.0/SessionRecovery.Contracts.exe'

@@ -5,6 +5,12 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Automation;
 
+if (LocalCaptureLaunchSmoke.IsFixtureExecutable)
+{
+    LocalCaptureLaunchSmoke.OpenOwnedWindow(args);
+    return;
+}
+
 if (args is ["--hosted-wizard", var wizardId, "en" or "ar", "checked" or "unchecked"])
 {
     HostedFinishSmoke.Drive(int.Parse(wizardId), args[2] == "ar", args[3] == "checked");
@@ -24,6 +30,7 @@ if (args is ["--local-capture-owned-window"])
     return;
 }
 bool localCaptureFixture = args is ["--local-capture-fixture"];
+bool localCaptureLaunchFixture = args is ["--local-capture-launch-fixture"];
 bool ownedLayoutFixture = args is ["--owned-layout-fixture"];
 bool selectedFileFixture = args is ["--selected-file-fixture"];
 bool fromDisposableInstaller = args is ["--hosted-installed-preview"];
@@ -37,7 +44,7 @@ int benchRows = args switch
 string? docsImageDirectory = args switch
 {
     [] => null,
-    _ when benchRows != 0 || fromDisposableInstaller || selectedFileFixture || ownedLayoutFixture || localCaptureFixture => null,
+    _ when benchRows != 0 || fromDisposableInstaller || selectedFileFixture || ownedLayoutFixture || localCaptureFixture || localCaptureLaunchFixture => null,
     ["--doc-images", var path] when Path.IsPathFullyQualified(path) && Directory.Exists(path) &&
         !Directory.EnumerateFileSystemEntries(path).Any() => path,
     _ => throw new ArgumentException("Documentation images require a new, empty absolute output folder.")
@@ -48,6 +55,12 @@ var samples = Path.Combine(directory, "Samples");
 string Fingerprints() => string.Join(";", Directory.EnumerateFiles(samples).Order().Select(file =>
     Path.GetFileName(file) + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))));
 var before = Fingerprints();
+if (localCaptureLaunchFixture)
+{
+    LocalCaptureLaunchSmoke.Verify(exe, directory);
+    if (before != Fingerprints()) throw new InvalidOperationException("Native restore changed bundled samples.");
+    return;
+}
 if (localCaptureFixture)
 {
     LocalCaptureSmoke.Verify(exe, directory);
