@@ -3,7 +3,7 @@ using System.IO;
 
 internal static class HostedInstallScope
 {
-    internal static string Require()
+    internal static void RequireHost()
     {
         static string? Get(string name) => Environment.GetEnvironmentVariable(name);
         if (!OperatingSystem.IsWindows() || !Environment.UserInteractive ||
@@ -16,7 +16,11 @@ internal static class HostedInstallScope
         using var current = Process.GetCurrentProcess();
         if (current.SessionId == 0)
             throw new InvalidOperationException("The installed preview must run on an interactive desktop.");
+    }
 
+    internal static string Require()
+    {
+        RequireHost();
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(local) || !Path.IsPathFullyQualified(local))
             throw new InvalidOperationException("Missing disposable local app-data root.");

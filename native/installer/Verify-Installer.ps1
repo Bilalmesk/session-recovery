@@ -95,7 +95,22 @@ finally {
 }
 
 Write-Host 'PASS: custom destination and legacy redirection were refused before writing any payload.'
+# Count starts, including processes that exit before inspecting the desktop.
+# Keep the same observer across the silent negative and interactive positives.
+$observer = "sr-finish-$([guid]::NewGuid())"
+function Get-PreviewStarts {
+    @(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.SourceEventArgs.NewEvent.ProcessID })
+}
+if ($HostedSmokeHarness) {
+    Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.Preview.exe'" -SourceIdentifier $observer | Out-Null
+}
+try {
 $result = Run-Setup $setupExe ($argsIn + @("/LOG=$testRoot\install.log"))
+if ($HostedSmokeHarness) {
+    Start-Sleep -Seconds 3
+    Assert (@(Get-PreviewStarts).Count -eq 0) 'Silent Setup started a preview process.'
+}
 Assert ($result -eq 0) "Setup failed: exit $result"
 Assert (Test-Path -LiteralPath $exe -PathType Leaf) 'The preview app was not installed.'
 Assert (Test-Path -LiteralPath $shortcut -PathType Leaf) 'The standalone preview shortcut is missing.'
@@ -178,3 +193,73 @@ Assert ((Get-FileHash -LiteralPath $legacySentinel).Hash -eq $legacyHash) 'Legac
 Assert ((Get-FileHash -LiteralPath $dataSentinel).Hash -eq $dataHash) 'Separate preview data changed.'
 Assert ((Get-FileHash -LiteralPath $exportSentinel).Hash -eq $exportHash) 'A file not installed by Setup was removed or changed.'
 Write-Host "PASS: per-user synthetic preview installation, redirected path refusal, Apps removal and retained data. Logs: $testRoot"
+
+if ($HostedSmokeHarness) {
+    # The retained export was proved above. Move only this exact test-owned
+    # sentinel, so subsequent Setup runs start with an empty destination.
+    $kept = Join-Path $testRoot 'retained-export.srkit'
+    [IO.File]::Move($exportSentinel, $kept)
+    # The earlier installed smoke intentionally opened the preview once per
+    # language. Fail closed if the trace missed those positive controls.
+    $prior = 2
+    Assert (@(Get-PreviewStarts).Count -eq $prior) 'The process observer did not see exactly two smoke launches.'
+    foreach ($language in @('en', 'ar')) {
+        foreach ($choice in @('unchecked', 'checked')) {
+            $case = "$language-$choice"
+            Assert (-not (Test-Path -LiteralPath $appReg)) 'Apps entry persisted between Finish cases.'
+            Assert ($null -eq (Get-Process -Name SessionRecovery.Preview -ErrorAction SilentlyContinue)) 'Preview still running.'
+            Assert (@(Get-PreviewStarts).Count -eq $prior) 'Unexpected start between Finish cases.'
+            $start = [Diagnostics.ProcessStartInfo]::new($setupExe)
+            $start.UseShellExecute = $false
+            foreach ($arg in @('/SP-', '/NORESTART', "/LANG=$language", "/LOG=$testRoot\$case.log")) {
+                $start.ArgumentList.Add($arg)
+            }
+            $loader = [Diagnostics.Process]::Start($start)
+            try {
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                do {
+                    Assert (-not $loader.HasExited) 'Setup loader exited before showing the wizard.'
+                    $children = @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($loader.Id) AND Name='Setup.tmp'")
+                    if ($children.Count -gt 0) { break }
+                    Start-Sleep -Milliseconds 150
+                } while ($timer.Elapsed.TotalSeconds -lt 30)
+                Assert ($children.Count -eq 1 -and $children[0].SessionId -eq $loader.SessionId) 'Missing unique direct Setup.tmp wizard child.'
+                & $harness.FullName --hosted-wizard $children[0].ProcessId $language $choice
+                Assert ($LASTEXITCODE -eq 0) 'Hosted Finish wizard failed.'
+                Assert ($loader.WaitForExit(30000) -and $loader.ExitCode -eq 0) 'Setup loader failed to exit cleanly.'
+            }
+            finally { $loader.Dispose() }
+            Start-Sleep -Seconds 5
+            $starts = @(Get-PreviewStarts)
+            $wanted = $prior + [int]($choice -eq 'checked')
+            Assert ($starts.Count -eq $wanted) "Unexpected preview start count for $case."
+            if ($choice -eq 'checked') {
+                & $harness.FullName --hosted-launched-home $starts[-1]
+                Assert ($LASTEXITCODE -eq 0) 'Finish did not open exactly the installed preview Home.'
+            }
+            Assert ($null -eq (Get-Process -Name SessionRecovery.Preview -ErrorAction SilentlyContinue)) 'Preview did not exit.'
+            Assert ((Get-FileHash -LiteralPath $exe).Hash -eq (Get-FileHash -LiteralPath (Join-Path $expectedRoot 'SessionRecovery.Preview.exe')).Hash) 'Wrong installed preview image.'
+            Assert ((Get-ItemPropertyValue -LiteralPath $appReg -Name UninstallString) -eq $registered) 'Uninstaller registration changed.'
+            Assert (-not (Test-PathAttribute $uninstaller ReparsePoint)) 'Unexpected uninstaller link.'
+            $result = Run-Setup $uninstaller ($argsOut + @("/LOG=$testRoot\remove-$case.log"))
+            Assert ($result -eq 0 -and -not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $shortcut) -and
+                -not (Test-Path -LiteralPath $appReg)) 'Finish fixture uninstall failed.'
+            Assert (@(Get-PreviewStarts).Count -eq $wanted) 'An extra launch was observed during cleanup.'
+            Assert ((Get-FileHash -LiteralPath $legacySentinel).Hash -eq $legacyHash -and
+                (Get-FileHash -LiteralPath $dataSentinel).Hash -eq $dataHash -and
+                (Get-FileHash -LiteralPath $kept).Hash -eq $exportHash -and
+                @(Get-ChildItem -LiteralPath $legacy -Force).Count -eq 1 -and
+                @(Get-ChildItem -LiteralPath $previewData -Force).Count -eq 1 -and
+                -not (Test-Path -LiteralPath $legacyKey)) 'Fixture data changed during interactive testing.'
+            Write-Host "PASS: localized Finish $case; observed $($wanted - $prior) preview start(s), successful removal and retained data."
+            $prior = $wanted
+        }
+    }
+}
+}
+finally {
+    if ($HostedSmokeHarness) {
+        Unregister-Event -SourceIdentifier $observer
+        Remove-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue
+    }
+}

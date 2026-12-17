@@ -5,6 +5,17 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Automation;
 
+if (args is ["--hosted-wizard", var wizardId, "en" or "ar", "checked" or "unchecked"])
+{
+    HostedFinishSmoke.Drive(int.Parse(wizardId), args[2] == "ar", args[3] == "checked");
+    return;
+}
+if (args is ["--hosted-launched-home", var appId])
+{
+    HostedFinishSmoke.VerifyHome(int.Parse(appId));
+    return;
+}
+
 // Only bundled samples, or the same exact preview just installed on the approved disposable runner.
 // Use UIA ValuePattern rather than system-wide keyboard injection.
 bool ownedLayoutFixture = args is ["--owned-layout-fixture"];
