@@ -20,6 +20,8 @@ env:
   DOTNET_NOLOGO: '1'
   POWERSHELL_TELEMETRY_OPTOUT: '1'
   GIT_TERMINAL_PROMPT: '0'
+  # The staging helper imports stage_preview from the checkout.
+  PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   compile-desktop-test:
