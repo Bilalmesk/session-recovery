@@ -1,0 +1,47 @@
+#requires -Version 7.4
+param([string]$Installer,[string]$Digest,[string]$Inventory,[string]$InventoryHash)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+    $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
+    $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cne 'refs/heads/codex/desktop-installer-lab' -or
+    $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
+    $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
+if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
+$name = 'srLab' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$root = Join-Path $env:ProgramData $name
+$results = Join-Path $root 'results'
+if (Test-Path -LiteralPath $root) { throw 'Unexpected lab directory.' }
+$null = New-Item -Path $results -ItemType Directory
+Copy-Item -LiteralPath $Installer -Destination (Join-Path $root 'Setup.exe')
+Copy-Item -LiteralPath $Inventory -Destination (Join-Path $root 'manifest.json')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'DesktopLabWorker.ps1') -Destination $root
+$project = Join-Path $PSScriptRoot '../SessionRecovery.Preview.Smoke'
+dotnet restore $project --locked-mode
+dotnet publish $project --no-restore -c Release -m:1 -o (Join-Path $root 'smoke')
+$password = ConvertTo-SecureString ('A7!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
+$user = New-LocalUser -Name $name -Password $password -AccountExpires (Get-Date).AddHours(1)
+if (-not (Get-LocalGroupMember -SID 'S-1-5-32-545' | Where-Object { $_.SID -eq $user.SID })) {
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
+}
+icacls $root /grant "$($name):(OI)(CI)RX" | Out-Null
+icacls $results /grant "$($name):(OI)(CI)M" | Out-Null
+$credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
+$observer = 'DesktopTestStart'
+Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.DesktopTest.exe'" -SourceIdentifier $observer | Out-Null
+try {
+    $worker = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $root -PassThru -ArgumentList @(
+        '-NoLogo','-NoProfile','-NonInteractive','-File','DesktopLabWorker.ps1',$Digest,$InventoryHash)
+    $exited = $worker.WaitForExit(660000)
+    $log = Join-Path $results 'stages.txt'
+    if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
+    $stages = @(Get-Content -LiteralPath $log)
+    $stages | ForEach-Object { Write-Host "Desktop lab: $_" }
+    if (-not $exited -or $worker.ExitCode -ne 0 -or $stages[-1] -ne 'complete') { throw 'Incomplete lifecycle.' }
+    $started = @(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+    if ($started.Count -ne 1) { throw "Unexpected number of app launches: $($started.Count)." }
+    if ((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest) { throw 'Changed setup.' }
+    Write-Host "Verified lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build). Owner restore not run."
+} finally {
+    Unregister-Event -SourceIdentifier $observer
+}

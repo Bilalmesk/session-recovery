@@ -74,9 +74,22 @@ internal static class HostedFinishSmoke
         throw new TimeoutException(describe is null ? step : step + ": " + describe());
     }
 
-    internal static void Drive(int pid, bool arabic, bool launch)
+    private static void RequireDesktopLab()
     {
-        HostedInstallScope.RequireHost();
+        using var self = Process.GetCurrentProcess();
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var principal = new System.Security.Principal.WindowsPrincipal(identity);
+        Require(OperatingSystem.IsWindows() && Environment.UserInteractive && self.SessionId != 0 &&
+            Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP") == "1" &&
+            Environment.UserName.StartsWith("srLab", StringComparison.Ordinal) &&
+            !principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator),
+            "Expected interactive standard lab user.");
+    }
+
+    internal static void Drive(int pid, bool arabic, bool launch, bool desktop = false)
+    {
+        if (desktop) RequireDesktopLab();
+        else HostedInstallScope.RequireHost();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&
@@ -147,11 +160,11 @@ internal static class HostedFinishSmoke
         // parsing the .isl files. These are the runtime captions with the
         // accelerator removed, not the literal messages in Default/Arabic.isl.
         var next = arabic ? "التالي" : "Next";
-        const string preview = "Session Recovery Preview";
+        var preview = desktop ? "Session Recovery Desktop Test" : "Session Recovery Preview";
         var welcome = arabic ? $"مرحبا بكم في معالج تثبيت {preview}" : $"Welcome to the {preview} Setup Wizard";
         Click("welcome", welcome, next);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var destination = Path.Combine(local, "Bilalmesk", "Session Recovery Preview");
+        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Desktop Test App" : "Session Recovery Preview");
         Until(process, "installation directory page", () =>
             FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
                 string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
@@ -160,7 +173,7 @@ internal static class HostedFinishSmoke
         var ready = arabic ? "جاهز للتثبيت" : "Ready to Install";
         Click("ready", ready, arabic ? "تثبيت" : "Install");
         var finish = arabic ? "إنهاء" : "Finish";
-        var choice = arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
+        var choice = desktop ? "Launch Session Recovery Desktop Test" : arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
         var finished = arabic ? $"إنهاء معالج تثبيت {preview}" : $"Completing the {preview} Setup Wizard";
         var preparing = arabic ? "التحضير للتثبيت" : "Preparing to Install";
         var cannotContinue = arabic ? "لا يمكن لبرنامج الإعداد المتابعة. يرجى الضغط على \"إلغاء\" للخروج." :
@@ -203,20 +216,22 @@ internal static class HostedFinishSmoke
             Until(process, "checked launch choice", Checked, Describe);
         }
         Require(Checked() == launch, "Incorrect launch choice.");
-        Require(Process.GetProcessesByName("SessionRecovery.Preview").Length == 0,
+        Require(Process.GetProcessesByName(desktop ? "SessionRecovery.DesktopTest" : "SessionRecovery.Preview").Length == 0,
             "Preview started before Finish.");
         using var exitHandle = ObserveExit(process);
         Click("finished", finished, finish);
         VerifyExit(exitHandle, 30000, "Setup wizard");
     }
 
-    internal static void VerifyHome(int pid)
+    internal static void VerifyHome(int pid, bool desktop = false)
     {
-        var directory = HostedInstallScope.Require();
+        if (desktop) RequireDesktopLab();
+        var directory = desktop ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Desktop Test App") : HostedInstallScope.Require();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&
-            string.Equals(process.MainModule?.FileName, Path.Combine(directory, "SessionRecovery.Preview.exe"),
+            string.Equals(process.MainModule?.FileName, Path.Combine(directory, desktop ? "SessionRecovery.DesktopTest.exe" : "SessionRecovery.Preview.exe"),
                 StringComparison.OrdinalIgnoreCase), "Wrong launched image.");
         Until(process, "installed preview Home", () =>
         {
@@ -226,6 +241,9 @@ internal static class HostedFinishSmoke
             Require(window.Current.ProcessId == pid, "Wrong Home window.");
             AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            if (desktop)
+                return Find("LocalCaptureStart") is { Current.IsEnabled: true } &&
+                    Find("LocalDesktopSupportReport") is { Current.IsOffscreen: false };
             return Find("RecoveryHomeTitle") is { Current.IsOffscreen: false } &&
                 Find("HomeSampleCount")?.Current.Name.EndsWith(": 4", StringComparison.Ordinal) == true &&
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };

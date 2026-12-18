@@ -1,0 +1,38 @@
+name: Standard-user Desktop Test lifecycle
+on:
+  push:
+    branches: [codex/desktop-installer-lab]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  desktop-lab:
+    if: github.repository == 'Bilalmesk/session-recovery'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sr-desktop-dotnet
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.13.11'
+          architecture: x64
+      - name: Compile once and exercise the same installer as a disposable standard user
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tree = git rev-parse 'HEAD^{tree}'
+          . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
+          ./native/installer/Invoke-DesktopLab.ps1 -Installer $setup -Digest $receipt.SetupSha256 -Inventory $manifest -InventoryHash $inventorySha
