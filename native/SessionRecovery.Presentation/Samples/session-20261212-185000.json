@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1, "stateHash": "sample",
+  "capturedAt": "2026-12-12T18:50:00Z",
+  "apps": [],
+  "explorer": ["Project", "Drafts", "Exports"],
+  "browsers": [{"name":"Sample Browser","profiles":[{"displayName":"Test","tabs":[{"title":"Style sheet","url":"https://example.invalid/design"}]}]}]
+}

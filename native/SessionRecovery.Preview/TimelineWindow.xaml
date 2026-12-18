@@ -1,0 +1,254 @@
+<Window
+    x:Class="SessionRecovery.Preview.TimelineWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:model="using:SessionRecovery.Presentation">
+    <Grid x:Name="Surface" Background="{ThemeResource StudioCanvas}">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FocusSearch" />
+            <KeyboardAccelerator Modifiers="Control" Key="O" Invoked="OpenFileShortcut" />
+            <KeyboardAccelerator Key="Escape" Invoked="GoBackShortcut" />
+        </Grid.KeyboardAccelerators>
+        <NavigationView x:Name="Destinations" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
+                        PaneDisplayMode="Auto" CompactModeThresholdWidth="560" ExpandedModeThresholdWidth="980"
+                        OpenPaneLength="172" CompactPaneLength="56" SelectionChanged="DestinationChanged"
+                        AutomationProperties.AutomationId="WorkspaceNavigation">
+            <NavigationView.PaneHeader>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" Margin="8,16,6,9">
+                    <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource StudioPill}">
+                        <FontIcon Glyph="&#xE823;" FontSize="16" Foreground="{ThemeResource StudioMint}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                    </Border>
+                    <TextBlock Grid.Column="1" x:Name="BrandLabel" FontWeight="SemiBold"
+                               TextWrapping="Wrap" TextTrimming="WordEllipsis" MaxLines="2" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="WorkspaceBrand" />
+                </Grid>
+            </NavigationView.PaneHeader>
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="HomeDestination" AutomationProperties.AutomationId="HomeDestination">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="StudioDestination" AutomationProperties.AutomationId="StudioDestination">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE823;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="CaptureDestination" AutomationProperties.AutomationId="CaptureDestination">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A7;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.PaneFooter>
+                <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="8,8,0,8"
+                        AutomationProperties.AutomationId="WorkspaceAppearance">
+                    <FontIcon Glyph="&#xE793;" FontSize="16" />
+                </Button>
+            </NavigationView.PaneFooter>
+            <NavigationView.Content>
+              <Grid Background="{ThemeResource StudioCanvas}">
+                <ContentControl x:Name="HomeHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+                <ContentControl x:Name="CaptureHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+                <Grid x:Name="StudioHost" RowDefinitions="Auto,*" RowSpacing="12" Padding="18,14">
+            <Border Padding="12,9" Background="{ThemeResource StudioSpotlight}" CornerRadius="12"
+                    BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Border Width="30" Height="30" CornerRadius="8" Background="{ThemeResource StudioPill}">
+                        <FontIcon Glyph="&#xE81C;" FontSize="15" Foreground="{ThemeResource StudioMint}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                    </Border>
+                    <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               x:Name="StudioName" AutomationProperties.AutomationId="StudioIdentity" FontWeight="SemiBold" Foreground="{ThemeResource StudioOnSpotlight}" />
+                    <Border Grid.Column="2" Padding="8,3" CornerRadius="6" VerticalAlignment="Center"
+                            Background="{ThemeResource StudioPill}">
+                        <TextBlock x:Name="PreviewBadge" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource StudioMint}" TextWrapping="Wrap" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" x:Name="TimelinePane" RowSpacing="8" RowDefinitions="Auto,Auto,Auto,*">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="Header" Style="{StaticResource StudioHeading}"
+                                   AutomationProperties.HeadingLevel="Level1" />
+                        <TextBlock x:Name="Explanation" Style="{StaticResource StudioMeta}" />
+                        <TextBlock x:Name="StudioFileMessage" Style="{StaticResource StudioMeta}"
+                                   Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="StudioOpenFileStatus" />
+                        <TextBlock x:Name="PauseStatus" Style="{StaticResource StudioMeta}" Visibility="Collapsed"
+                                   AutomationProperties.AutomationId="SamplePauseStatus" />
+                    </StackPanel>
+                    <Border Grid.Column="1" x:Name="OverviewCard" Visibility="Collapsed" Padding="10,7"
+                            CornerRadius="8" Background="{ThemeResource StudioCard}" BorderThickness="1"
+                            BorderBrush="{ThemeResource StudioStroke}" VerticalAlignment="Center">
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="Overview" Style="{StaticResource StudioLabel}"
+                                       AutomationProperties.AutomationId="TimelineOverview" />
+                            <TextBlock x:Name="OverviewLatest" Style="{StaticResource StudioMeta}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox x:Name="Search" IsEnabled="False" MaxLength="256" TextChanged="SearchChanged"
+                             AutomationProperties.AutomationId="TimelineFilter" />
+                    <ComboBox Grid.Column="1" x:Name="StatusFilter" IsEnabled="False" SelectionChanged="StatusChanged"
+                              MinWidth="120" AutomationProperties.AutomationId="TimelineStatusFilter"/>
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock x:Name="TimelineCount" VerticalAlignment="Center" Style="{StaticResource StudioMeta}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ResultCount" />
+                    <Button Grid.Column="1" x:Name="Retry" Click="RetryClicked" Visibility="Collapsed" />
+                    <Button Grid.Column="2" x:Name="StudioOpenFile" Click="StudioOpenFileClicked"
+                            AutomationProperties.AutomationId="StudioOpenSnapshotFile" />
+                </Grid>
+                <Grid Grid.Row="3" x:Name="TimelineWorkspace" ColumnDefinitions="*,0" RowDefinitions="*,Auto"
+                      SizeChanged="WorkspaceSizeChanged">
+                    <!-- Stock ListView owns focus, selection and vertical virtualization; this star row stays bounded. -->
+                    <Border Background="{ThemeResource StudioCard}"
+                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12">
+                        <Grid>
+                            <ListView x:Name="Sessions" SelectionMode="Single"
+                                      AutomationProperties.AutomationId="PreviewTimeline" SelectionChanged="SessionSelected">
+                                <ListView.ItemsPanel>
+                                    <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>
+                                </ListView.ItemsPanel>
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="12,5" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="model:StudioTimelineEntry">
+                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto"
+                                              ColumnSpacing="8" RowSpacing="2" Padding="0,4"
+                                              AutomationProperties.Name="{x:Bind Row.AccessibleName}">
+                                            <TextBlock Grid.ColumnSpan="2" Visibility="{x:Bind StartsDay}" Margin="0,3,0,2"
+                                                       Text="{x:Bind Row.Day}" FontWeight="SemiBold"
+                                                       Foreground="{ThemeResource StudioMint}" />
+                                            <TextBlock Grid.Row="1" FontWeight="SemiBold" Text="{x:Bind Row.Time}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="2" Text="{x:Bind Row.Summary}" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" VerticalAlignment="Center"
+                                                    Padding="7,3" CornerRadius="6" Background="{ThemeResource StudioCanvas}">
+                                                <TextBlock Text="{x:Bind Row.Status}" Foreground="{ThemeResource StudioInk}"
+                                                           FontSize="12" TextWrapping="Wrap" />
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <StackPanel x:Name="EmptyHistory" Visibility="Collapsed" Spacing="8" Padding="18"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380">
+                                <FontIcon Glyph="&#xE721;" FontSize="23" Foreground="{ThemeResource StudioMint}"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                                <TextBlock x:Name="EmptyTitle" Style="{StaticResource StudioLabel}" TextAlignment="Center" />
+                                <TextBlock x:Name="EmptyHint" Style="{StaticResource StudioMeta}" TextAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="1" Background="{ThemeResource StudioCard}" x:Name="Footer"
+                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1"
+                            CornerRadius="14" Padding="16" Margin="0,8,0,0" Visibility="Collapsed">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="SelectionTitle" Style="{StaticResource StudioLabel}" FontSize="17"
+                                       AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="SelectionDate" Style="{StaticResource StudioLabel}" FontSize="16" />
+                            <TextBlock x:Name="SelectionHealth" Style="{StaticResource StudioMeta}"
+                                       Foreground="{ThemeResource StudioAccent}" />
+                            <TextBlock x:Name="SelectionSummary" Style="{StaticResource StudioMeta}" />
+                            <Grid x:Name="SelectionMetrics" ColumnDefinitions="*,*,*" ColumnSpacing="6" Visibility="Collapsed">
+                                <StackPanel Spacing="2">
+                                    <TextBlock x:Name="SelectedApps" Style="{StaticResource StudioLabel}" FontSize="20" />
+                                    <TextBlock x:Name="SelectedAppsLabel" Style="{StaticResource StudioMeta}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock x:Name="SelectedFolders" Style="{StaticResource StudioLabel}" FontSize="20" />
+                                    <TextBlock x:Name="SelectedFoldersLabel" Style="{StaticResource StudioMeta}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="2">
+                                    <TextBlock x:Name="SelectedTabs" Style="{StaticResource StudioLabel}" FontSize="20" />
+                                    <TextBlock x:Name="SelectedTabsLabel" Style="{StaticResource StudioMeta}" />
+                                </StackPanel>
+                            </Grid>
+                            <Border Background="{ThemeResource StudioStroke}" Height="1" Margin="0,2,0,2" />
+                            <TextBlock x:Name="Detail" Style="{StaticResource StudioMeta}" AutomationProperties.LiveSetting="Polite"
+                                       AutomationProperties.AutomationId="SnapshotDetails" />
+                            <Button x:Name="OpenPreview" Style="{StaticResource AccentButtonStyle}" Click="OpenPreviewClicked"
+                                    AutomationProperties.AutomationId="OpenPreview" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+            <Grid Grid.Row="1" x:Name="ReviewPane" Visibility="Collapsed" RowSpacing="9"
+                  SizeChanged="ReviewSizeChanged" RowDefinitions="Auto,Auto,Auto,*,Auto">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Button x:Name="Back" Click="GoBackClicked" AutomationProperties.AutomationId="ReviewBack"
+                            VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" x:Name="ReviewTitle" Style="{StaticResource StudioHeading}"
+                               VerticalAlignment="Center" AutomationProperties.AutomationId="ReviewTitle"
+                               AutomationProperties.HeadingLevel="Level1" />
+                </Grid>
+                <Border Grid.Row="1" Padding="14,11" CornerRadius="14" Background="{ThemeResource StudioSpotlight}"
+                        BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="ReviewStep" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource StudioSpotlightSecondary}" />
+                        <TextBlock x:Name="ReviewDate" Style="{StaticResource StudioLabel}" FontSize="19"
+                                   Foreground="{ThemeResource StudioOnSpotlight}" />
+                        <TextBlock x:Name="ReviewStatus" Style="{StaticResource StudioMeta}" Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="ReviewStatus" />
+                        <TextBlock x:Name="ReviewTrust" Style="{StaticResource StudioMeta}" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ReviewTrust" />
+                        <TextBlock x:Name="ReviewOptions" Style="{StaticResource StudioMeta}" Foreground="{ThemeResource StudioSpotlightSecondary}" />
+                        <Border Height="1" Background="{ThemeResource StudioSpotlightSecondary}" Opacity=".35"
+                                Margin="0,4,0,3" />
+                        <TextBlock x:Name="NoRestore" Style="{StaticResource StudioLabel}"
+                                   Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.AutomationId="NoRestore" />
+                    </StackPanel>
+                </Border>
+                <Grid Grid.Row="2" x:Name="PreviewOptionsPane" Visibility="Collapsed" ColumnDefinitions="*,*"
+                      ColumnSpacing="8" RowDefinitions="Auto,Auto">
+                    <CheckBox x:Name="IncludeBrowsers" IsChecked="True" AutomationProperties.AutomationId="ReviewIncludeBrowsers" />
+                    <CheckBox Grid.Column="1" x:Name="IncludePositions" IsChecked="True" />
+                </Grid>
+                <Border Grid.Row="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
+                        BorderThickness="1" CornerRadius="12">
+                    <ListView x:Name="ReviewItems" SelectionMode="Single" AutomationProperties.AutomationId="ReviewItems">
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="14,6" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="model:ReviewRow">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                      AutomationProperties.Name="{x:Bind AccessibleName}">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" VerticalAlignment="Center" Padding="7,3" CornerRadius="6"
+                                            Background="{ThemeResource StudioPill}">
+                                        <TextBlock Text="{x:Bind Kind}" FontSize="12" Foreground="{ThemeResource StudioMint}"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Border>
+                <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Button Grid.Column="1" x:Name="Next" Style="{StaticResource AccentButtonStyle}" Click="NextClicked"
+                            Visibility="Collapsed" AutomationProperties.AutomationId="ReviewNext" />
+                </Grid>
+            </Grid>
+                </Grid>
+              </Grid>
+            </NavigationView.Content>
+        </NavigationView>
+    </Grid>
+</Window>

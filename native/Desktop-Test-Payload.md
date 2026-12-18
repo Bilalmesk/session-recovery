@@ -1,0 +1,67 @@
+# Private desktop-test payload
+
+This is the fresh C# test channel, not the stable product or the synthetic
+preview installer. Its separate executable is
+**SessionRecovery.DesktopTest.exe**. The window identifies it as
+**Session Recovery · Desktop Test**. It starts in the existing manual Capture
+page instead of a fictional timeline. It does not accept arguments, import
+old snapshots, discover browser profiles, run at logon, schedule captures,
+or restore anything on startup. The current stable MSI and its data stay
+where they are.
+
+On first run, the protected capture list is empty unless there are already
+captures from this same test channel. After explicitly saving a selection,
+review that exact saved capture and explicitly confirm the chosen local
+apps or folders. The existing guard still opens only those reviewed items;
+it does not reopen documents or move windows. A request to Windows is not
+evidence that the item became visible.
+
+## Data and install identities
+
+Capture records and restore-request receipts use this one separate root:
+
+    %LOCALAPPDATA%\Bilalmesk\Session Recovery Desktop Test Data
+
+The existing Preview Data and PowerShell data roots are not read as
+fallbacks or deleted. The desktop test also uses its own authenticated
+manual capture scope inside the current-account protected envelope. A
+preview capture copied verbatim into this directory is not a valid,
+restorable desktop-test capture. The desktop test has no automatic capture
+writer. It does not change the preview's protected manual and automatic
+record formats.
+
+The separate [Desktop Test Setup](installer/DesktopTestSetup.md) source uses a
+new per-user AppId and installs executables to a different folder, not this
+data folder, the preview path, or the stable MSI path. Do not run the
+existing preview Setup as the desktop-test Setup.
+
+## Windows build and acceptance
+
+From a clean, isolated checkout on an authorized x64 Windows build machine
+with the pinned .NET SDK and the x64 Visual Studio MSBuild/WinUI tools:
+
+~~~powershell
+$project = 'native/SessionRecovery.Preview/SessionRecovery.Preview.csproj'
+dotnet restore $project --locked-mode -p:SessionRecoveryDesktopTest=true
+# Use x64 Visual Studio MSBuild and a new empty directory outside the checkout.
+msbuild $project /t:Publish /m:1 /nr:false /p:Configuration=Release /p:SessionRecoveryDesktopTest=true "/p:PublishDir=$desktopTestOutput"
+~~~
+
+A valid output has the distinct desktop-test EXE, matching DLL/deps/runtime
+config, its WinUI resource index and the self-contained Windows App SDK
+and .NET binaries. Reject a payload with the preview executable, sample
+capture files, PowerShell launcher files or another project's installer.
+Check the actual output instead of trusting the project name. The portable check does not build, package, run or sign a Windows installer.
+
+The published SDK's documented Windows floor is not an installed test.
+Before calling the package ready, verify the exact Setup and payload on
+the intended Windows 10 x64 build: clean install, unchecked Finish starts
+nothing, checked Finish opens the real Capture page once without
+elevation, and silent install opens nothing. Confirm both older installs
+and their files are untouched, and test removal before distribution.
+The owner chose to verify real recovery themselves; do not describe a
+successful build or synthetic control as their recovery result.
+
+Platform references:
+[Windows App SDK supported systems](https://learn.microsoft.com/windows/apps/windows-app-sdk/support),
+[.NET on Windows](https://learn.microsoft.com/dotnet/core/install/windows).

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../SessionRecovery.Preview.Smoke/CaptureFixtureDiagnostics.cs" Link="CaptureFixtureDiagnostics.cs" />
+    <Compile Include="../SessionRecovery.Preview.Smoke/CaptureFixtureRestoreReceipts.cs" Link="CaptureFixtureRestoreReceipts.cs" />
+    <Compile Include="../SessionRecovery.Preview.Smoke/CaptureFixtureCabinetCensus.cs" Link="CaptureFixtureCabinetCensus.cs" />
+  </ItemGroup>
+</Project>

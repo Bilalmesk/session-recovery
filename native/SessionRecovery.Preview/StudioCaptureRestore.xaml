@@ -1,0 +1,52 @@
+<UserControl
+    x:Class="SessionRecovery.Preview.StudioCaptureRestore"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:SessionRecovery.Preview">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="9">
+        <StackPanel Spacing="5" Padding="4,0">
+            <TextBlock x:Name="RestoreHeading" Style="{StaticResource StudioLabel}"
+                       AutomationProperties.HeadingLevel="Level2" />
+            <TextBlock x:Name="RestoreStatus" Style="{StaticResource StudioMeta}"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="LocalRestoreStatus" />
+            <ProgressBar x:Name="RestoreWorking" IsIndeterminate="True" Visibility="Collapsed"
+                         AutomationProperties.AccessibilityView="Raw" />
+        </StackPanel>
+        <ListView x:Name="RestoreChoices" Grid.Row="1" IsMultiSelectCheckBoxEnabled="True"
+                  IsItemClickEnabled="False" SelectionMode="Multiple" SelectionChanged="RestoreSelectionChanged"
+                  AutomationProperties.AutomationId="LocalRestoreChoices">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:LocalRestoreRow">
+                    <StackPanel Spacing="3" Padding="1,6">
+                        <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind Path}" Style="{StaticResource StudioMeta}"
+                                   FlowDirection="LeftToRight" TextAlignment="Left" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <ListView x:Name="RestoreExactItems" Grid.Row="1" Visibility="Collapsed" SelectionMode="None"
+                  AutomationProperties.AutomationId="LocalRestoreExactItems">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:LocalRestoreRow">
+                    <StackPanel Spacing="3" Padding="1,6">
+                        <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind Path}" Style="{StaticResource StudioMeta}"
+                                   FlowDirection="LeftToRight" TextAlignment="Left" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <CheckBox x:Name="RestoreConsentCheck" Grid.Row="2" Visibility="Collapsed" Checked="ConsentChanged"
+                  Unchecked="ConsentChanged" AutomationProperties.AutomationId="LocalRestoreConsentCheck" />
+        <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Button x:Name="RestoreBack" HorizontalAlignment="Stretch" Click="RestoreBackClicked"
+                    AutomationProperties.AutomationId="LocalRestoreBack" />
+            <Button x:Name="RestoreNext" Grid.Column="1" HorizontalAlignment="Stretch" Click="RestoreNextClicked"
+                    Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="LocalRestoreNext" />
+            <Button x:Name="RestoreOpen" Grid.Column="1" HorizontalAlignment="Stretch" Click="RestoreOpenClicked"
+                    Visibility="Collapsed" IsEnabled="False" Style="{StaticResource AccentButtonStyle}"
+                    AutomationProperties.AutomationId="LocalRestoreOpen" />
+        </Grid>
+    </Grid>
+</UserControl>
