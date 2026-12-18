@@ -14,6 +14,7 @@ public sealed partial class StudioCapture
     private ComboBox? _view;
     private Button? _organize;
     private Grid? _tools;
+    private Button? _drill;
     private bool _editing;
 
     private void ConfigureOrganizer(StackPanel actions)
@@ -22,6 +23,12 @@ public sealed partial class StudioCapture
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _drill = new Button { Content = L("Check", "تحقّق"), IsEnabled = false };
+        AutomationProperties.SetName(_drill, L("Check targets and compare without opening", "التحقق والمقارنة دون فتح"));
+        _drill.Click += RunDrill;
+        Grid.SetColumn(_drill, 3);
+        tools.Children.Add(_drill);
         _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"), MaxLength = 240 };
         AutomationProperties.SetName(_filter, _filter.PlaceholderText);
         _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") }, SelectedIndex = 0 };
@@ -67,9 +74,39 @@ public sealed partial class StudioCapture
     {
         if (_tools is null || _organize is null) return;
         _tools.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
+        if (_drill is not null) _drill.IsEnabled = History.SelectedItem is CaptureHistoryRow { CanRestore: true };
         _organize.IsEnabled = _preferences is not null && !_editing;
         _organize.Content = RowKey(History.SelectedItem as CaptureHistoryRow) is null
             ? L("Settings", "الإعدادات") : L("Edit capture", "تعديل اللقطة");
+    }
+
+    private async void RunDrill(object sender, RoutedEventArgs args)
+    {
+        if (!MayReviewDesktopReport || History.SelectedItem is not CaptureHistoryRow { CanRestore: true, Digest: { } digest } row)
+            return;
+        int index = Array.FindIndex(_allRows, r => r.Id == row.Id && r.Digest == digest);
+        if (index < 0) return;
+        var previous = _allRows.Skip(index + 1).FirstOrDefault(r => r.CanRestore);
+        using var request = StartRequest();
+        Status.Text = L("Checking without opening anything…", "جارٍ التحقق دون فتح أي عنصر…");
+        try
+        {
+            var result = await Task.Run(() => DesktopDrill.Evaluate(LocalCaptureStore.OpenProfile(_profile),
+                row.Id, digest, previous?.Id, previous?.Digest, request.Token), request.Token);
+            if (!Current(request) || !ReferenceEquals(row, History.SelectedItem) || !MayReviewDesktopReport) return;
+            Status.Text = L($"Available now: {result.Available}/{result.Checked}. No launches.",
+                $"المتاح الآن: {result.Available}/{result.Checked}. لم يُفتح أي عنصر.") +
+                (result.Added is int added && result.Removed is int removed
+                    ? L($" Compared with the previous readable capture: {added} added, {removed} removed.",
+                        $" بالمقارنة مع اللقطة المقروءة السابقة: {added} أُضيفت، {removed} أُزيلت.") : "");
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            if (Current(request) && ReferenceEquals(row, History.SelectedItem))
+                Status.Text = L("Could not verify the selected captures. [D01]", "تعذّر التحقق من اللقطات المحددة. [D01]");
+        }
+        finally { Complete(request); }
     }
 
     private void ShowOrganizedRows(CaptureHistoryRow[] rows)

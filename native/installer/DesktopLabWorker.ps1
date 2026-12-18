@@ -80,6 +80,7 @@ try {
             Stage "$choice wizard"
             $wizardId = $children[0].ProcessId
             & $harness --desktop-wizard $wizardId $choice 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
+            Check ($LASTEXITCODE -eq 0) 'wizard UI test exit'
         }
         Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'setup exit'
         Stage "$choice installed"
@@ -99,6 +100,10 @@ try {
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
             $appId = $opened[0].Id
             & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
+            Check ($LASTEXITCODE -eq 0) 'installed UI test exit'
+            $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
+            $checks[$preferences] = Digest $preferences
+            Stage 'fresh settings saved'
             Stage 'diagnostic preview and explicit copy verified'
             Stage 'checked capture UI verified and closed'
         } else {

@@ -239,6 +239,13 @@ internal static class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Desktop Test Data", "Preferences", "preferences-0001.srp");
+        Require(!File.Exists(preferences), "Expected fresh settings.");
+        Click("DesktopOrganize");
+        Click("PrimaryButton");
+        Until(app, "protected preference saved", () => File.Exists(preferences) &&
+            new FileInfo(preferences).Length > 0 && Find("DesktopOrganize") is { Current.IsEnabled: true });
         uint before = GetClipboardSequenceNumber();
         Click("LocalDesktopSupportReport");
         Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });

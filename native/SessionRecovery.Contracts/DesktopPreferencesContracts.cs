@@ -4,6 +4,12 @@ internal static class DesktopPreferencesContracts
 {
     internal static void Run(string parent, Action<bool, string> check)
     {
+        var drill = DesktopDrill.Probe(
+            [new(LocalCaptureTargetKind.Folder, "A"), new(LocalCaptureTargetKind.Application, "B")],
+            [new(LocalCaptureTargetKind.Folder, "a"), new(LocalCaptureTargetKind.Folder, "C")],
+            target => target.Path == "A", default);
+        check(drill == new DesktopDrill(2, 1, 1, 1), "No-launch drill distinguishes changed and unavailable items");
+        check(DesktopDrill.Probe([], null, _ => false, default).Added is null, "No comparison without a prior record");
         string root = Path.Combine(parent, "isolated-preferences");
         static byte[] Copy(byte[] value) => value.ToArray();
         var store = new DesktopPreferenceStore(root, Copy, Copy);
