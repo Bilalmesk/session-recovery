@@ -15,7 +15,10 @@ if (-not $IsWindows -or -not $DisposableWindowsVm) {
 if ($HostedSmokeHarness -and
     ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
      $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -ne 'pull_request' -or
-     $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -or -not [Environment]::UserInteractive)) {
+     ($env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -and -not ($env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and
+        $env:GITHUB_BASE_REF -ceq 'main' -and $env:GITHUB_JOB -ceq 'integration' -and
+        $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
+        $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@$env:GITHUB_REF")) -or -not [Environment]::UserInteractive)) {
     throw 'The installed-preview harness requires the exact interactive hosted fixture.'
 }
 

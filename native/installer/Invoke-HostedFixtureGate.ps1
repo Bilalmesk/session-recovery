@@ -8,7 +8,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (-not $IsWindows -or
     $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
-    $env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -or
+    $env:GITHUB_EVENT_NAME -ne 'pull_request' -or ($env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci' -and -not ($env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and
+        $env:GITHUB_BASE_REF -ceq 'main' -and $env:GITHUB_JOB -ceq 'integration' -and
+        $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
+        $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@$env:GITHUB_REF")) -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
     throw 'This automatic fixture installer gate only runs on the approved disposable GitHub-hosted x64 Windows PR runner.'
 }

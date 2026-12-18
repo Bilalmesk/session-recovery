@@ -6,6 +6,16 @@ using System.Windows.Automation;
 
 internal static class LocalCaptureSmoke
 {
+    private static bool IsIntegrationMerge()
+    {
+        static string? Get(string key) => Environment.GetEnvironmentVariable(key);
+        return Get("GITHUB_HEAD_REF") == "codex/native-recovery-integration" &&
+             Get("GITHUB_BASE_REF") == "main" && Get("GITHUB_JOB") == "integration" &&
+             Get("GITHUB_WORKFLOW_REF") == "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@" + Get("GITHUB_REF") &&
+             Get("GITHUB_REF") == $"refs/pull/{Get("SR_NATIVE_CAPTURE_PR")}/merge" &&
+             Get("GITHUB_SHA") == Get("SR_NATIVE_CAPTURE_HEAD");
+    }
+
     private static bool OnDisposableRunner() =>
         OperatingSystem.IsWindows() && Environment.UserInteractive &&
         Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
@@ -16,10 +26,10 @@ internal static class LocalCaptureSmoke
         string.Equals(Environment.GetEnvironmentVariable("GITHUB_REPOSITORY"), "Bilalmesk/session-recovery",
             StringComparison.OrdinalIgnoreCase) &&
         Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request" &&
-        Environment.GetEnvironmentVariable("GITHUB_REF") == "refs/pull/15/merge" &&
+        (IsIntegrationMerge() || (Environment.GetEnvironmentVariable("GITHUB_REF") == "refs/pull/15/merge" &&
         Environment.GetEnvironmentVariable("GITHUB_BASE_REF") == "bilalmesk/native-preview-ci" &&
         Environment.GetEnvironmentVariable("GITHUB_HEAD_REF") == "bilalmesk/native-recovery-parity" &&
-        Environment.GetEnvironmentVariable("SR_NATIVE_CAPTURE_PR") == "15" &&
+        Environment.GetEnvironmentVariable("SR_NATIVE_CAPTURE_PR") == "15")) &&
         System.Text.RegularExpressions.Regex.IsMatch(Environment.GetEnvironmentVariable("SR_NATIVE_CAPTURE_HEAD") ?? "",
             @"\A[0-9a-f]{40}\z");
 

@@ -78,18 +78,25 @@ function Invoke-PinnedToolExtraction([string]$File, [string]$Destination) {
     finally { $process.Dispose() }
 }
 
+# Keep the manual main proof separate from read-only branch and PR builds.
+$integrationBuild = $env:GITHUB_JOB -ceq 'integration' -and
+    $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@$env:GITHUB_REF" -and
+    (($env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF -ceq 'refs/heads/codex/native-recovery-integration') -or
+     ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
+      $env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and $env:GITHUB_BASE_REF -ceq 'main'))
+
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64 -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
-    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
+    (-not $integrationBuild -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
     $env:GITHUB_JOB -cne 'compile-desktop-test' -or
-    $env:GITHUB_WORKFLOW_REF -ine 'Bilalmesk/session-recovery/.github/workflows/native-desktop-test-compile.yml@refs/heads/main') {
-    throw 'This compile-only check requires the approved Session Recovery GitHub-hosted x64 Windows main workflow.'
+    $env:GITHUB_WORKFLOW_REF -ine 'Bilalmesk/session-recovery/.github/workflows/native-desktop-test-compile.yml@refs/heads/main'))) {
+    throw 'This compile-only check requires the approved Session Recovery GitHub-hosted x64 Windows workflow.'
 }
 if ($ExpectedRevision -cnotmatch '^[0-9a-f]{40}$' -or $ExpectedTree -cnotmatch '^[0-9a-f]{40}$' -or
     $env:GITHUB_SHA -cne $ExpectedRevision) {
-    throw 'The dispatch must name the full reviewed event commit and exact tree.'
+    throw 'The build must name the full reviewed event commit and exact tree.'
 }
 
 $runnerImageOs = [string]$env:ImageOS

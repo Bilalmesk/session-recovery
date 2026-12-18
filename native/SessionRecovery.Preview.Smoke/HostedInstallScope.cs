@@ -9,7 +9,10 @@ internal static class HostedInstallScope
         if (!OperatingSystem.IsWindows() || !Environment.UserInteractive ||
             Get("GITHUB_ACTIONS") != "true" || Get("RUNNER_ENVIRONMENT") != "github-hosted" ||
             Get("RUNNER_OS") != "Windows" || Get("GITHUB_EVENT_NAME") != "pull_request" ||
-            Get("GITHUB_HEAD_REF") != "bilalmesk/native-preview-ci" ||
+            (Get("GITHUB_HEAD_REF") != "bilalmesk/native-preview-ci" &&
+             !(Get("GITHUB_HEAD_REF") == "codex/native-recovery-integration" &&
+             Get("GITHUB_BASE_REF") == "main" && Get("GITHUB_JOB") == "integration" &&
+             Get("GITHUB_WORKFLOW_REF") == "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@" + Get("GITHUB_REF"))) ||
             !string.Equals(Get("GITHUB_REPOSITORY"), "Bilalmesk/session-recovery", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Installed smoke requires the exact disposable hosted Windows fixture.");
 

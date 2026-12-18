@@ -51,6 +51,12 @@ if ($ControlledWindowsRestore -and ($Mode -ne 'WindowsDesktop' -or $HostedDocIma
     throw 'Real Windows capture/restore lab requires the approved disposable hosted draft runner and no image capture.'
 }
 if ($LocalCapture) {
+    $mergeCapture = ($env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and
+        $env:GITHUB_BASE_REF -ceq 'main' -and $env:GITHUB_JOB -ceq 'integration' -and
+        $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
+        $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/native-integration.yml@$env:GITHUB_REF") -and
+        $env:GITHUB_REF -ceq "refs/pull/$env:SR_NATIVE_CAPTURE_PR/merge" -and
+        $env:GITHUB_SHA -ceq $env:SR_NATIVE_CAPTURE_HEAD
     if ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or $HostedDocImages -or
         $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or
         $OwnedWindowLayout -or $ControlledWindowsRestore) {
@@ -59,11 +65,12 @@ if ($LocalCapture) {
     if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
         $env:RUNNER_OS -cne 'Windows' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or
         $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
-        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/15/merge' -or
+        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or
+        (-not $mergeCapture -and ($env:GITHUB_REF -cne 'refs/pull/15/merge' -or
         $env:GITHUB_BASE_REF -cne 'bilalmesk/native-preview-ci' -or
         $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-recovery-parity' -or
-        $env:SR_NATIVE_CAPTURE_PR -cne '15' -or $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
-        throw 'Native capture proof requires exact draft PR #15 on the disposable hosted Windows runner.'
+        $env:SR_NATIVE_CAPTURE_PR -cne '15')) -or $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Native capture proof requires draft PR #15 or the exact integration merge on the disposable hosted Windows runner.'
     }
 }
 if ($LocalCaptureLaunch) {
