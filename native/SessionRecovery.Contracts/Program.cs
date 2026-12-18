@@ -202,6 +202,7 @@ try
     OwnedWindowContracts.Run(Check);
     await LocalCaptureContracts.RunAsync(root, Check);
     await AutomaticCheckpointContracts.RunAsync(root, Check);
+    await SnapshotComparisonContracts.RunAsync(root, Check);
     CaptureFixtureDiagnosticsContracts.Run(Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);

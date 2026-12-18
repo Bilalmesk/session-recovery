@@ -53,19 +53,21 @@ public sealed class RestorePreview
     public IReadOnlyList<PreviewTarget> Targets { get; }
     public int MonitorCount { get; }
     public PreviewOptions Options { get; }
+    internal SnapshotComparisonProjection? Comparison { get; }
 
     internal RestorePreview(PreviewStatus status, PreviewOptions options, bool confirmation = true,
-        PreviewTarget[]? targets = null, int monitors = 0)
+        PreviewTarget[]? targets = null, int monitors = 0, SnapshotComparisonProjection? comparison = null)
     {
         Status = status;
         Options = options;
         RequiresConfirmation = confirmation;
         Targets = Array.AsReadOnly(targets ?? []);
         MonitorCount = monitors;
+        Comparison = comparison;
     }
 
     internal static RestorePreview Project(JsonElement root, PreviewOptions options,
-        bool confirmation, CancellationToken token)
+        bool confirmation, CancellationToken token, SnapshotComparisonProjection? comparison = null)
     {
         var priority = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < options.LaunchOrder.Count; i++)
@@ -168,7 +170,7 @@ public sealed class RestorePreview
         }
 
         return new RestorePreview(PreviewStatus.Available, options, confirmation, rows.ToArray(),
-            Count(Get(root, "monitors")));
+            Count(Get(root, "monitors")), comparison);
     }
 
     private static string Leaf(string? path)
@@ -218,7 +220,18 @@ public sealed partial class SnapshotReader
     /// </summary>
     public Task<RestorePreview> ReadPreviewAsync(string snapshotDirectory, SnapshotSummary selected,
         PreviewOptions? options = null, Guid? installationId = null, DateTimeOffset? now = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReadPreviewCoreAsync(snapshotDirectory, selected, false, options, installationId, now, cancellationToken);
+
+    /// <summary>Prepare private comparison identities during one exact selected preview read.</summary>
+    public Task<RestorePreview> ReadComparablePreviewAsync(string snapshotDirectory, SnapshotSummary selected,
+        PreviewOptions? options = null, Guid? installationId = null, DateTimeOffset? now = null,
+        CancellationToken cancellationToken = default) =>
+        ReadPreviewCoreAsync(snapshotDirectory, selected, true, options, installationId, now, cancellationToken);
+
+    private Task<RestorePreview> ReadPreviewCoreAsync(string snapshotDirectory, SnapshotSummary selected,
+        bool includeComparison, PreviewOptions? options, Guid? installationId, DateTimeOffset? now,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(selected);
@@ -248,9 +261,13 @@ public sealed partial class SnapshotReader
             var current = Read(Path.Combine(root, selected.FileName), installationId, reference, cancellationToken,
                 (row, json) =>
                 {
-                    if (row.StoredSha256 == selected.StoredSha256)
-                        projection = RestorePreview.Project(json, request,
-                            selected.RequiresConfirmation || row.RequiresConfirmation, cancellationToken);
+                    if (row.StoredSha256 != selected.StoredSha256) return;
+                    bool confirmation = selected.RequiresConfirmation || row.RequiresConfirmation;
+                    SnapshotComparisonProjection? comparison = includeComparison && !confirmation &&
+                        installationId is { } installation && row.CapturedAt is { } captured
+                        ? SnapshotComparisonProjection.Project(json, installation, captured, cancellationToken)
+                        : null;
+                    projection = RestorePreview.Project(json, request, confirmation, cancellationToken, comparison);
                 });
 
             cancellationToken.ThrowIfCancellationRequested();
