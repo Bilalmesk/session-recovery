@@ -119,7 +119,7 @@ internal static class CaptureDataProfileContracts
         string idKey(int n) => DesktopPreferences.Key(series[n].Id, series[n].SourceSha256!);
         retention = retention.Edit(0, idKey(25), new DesktopAnnotation(true, "", "")) with { UndoKey = idKey(26) };
         var oldIds = LocalCaptureStore.ArchivePlan(series, retention, now);
-        check(oldIds.Count > 0 && !series.Take(27).Any(r => oldIds.Contains(r.Id)) &&
+        check(oldIds.SetEquals(series.Skip(24).Where((_, i) => i != 1 && i != 2).Select(r => r.Id)) &&
             LocalCaptureStore.ArchivePlan(series, rules, now).Count == 0,
             "retention is opt-in and preserves recent, annotated and undo records");
         var paused = retention with { Protection = retention.Protection with { PauseUntil = now.AddMinutes(15) } };
