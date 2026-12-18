@@ -10,6 +10,18 @@ env:
   POWERSHELL_TELEMETRY_OPTOUT: '1'
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
+  preference-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
+      - shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode Portable
+
   desktop-lab:
     if: github.repository == 'Bilalmesk/session-recovery'
     runs-on: windows-2025

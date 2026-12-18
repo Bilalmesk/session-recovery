@@ -1,0 +1,36 @@
+using SessionRecovery.Core;
+
+internal static class DesktopPreferencesContracts
+{
+    internal static void Run(string parent, Action<bool, string> check)
+    {
+        string root = Path.Combine(parent, "isolated-preferences");
+        static byte[] Copy(byte[] value) => value.ToArray();
+        var store = new DesktopPreferenceStore(root, Copy, Copy);
+        var original = store.Read();
+        check(original.Revision == 0 && !Directory.Exists(root), "Fresh preferences read creates no files");
+        var id = Guid.NewGuid();
+        var key = DesktopPreferences.Key(id, new string('a', 64));
+        var item = new DesktopAnnotation(true, "Reports", "مشروع");
+        var first = original.Edit(2, key, item);
+        store.Write(first);
+        var restored = store.Read();
+        check(restored.Items[key] == item && restored.Theme == 2 &&
+            !restored.Items.ContainsKey(DesktopPreferences.Key(id, new string('b', 64))),
+            "Protected profile round trip and digest binding");
+        bool stale = false;
+        try { store.Write(first); }
+        catch (IOException) { stale = true; }
+        check(stale && store.Read().Revision == 1, "Stale settings cannot replace newer data");
+        bool collision = false;
+        try { restored.Edit(1, DesktopPreferences.Key(Guid.NewGuid(), new string('F', 64)), item with { Workspace = "reports" }); }
+        catch (InvalidDataException) { collision = true; }
+        check(collision, "No ambiguous workspace names");
+        store.Write(restored.Edit(1, key, new DesktopAnnotation(false, "", "")));
+        check(store.Read().Items.Count == 0 && Directory.GetFiles(root).Length == 2, "Clearing a label preserves the prior file");
+        bool rejected = false;
+        try { new DesktopPreferenceStore(root, Copy, _ => null).Read(); }
+        catch (InvalidDataException) { rejected = true; }
+        check(rejected, "Unreadable preferences cannot become an empty profile");
+    }
+}
