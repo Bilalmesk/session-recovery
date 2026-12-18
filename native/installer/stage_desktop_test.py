@@ -64,7 +64,9 @@ def load_object(path: Path) -> dict:
 def allowed(relative: Path) -> bool:
     # Accept only the observed WinUI resources and the icon linked by the project.
     # Both files are still sealed by the full inventory and compiler hashes.
-    if relative.as_posix() in {"Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico", "workloads.365.json"}:
+    if relative.as_posix() in {"Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico", "workloads.365.json",
+                               "workloads.cpg.json", "workloads.j32.json", "workloads.json",
+                               "workloads.lnl.json", "workloads.qnn.json", "workloads.stx.json"}:
         return True
     name = relative.name.casefold()
     if name.startswith("sessionrecovery"):
