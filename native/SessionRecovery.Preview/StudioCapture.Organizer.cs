@@ -19,6 +19,7 @@ public sealed partial class StudioCapture
 
     private void ConfigureOrganizer(StackPanel actions)
     {
+        ConfigureSchedule(actions);
         var tools = new Grid { ColumnSpacing = 8 };
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -73,6 +74,7 @@ public sealed partial class StudioCapture
     private void UpdateOrganizer()
     {
         if (_tools is null || _organize is null) return;
+        ShowScheduleControls();
         _tools.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
         if (_drill is not null) _drill.IsEnabled = History.SelectedItem is CaptureHistoryRow { CanRestore: true };
         _organize.IsEnabled = _preferences is not null && !_editing;

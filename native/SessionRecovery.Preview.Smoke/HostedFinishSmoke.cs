@@ -279,9 +279,30 @@ internal static class HostedFinishSmoke
             return false;
         });
         fixtureItem!.Select();
+        var consent = (TogglePattern)Find("ScheduleConsent")!.GetCurrentPattern(TogglePattern.Pattern);
+        Require(consent.Current.ToggleState == ToggleState.Off, "Periodic capture must start off.");
+        consent.Toggle();
+        Until(app, "schedule opted in", () => consent.Current.ToggleState == ToggleState.On);
         Click("LocalCaptureSave");
         Until(app, "one application saved", () => Find("LocalCaptureStatus")?.Current.Name
             .Contains("Capture saved · Apps: 1 · Folders: 0") == true);
+        Click("SchedulePause");
+        Until(app, "paused", () => Find("SchedulePause")?.Current.Name == "Resume");
+        Click("SchedulePause");
+        Until(app, "resumed", () => Find("SchedulePause")?.Current.Name == "Pause");
+        var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Desktop Test Data", "Local Captures");
+        var timer = Stopwatch.StartNew();
+        while (timer.Elapsed < TimeSpan.FromSeconds(220) && Directory.GetFiles(records, "capture-*.srse").Length == 1)
+        {
+            Require(!app.HasExited, "Application closed while waiting for checkpoint.");
+            Thread.Sleep(1000);
+        }
+        Require(timer.Elapsed > TimeSpan.FromSeconds(170) &&
+            Directory.GetFiles(records, "capture-*.srse").Length == 2, "Expected a three-minute checkpoint.");
+        Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
+        Click("ScheduleStop");
+        Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
         fixture!.Dispatcher.Invoke(() => fixture!.Close());
         Require(windowThread.Join(5000), "Lab window still open.");
         uint before = GetClipboardSequenceNumber();

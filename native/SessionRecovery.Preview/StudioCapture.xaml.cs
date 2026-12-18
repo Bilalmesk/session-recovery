@@ -79,6 +79,9 @@ public sealed partial class StudioCapture : UserControl
     internal void Leave()
     {
         _visiblePage = false;
+#if SESSION_RECOVERY_DESKTOP_TEST
+        StopSchedule();
+#endif
         RestoreSurface.Leave();
         _request?.Cancel();
         _draft = null;
@@ -175,6 +178,9 @@ public sealed partial class StudioCapture : UserControl
     {
         if (!_visiblePage || _phase != Phase.History || _windowToken.IsCancellationRequested) return;
         using var request = StartRequest();
+#if SESSION_RECOVERY_DESKTOP_TEST
+        ResetScheduleChoice();
+#endif
         LastCaptureStage = CaptureProgress.Inspecting;
         Present(Phase.Inspecting);
         FocusWhenVisible(CancelReview, Phase.Inspecting);
@@ -242,6 +248,9 @@ public sealed partial class StudioCapture : UserControl
             Present(Phase.History);
             FocusWhenVisible(CaptureNow, Phase.History);
             LastCaptureStage = CaptureProgress.Saved;
+#if SESSION_RECOVERY_DESKTOP_TEST
+            BeginScheduleIfRequested(service, draft, selected);
+#endif
             int apps = saved.Targets.Count(target => target.Kind == LocalCaptureTargetKind.Application);
             await RefreshHistoryAsync(L("Capture saved · ", "تم حفظ اللقطة · ") + Counts(apps, saved.Targets.Count - apps));
         }

@@ -62,7 +62,23 @@ internal static class CaptureDataProfileContracts
         try { _ = testStore.SaveAutomatic(targets, now, CancellationToken.None); }
         catch (NotSupportedException) { automaticRefused = true; }
         check(automaticRefused && testStore.List().Count(row => row.Status == LocalCaptureStatus.Ready) == 1,
-            "the private desktop channel has no automatic capture writer");
+            "ordinary desktop stores still refuse an unscoped automatic save");
+
+        var other = new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Fixture\Other.exe");
+        check(DesktopPeriodicWriter.ActiveSelection(targets, [other, targets[0], other]).SequenceEqual(targets),
+            "a fresh desktop inspection can only narrow the reviewed selection");
+        check(DesktopPeriodicWriter.ActiveSelection(targets, [other]).Length == 0,
+            "closed items and unrelated apps are never automatically published");
+        check(previewStore.SaveDesktopCheckpoint(targets, now, default) == CheckpointResult.Blocked,
+            "desktop checkpoint writer refuses the preview profile");
+        check(testStore.SaveDesktopCheckpoint(targets, now.AddMinutes(3), default) == CheckpointResult.Saved &&
+            testStore.List().Count(row => row.Status == LocalCaptureStatus.Ready) == 2,
+            "a scoped periodic record is verified and readable alongside the manual save");
+        var checkpoint = testStore.List().First(row => row.CapturedAt == now.AddMinutes(3));
+        var checkpointFile = $"capture-{checkpoint.Id:N}.srse";
+        File.Copy(Path.Combine(test.Captures, checkpointFile), Path.Combine(preview.Captures, checkpointFile));
+        check(previewStore.List().Any(row => row.Id == checkpoint.Id && row.Status == LocalCaptureStatus.Unavailable),
+            "a desktop checkpoint cannot be opened in another channel");
 
         foreach (var count in new[] { 1, 2, 3, 150 })
             check(!DesktopTestEntry.AcceptsArguments(count),

@@ -5,7 +5,7 @@ preview installer. Its separate executable is
 **SessionRecovery.DesktopTest.exe**. The window identifies it as
 **Session Recovery · Desktop Test**. It starts in the existing manual Capture
 page instead of a fictional timeline. It does not accept arguments, import
-old snapshots, discover browser profiles, run at logon, schedule captures,
+old snapshots, discover browser profiles, run at logon,
 or restore anything on startup. The current stable MSI and its data stay
 where they are.
 
@@ -26,9 +26,24 @@ The existing Preview Data and PowerShell data roots are not read as
 fallbacks or deleted. The desktop test also uses its own authenticated
 manual capture scope inside the current-account protected envelope. A
 preview capture copied verbatim into this directory is not a valid,
-restorable desktop-test capture. The desktop test has no automatic capture
-writer. It does not change the preview's protected manual and automatic
-record formats.
+restorable desktop-test capture. The optional periodic writer uses a distinct desktop scope. Preview records remain separate.
+
+### Periodic saves in an open window
+
+In Capture now, review the items, check **Repeat selected items while open**,
+choose an interval and save. This choice starts off. The default interval is
+three minutes. Only items from the reviewed list that remain visible at the
+next inspection can be saved. A new app or folder needs a new review.
+No checkpoint is written if none of the selected items is open.
+Pause, Resume and Stop control this window's schedule. Closing Studio stops it.
+Changing the selection requires stopping the current schedule first.
+These controls do not install a logon task or a tray host.
+
+The writer checks the input desktop, available space and power state before
+discovery and publication. It preserves the manual reserve and reopens the
+saved record to verify the digest. An uncertain outcome stops scheduling
+until history is checked. The installed test uses a real three-minute wait,
+then checks the protected manual and periodic files after normal uninstall.
 
 The separate [Desktop Test Setup](installer/DesktopTestSetup.md) source uses a
 new per-user AppId and installs executables to a different folder, not this
