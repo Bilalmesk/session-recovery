@@ -69,7 +69,7 @@ public sealed partial class StudioCaptureRestore : UserControl
                 Present();
                 return;
             }
-            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + ContextLabel(item.Context), item.Path))
+            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (DesktopTestBuild.Active ? $"{index+1} · " : "") + (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + ContextLabel(item.Context), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
             LastRestoreStage = RestoreProgress.Choosing;
@@ -335,7 +335,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     private void ShowExactItems(ApprovedRestorePlan plan, IReadOnlyDictionary<int, PriorRestoreOutcome> prior,
         bool showUnrequested = false) =>
         RestoreExactItems.ItemsSource = plan.Targets.Select(item => new LocalRestoreRow(item.Index,
-            Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
+            (DesktopTestBuild.Active ? $"{item.Index+1} · " : "") + Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
             ((prior.TryGetValue(item.Index, out var evidence) ? evidence : PriorRestoreOutcome.Unknown) switch
             {
                 PriorRestoreOutcome.RequestAcknowledged => " · " + L("Request acknowledged", "تم تأكيد استلام الطلب"),

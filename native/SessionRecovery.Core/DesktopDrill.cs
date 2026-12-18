@@ -15,7 +15,10 @@ public sealed record DesktopDrill(int Checked, int Available, int? Added, int? R
             if (olderDigest is null || olderId.Value == id) throw new IOException("Invalid comparison.");
             older = store.Read(olderId.Value, olderDigest) ?? throw new IOException("Missing prior capture.");
         }
-        var report = Probe(current.Targets, older?.Targets, LocalCapturePath.VerifyLocalTarget, token);
+        bool Available(LocalCaptureTarget target) => LocalCapturePath.VerifyLocalTarget(target) &&
+            (target.Context is not {Browser:0} context || context.Lines.All(path=>
+                WorkspaceFiles.Accessible(BrowserProfiles.Leaf(target.Path),path)));
+        var report = Probe(current.Targets, older?.Targets, Available, token);
         if (!store.IsDesktopTest) return report;
         var rules = DesktopPreferenceStore.ForCurrentUser().Read();
         return report with { ExcludedNow = current.Targets.Count(rules.Excludes) };

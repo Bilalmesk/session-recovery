@@ -55,7 +55,11 @@ public sealed record RecoveryEvent(DateTimeOffset Time, int Code)
 }
 
 public sealed record DesktopOutcome(DateTimeOffset Time, Guid Source, int Requested, int? Visible, int Applications,
-    int AlreadyOpen, ApprovedRestoreStatus Status, string? Undo);
+    int AlreadyOpen, ApprovedRestoreStatus Status, string? Undo)
+{
+    public int[] SeenIndices { get; init; } = [];
+    public int[] AbsentIndices { get; init; } = [];
+}
 
 public sealed record RecoveryOverview(int Score, string[] Findings, int UniqueApps, int Sites, int Notes, long Bytes,
     int Unreadable, int Partials, DesktopOutcome[] History, IReadOnlyList<RecoveryEvent>? Events, DateTimeOffset? BeforeRestart);
@@ -75,7 +79,8 @@ public sealed partial class LocalCaptureStore
             LocalCapturePath.CheckOrdinaryPath(dir,false);
             var result = observation.Result;
             var row = new DesktopOutcome(DateTimeOffset.UtcNow,source,result.AcknowledgedRequests,observation.Observed,
-                observation.Applications,result.AlreadyOpen,result.Status,undo);
+                observation.Applications,result.AlreadyOpen,result.Status,undo)
+                { SeenIndices=observation.SeenIndices,AbsentIndices=observation.AbsentIndices };
             byte[] data = store.seal(JsonSerializer.SerializeToUtf8Bytes(row,Json));
             var file = Path.Combine(dir,$"result-{row.Time.UtcTicks:D19}-{Guid.NewGuid():N}.sro");
             using var stream = new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None);

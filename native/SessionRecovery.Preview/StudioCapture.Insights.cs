@@ -133,6 +133,14 @@ public sealed partial class StudioCapture
                 var receipt=ReportText($"{outcome.Time.ToLocalTime():g} · {outcome.Status} · Requested {outcome.Requested} · Windows seen {observed} · Already open {outcome.AlreadyOpen}");
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(receipt,"DesktopObservedReceipt");
                 panel.Children.Add(receipt);
+                if (_allRows.FirstOrDefault(r=>r.Id==outcome.Source) is { } source)
+                    Line(L("Source capture · ","اللقطة الأصلية · ")+source.Title);
+                if (outcome.SeenIndices.Length>0)
+                    Line(L("Window observed for item numbers · ","شوهدت نافذة للعناصر · ")+
+                        string.Join(", ",outcome.SeenIndices.Select(i=>i+1)));
+                if (outcome.AbsentIndices.Length>0)
+                    Line(L("No window observed for item numbers · ","لم تظهر نافذة للعناصر · ")+
+                        string.Join(", ",outcome.AbsentIndices.Select(i=>i+1)));
                 if (outcome.Undo is not { } key || !_allRows.Any(r=>RowKey(r)==key)) continue;
                 var button=new Button {Content=L("Review this undo checkpoint","مراجعة نقطة التراجع")};
                 button.Click+=(_,_)=>{undo=key;dialog.Hide();};

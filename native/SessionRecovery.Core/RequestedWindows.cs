@@ -8,7 +8,11 @@ internal interface IRequestedWindow : IDisposable
 }
 
 // This observation belongs only to the completed request. No identifiers or titles escape.
-public sealed record WindowObservation(ApprovedRestoreResult Result, int Applications, int? Observed);
+public sealed record WindowObservation(ApprovedRestoreResult Result, int Applications, int? Observed)
+{
+    public int[] SeenIndices { get; init; } = [];
+    public int[] AbsentIndices { get; init; } = [];
+}
 
 public sealed partial class ApprovedRestorePlan
 {
@@ -20,13 +24,14 @@ public sealed partial class ApprovedRestorePlan
         if (!ticket.Spend()) return new(new(ApprovedRestoreStatus.AlreadyUsed, 0), apps, null);
 
         var windows = new List<IRequestedWindow>(apps);
+        var indices = new List<int>(apps);
         try
         {
-            var result = engine.Execute(this, token, windows);
+            var result = engine.Execute(this, token, windows, indices);
             // All pins and the durable writer are released before any observation delay.
-            if (result.Status != ApprovedRestoreStatus.RequestsRecorded || apps == 0 || windows.Count != apps)
+            if (result.Status != ApprovedRestoreStatus.RequestsRecorded || windows.Count == 0 || indices.Count!=windows.Count)
                 return new(result, apps, null);
-            var seen = new bool[apps];
+            var seen = new bool[windows.Count];
             int count = 0;
             var elapsed = Stopwatch.StartNew();
             try
@@ -40,11 +45,15 @@ public sealed partial class ApprovedRestorePlan
                         seen[i] = true;
                         count++;
                     }
-                    if (count == apps) break;
+                    if (count == windows.Count) break;
                     await Task.Delay(150, token).ConfigureAwait(false);
                 }
                 while (elapsed.Elapsed < TimeSpan.FromSeconds(6));
-                return new(result, apps, count);
+                return new(result, apps, windows.Count == apps ? count : null)
+                {
+                    SeenIndices=indices.Where((_,i)=>seen[i]).ToArray(),
+                    AbsentIndices=indices.Where((_,i)=>!seen[i]).ToArray()
+                };
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {

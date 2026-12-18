@@ -119,7 +119,7 @@ public sealed class ApprovedRestore
     }
 
     internal ApprovedRestoreResult Execute(ApprovedRestorePlan plan, CancellationToken token,
-        List<IRequestedWindow>? windows = null)
+        List<IRequestedWindow>? windows = null, List<int>? requestedIndices = null)
     {
         int acknowledged = 0, present = 0;
         int? claimed = null;
@@ -163,7 +163,11 @@ public sealed class ApprovedRestore
                     acknowledged++;
                     claimed = null;
                     if (windows is not null && binding.View.Kind == ApprovedRestoreKind.Application &&
-                        lease.TakeWindow() is { } window) windows.Add(window);
+                        lease.TakeWindow() is { } window)
+                    {
+                        windows.Add(window);
+                        requestedIndices?.Add(index);
+                    }
                 }
                 return Result(ApprovedRestoreStatus.RequestsRecorded);
             }
