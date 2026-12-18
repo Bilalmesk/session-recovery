@@ -27,3 +27,27 @@ cancels once, then selects only that owned fixture and saves one protected recor
 in each of English and Arabic. No capture history or screenshots are uploaded.
 
 Before release, also perform a disposable Windows Explorer smoke: run two owned sample desktop application windows and open a local temporary fixture folder in Explorer, then drive **Capture now → select fixtures → Save → reopen history**. Check selected counts and bytes, cancellation, a folder/app becoming missing, that no browser/session/system or raw caption data is captured, and that a separately opened legacy session cannot be promoted. No user files, data, apps, or profiles belong in that run.
+
+### Separate standard-user launch lab
+
+The existing opt-in local lab is not part of the hosted capture-and-review
+check. On the approved disposable, interactive standard-user Windows desktop,
+the launch lab captures one owned synthetic app and one owned temporary
+Explorer location. It proves app-only consent first, with the folder staying
+closed. Then it returns to the same protected capture and separately selects,
+reviews and consents to the folder only. Before seeding and again before folder dispatch,
+a complete class-only Win32 census must find no existing cabinet, across
+processes, visible or not. A request acknowledgement is separate from
+observing one new visible cabinet that reports the exact fixture location:
+the lab correlates its HWND through complete Win32 censuses and one
+unambiguous COM location report. This is not proof of an active/selected tab.
+The app must stay closed in the folder-only phase. Both append-only receipt pairs and the source
+bytes are verified. The test does not promise a new Explorer process or close
+Explorer after folder verification; the fixture folder can remain in the
+disposable account. No existing windows, user files or real profiles belong
+in this run. The unchanged gate is:
+
+    native/Verify-Preview.ps1 -Mode WindowsDesktop -LocalCaptureLaunch
+
+The portable receipt contracts and a Windows cross-build do not execute or
+pass this interactive standard-user launch lab.

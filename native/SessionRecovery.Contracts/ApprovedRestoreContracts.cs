@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using SessionRecovery.Core;
 
 internal static class ApprovedRestoreContracts
@@ -187,9 +188,104 @@ internal static class ApprovedRestoreContracts
         check((await first).AcknowledgedRequests == 1 && racing.Requests.SequenceEqual([0]),
             "first caller's committed request survives a racing caller");
 
+        CheckLabReceiptEvidence(Receipts("fixture-typed-pairs"), check);
+        CheckLabCabinetEvidence(check);
+
         if (OperatingSystem.IsWindows() && HostedWindows && !WindowsApprovedRestore.IsElevated())
             await RunWindowsFixtureAsync(root, check);
         else Console.WriteLine("SKIP: real direct process launch fixture requires a disposable, non-elevated hosted Windows runner.");
+    }
+
+    private static void CheckLabReceiptEvidence(string journal, Action<bool, string> check)
+    {
+        var engine = new Mock();
+        var first = engine.Plan(journal, 0);
+        var app = new CaptureFixtureRestoreReceipts.Expected(CaptureFixtureRestoreReceipts.Kind.Application);
+        var folder = new CaptureFixtureRestoreReceipts.Expected(CaptureFixtureRestoreReceipts.Kind.Folder, 1);
+        byte[] digest = Convert.FromHexString(Mock.Fingerprint);
+        var appResult = first.Execute(first.Approve(first.ReviewId));
+        var retained = CaptureFixtureRestoreReceipts.Verify(journal, engine.Id, digest, app).Single();
+        check(appResult.Status == ApprovedRestoreStatus.RequestsRecorded && retained.Index == 0 &&
+            retained.ReviewId == first.ReviewId,
+            "synthetic launch lab evidence requires one exact application intent and acknowledgement");
+
+        var second = engine.Plan(journal, 1);
+        var folderResult = second.Execute(second.Approve(second.ReviewId));
+        var both = CaptureFixtureRestoreReceipts.Verify(journal, engine.Id, digest, app, folder);
+        check(folderResult.Status == ApprovedRestoreStatus.RequestsRecorded && both.Count == 2 && both[0] == retained &&
+            both[1].ReviewId == second.ReviewId && both[1].Index == 1 &&
+            engine.Requests.SequenceEqual([0, 1]),
+            "synthetic launch lab independently binds an app and a folder to distinct exact durable receipt pairs");
+
+        bool Rejects(params CaptureFixtureRestoreReceipts.Expected[] expected)
+        {
+            try { _ = CaptureFixtureRestoreReceipts.Verify(journal, engine.Id, digest, expected); return false; }
+            catch (Exception error) when (error is InvalidOperationException or IOException or JsonException) { return true; }
+        }
+        check(Rejects(app) && Rejects(app, folder with { Index = 0 }),
+            "launch lab evidence rejects an extra pair or the wrong expected target index");
+
+        string accepted = Path.Combine(journal, second.ClaimId(1) + ".accepted.json");
+        string intent = Path.Combine(journal, second.ClaimId(1) + ".intent.json");
+        string good = File.ReadAllText(accepted);
+        var frame = System.Text.Json.Nodes.JsonNode.Parse(good)!;
+        frame["Kind"] = 0;
+        File.WriteAllText(accepted, frame.ToJsonString());
+        check(Rejects(app, folder), "launch lab refuses an application acknowledgement in a folder receipt");
+        frame = System.Text.Json.Nodes.JsonNode.Parse(good)!;
+        frame["ReviewId"] = first.ReviewId;
+        File.WriteAllText(accepted, frame.ToJsonString());
+        check(Rejects(app, folder), "launch lab refuses an acknowledgement from another exact review");
+        File.WriteAllText(accepted, good);
+        string wrongStem = new string('a', 64);
+        string wrongIntent = Path.Combine(journal, wrongStem + ".intent.json");
+        string wrongAccepted = Path.Combine(journal, wrongStem + ".accepted.json");
+        File.Move(intent, wrongIntent);
+        File.Move(accepted, wrongAccepted);
+        check(Rejects(app, folder), "launch lab refuses matching filenames that do not bind to exact capture and index");
+        File.Move(wrongIntent, intent);
+        File.Move(wrongAccepted, accepted);
+        File.Delete(accepted);
+        check(Rejects(app, folder), "a lone folder intent is not native effect or acknowledged request evidence");
+
+        File.WriteAllText(accepted, good);
+        frame = System.Text.Json.Nodes.JsonNode.Parse(good)!;
+        frame["ItemPath"] = @"C:\OnlySynthetic\NeverReport";
+        File.WriteAllText(accepted, frame.ToJsonString());
+        check(Rejects(app, folder), "launch lab evidence refuses unexpected fields containing captured target details");
+    }
+
+    private static void CheckLabCabinetEvidence(Action<bool, string> check)
+    {
+        var census = new CaptureFixtureCabinetCensus();
+        check(census.Visit(1, _ => "UnrelatedClass") && census.Visit(2, _ => "CabinetWClass") &&
+            census.Visit(3, _ => "ExploreWClass") && census.Finish(true).SequenceEqual(new nint[] { 2, 3 }),
+            "class-only cabinet census counts both cabinet classes without owner filtering");
+        bool Refuses(CaptureFixtureCabinetCensus scan, bool complete)
+        {
+            try { _ = scan.Finish(complete); return false; }
+            catch (InvalidOperationException) { return true; }
+        }
+        var incomplete = new CaptureFixtureCabinetCensus();
+        var denied = new CaptureFixtureCabinetCensus();
+        var missing = new CaptureFixtureCabinetCensus();
+        check(Refuses(incomplete, false) &&
+            !denied.Visit(5, _ => throw new IOException("synthetic window provider failure")) && Refuses(denied, true) &&
+            !missing.Visit(7, _ => null) && Refuses(missing, true),
+            "an interrupted Win32 census, failed callback, or missing class cannot prove an empty desktop");
+        var excessive = new CaptureFixtureCabinetCensus();
+        int observed = 0;
+        for (int i = 1; i <= CaptureFixtureCabinetCensus.MaxWindows + 2; i++)
+            _ = excessive.Visit(i, _ => { observed++; return "UnrelatedClass"; });
+        check(observed == CaptureFixtureCabinetCensus.MaxWindows && Refuses(excessive, true),
+            "cabinet census caps even eager callbacks and does not turn truncation into empty evidence");
+
+        check(CaptureFixtureCabinetCensus.Corroborate([8], 8, [8]) == 8 &&
+            CaptureFixtureCabinetCensus.Corroborate([8], 9, [8]) == 0 &&
+            CaptureFixtureCabinetCensus.Corroborate([8], 8, [9]) == 0 &&
+            CaptureFixtureCabinetCensus.Corroborate([8, 9], 8, [8]) == 0 &&
+            CaptureFixtureCabinetCensus.Corroborate([], 8, [8]) == 0,
+            "folder evidence requires one coherent cabinet HWND before, during and after the exact location report");
     }
 
     internal static bool TryRunFixture(string[] args)

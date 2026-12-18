@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Automation;
 
@@ -80,6 +79,7 @@ internal static class LocalCaptureLaunchSmoke
         if (Exists(profile) || Exists(legacy) || Exists(installed) || !OrdinaryFixedPath(local))
             throw new InvalidOperationException("This test must start on a clean disposable profile; existing data was not touched.");
 
+        RequireNoCabinets();
         string root = Directory.CreateTempSubdirectory("sr-capture-launch-").FullName;
         if (!TrustedFixtureRoot(root))
             throw new InvalidOperationException("Synthetic fixture root must be a new ordinary fixed-drive directory.");
@@ -90,6 +90,7 @@ internal static class LocalCaptureLaunchSmoke
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         Process? original = null, app = null;
         nint seedExplorer = 0;
+        bool keepExplorerFixture = false;
         try
         {
             var assembly = typeof(LocalCaptureLaunchSmoke).Assembly;
@@ -100,21 +101,17 @@ internal static class LocalCaptureLaunchSmoke
             File.WriteAllText(Path.Combine(root, ProofMarker), head);
             Directory.CreateDirectory(explorerFolder);
 
-            if (FixtureExplorerWindows(explorerFolder, explorer).Length != 0)
-                throw new InvalidOperationException("The newly generated Explorer folder already had an open window.");
             original = Start(fixture, root, root);
             Wait("visible owned unprivileged application", () => FixtureWindow(original!, fixture) != 0, original);
             int originalPid = original.Id;
 
-            // Open only the newly created local folder through the ordinary Explorer executable.
+            // Fail before launching the folder seed if any cabinet exists,
+            // even a hidden one or one owned outside the primary shell.
+            RequireNoCabinets();
+            keepExplorerFixture = true; // Leave an unverified seed untouched.
             using (Start(explorer, root, null, explorerFolder)) { }
-            Wait("Explorer joins the owned synthetic folder", () =>
-            {
-                var matches = FixtureExplorerWindows(explorerFolder, explorer);
-                if (matches.Length != 1) return false;
-                seedExplorer = matches[0];
-                return true;
-            });
+            Wait("one new cabinet reports the owned synthetic folder", () =>
+                (seedExplorer = OnlyFixtureCabinet(explorerFolder, explorer)) != 0);
 
             app = Start(appExe, directory, root, "--preview-en", "--preview-wide");
             Wait("native preview window", () => MainWindow(app!) != 0, app);
@@ -130,7 +127,7 @@ internal static class LocalCaptureLaunchSmoke
             string[] Captures() => Directory.Exists(captureDir) ? Directory.GetFiles(captureDir, "capture-*.srse") : [];
             void NoRestoreYet()
             {
-                if (Exists(journal) || OwnedApps(fixture).Length != 0 || FixtureExplorerWindows(explorerFolder, explorer).Length != 0)
+                if (Exists(journal) || OwnedApps(fixture).Length != 0 || CabinetWindows().Length != 0)
                     throw new InvalidOperationException("Recent review/consent opened a synthetic target before confirmation.");
             }
 
@@ -181,57 +178,108 @@ internal static class LocalCaptureLaunchSmoke
             original.Dispose();
             original = null;
             // Never close a foreign or stale Explorer HWND. Reconfirm the synthetic location.
-            if (!FixtureExplorerWindows(explorerFolder, explorer).Contains(seedExplorer) ||
+            if (OnlyFixtureCabinet(explorerFolder, explorer) != seedExplorer ||
                 !PostMessage(seedExplorer, 0x0010, 0, 0))
                 throw new InvalidOperationException("Could not close the exact originally opened synthetic Explorer window.");
-            Wait("the original owned Explorer window is gone", () => FixtureExplorerWindows(explorerFolder, explorer).Length == 0);
+            Wait("the original owned Explorer window is gone", () => CabinetWindows().Length == 0);
             seedExplorer = 0;
+            keepExplorerFixture = false;
+
+            void RequestOnly(string exactPath, string excludedPath, Action verifyNoDispatch)
+            {
+                UiWait("restore starts empty", () => Says("LocalRestoreStatus", "Nothing is selected."));
+                if (Enabled("LocalRestoreNext") || Enabled("LocalRestoreOpen"))
+                    throw new InvalidOperationException("An empty restore scope offered an operation.");
+                _ = Row("LocalRestoreChoices", excludedPath);
+                Row("LocalRestoreChoices", exactPath).Select();
+                UiWait("only one exact restore target is selected", () =>
+                    Says("LocalRestoreStatus", "Selected: 1") && Enabled("LocalRestoreNext"));
+                Invoke("LocalRestoreNext");
+                UiWait("native review offered consent without dispatch", () =>
+                    Enabled("LocalRestoreConsentCheck") && Find("LocalRestoreExactItems") is { Current.IsOffscreen: false });
+                var exactItems = Descendants(Control("LocalRestoreExactItems")).Select(node => node.Current.Name).ToArray();
+                if (!exactItems.Contains(exactPath, StringComparer.OrdinalIgnoreCase) ||
+                    exactItems.Any(name => name.Contains(Path.GetFileName(excludedPath), WindowsPath)))
+                    throw new InvalidOperationException("The exact review differs from the one approved synthetic target.");
+                var consent = (TogglePattern)Control("LocalRestoreConsentCheck").GetCurrentPattern(TogglePattern.Pattern);
+                if (consent.Current.ToggleState != ToggleState.Off || Enabled("LocalRestoreOpen"))
+                    throw new InvalidOperationException("The exact target could open without explicit consent.");
+                verifyNoDispatch();
+                consent.Toggle();
+                UiWait("consent enables explicit open but does not launch", () =>
+                    consent.Current.ToggleState == ToggleState.On && Enabled("LocalRestoreOpen"));
+                verifyNoDispatch();
+                Invoke("LocalRestoreOpen");
+                UiWait("core acknowledged one native request and finished", () =>
+                    Says("LocalRestoreStatus", "Windows acknowledged 1 requests.") && Says("LocalRestoreBack", "Done"));
+            }
 
             NoRestoreYet();
             if (Enabled("LocalCaptureOpenRestore")) throw new InvalidOperationException("One capture was implicitly selected.");
             Row("LocalCaptureHistory", "Apps: 1 · Folders: 1", exact: false).Select();
             UiWait("the explicit history selection enables only review", () => Enabled("LocalCaptureOpenRestore"));
             Invoke("LocalCaptureOpenRestore");
-            UiWait("restore starts empty", () => Says("LocalRestoreStatus", "Nothing is selected."));
-            if (Enabled("LocalRestoreNext") || Enabled("LocalRestoreOpen"))
-                throw new InvalidOperationException("An empty restore scope offered an operation.");
-            // We deliberately leave the saved Folder unselected as the negative control.
-            _ = Row("LocalRestoreChoices", explorerFolder);
-            Row("LocalRestoreChoices", fixture).Select();
-            UiWait("only one exact restore target is selected", () =>
-                Says("LocalRestoreStatus", "Selected: 1") && Enabled("LocalRestoreNext"));
-            Invoke("LocalRestoreNext");
-            UiWait("native review offered consent without dispatch", () =>
-                Enabled("LocalRestoreConsentCheck") && Find("LocalRestoreExactItems") is { Current.IsOffscreen: false });
-            var exactItems = Descendants(Control("LocalRestoreExactItems")).Select(node => node.Current.Name).ToArray();
-            if (!exactItems.Contains(fixture, StringComparer.OrdinalIgnoreCase) ||
-                exactItems.Any(name => name.Contains(FixtureFolder, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("The exact review differs from the one approved synthetic target.");
-            var consent = (TogglePattern)Control("LocalRestoreConsentCheck").GetCurrentPattern(TogglePattern.Pattern);
-            if (consent.Current.ToggleState != ToggleState.Off || Enabled("LocalRestoreOpen"))
-                throw new InvalidOperationException("The exact target could open without explicit consent.");
-            NoRestoreYet();
-            consent.Toggle();
-            UiWait("consent enables explicit open but does not launch", () =>
-                consent.Current.ToggleState == ToggleState.On && Enabled("LocalRestoreOpen"));
-            NoRestoreYet();
-            Invoke("LocalRestoreOpen");
-            UiWait("core returned one acknowledged native open request", () => Says("LocalRestoreStatus", "Windows acknowledged 1 requests."));
-
+            // App-only first: the folder must stay closed.
+            RequestOnly(fixture, explorerFolder, NoRestoreYet);
+            int restoredPid = 0;
             Wait("Windows created exactly one new fixture window", () =>
             {
                 var pids = OwnedApps(fixture);
                 if (pids.Length != 1 || pids[0] == originalPid) return false;
                 using var restored = Process.GetProcessById(pids.Single());
-                return FixtureWindow(restored, fixture) != 0;
+                if (FixtureWindow(restored, fixture) == 0) return false;
+                restoredPid = restored.Id;
+                return true;
             }, app);
-            if (FixtureExplorerWindows(explorerFolder, explorer).Length != 0)
+            if (CabinetWindows().Length != 0)
                 throw new InvalidOperationException("An unselected Explorer folder was reopened.");
-            VerifySingleAppReceipt(journal, capture, digest);
-            if (Captures().Length != 1 || !digest.SequenceEqual(SHA256.HashData(File.ReadAllBytes(capture))) ||
+
+            Guid id = Guid.ParseExact(Path.GetFileNameWithoutExtension(capture)["capture-".Length..], "N");
+            var appTarget = new CaptureFixtureRestoreReceipts.Expected(CaptureFixtureRestoreReceipts.Kind.Application);
+            var appReceipt = CaptureFixtureRestoreReceipts.Verify(journal, id, digest, appTarget).Single();
+            if (Captures().Length != 1 || !source.SequenceEqual(File.ReadAllBytes(capture)) || Exists(legacy) || Exists(installed))
+                throw new InvalidOperationException("The app request must preserve the exact original capture and other stores.");
+
+            using (var restored = Process.GetProcessById(restoredPid))
+            {
+                if (FixtureWindow(restored, fixture) == 0)
+                    throw new InvalidOperationException("Only the exact restored synthetic application may be closed.");
+                CloseOwnedProcess(restored);
+            }
+
+            void NoFolderDispatchYet()
+            {
+                // A clean cabinet baseline prevents a background tab under
+                // an existing visible HWND from passing as the folder effect.
+                if (OwnedApps(fixture).Length != 0 || CabinetWindows().Length != 0 ||
+                    CaptureFixtureRestoreReceipts.Verify(journal, id, digest, appTarget).Single() != appReceipt)
+                    throw new InvalidOperationException("The folder proof requires no pre-existing cabinet, app, or folder receipt.");
+            }
+
+            NoFolderDispatchYet();
+            Invoke("LocalRestoreBack"); // Done returns to history, not to a previous consent.
+            UiWait("history returns before the folder review", () => Find("LocalCaptureHistory") is { Current.IsOffscreen: false });
+            Row("LocalCaptureHistory", "Apps: 1 · Folders: 1", exact: false).Select();
+            UiWait("the same explicit history row permits a new review", () => Enabled("LocalCaptureOpenRestore"));
+            Invoke("LocalCaptureOpenRestore");
+            // The proof is a location, not a separate Explorer process. Do
+            // not close its cabinet or remove its fixture directory afterwards.
+            keepExplorerFixture = true;
+            RequestOnly(explorerFolder, fixture, NoFolderDispatchYet);
+            Wait("a new visible cabinet reports the exact owned synthetic folder", () =>
+                OnlyFixtureCabinet(explorerFolder, explorer) != 0, app);
+            if (OwnedApps(fixture).Length != 0)
+                throw new InvalidOperationException("The folder-only request reopened the unselected application.");
+
+            var folderTarget = new CaptureFixtureRestoreReceipts.Expected(CaptureFixtureRestoreReceipts.Kind.Folder,
+                1 - appReceipt.Index);
+            var evidence = CaptureFixtureRestoreReceipts.Verify(journal, id, digest,
+                appTarget with { Index = appReceipt.Index }, folderTarget);
+            if (evidence[0] != appReceipt || Captures().Length != 1 || !source.SequenceEqual(File.ReadAllBytes(capture)) ||
                 Exists(legacy) || Exists(installed))
-                throw new InvalidOperationException("Exactly one accepted request and byte-identical original capture are required.");
-            Console.WriteLine("PASS native capture and approved app restore: one protected app+folder capture; exactly one new owned app after consent; unselected Explorer folder stayed closed; source unchanged.");
+                throw new InvalidOperationException("Both approved requests must preserve the original capture and prior receipt.");
+            Console.WriteLine("PASS standard-user lab: one new owned app after its consent; unselected folder stayed closed.");
+            Console.WriteLine("PASS standard-user lab: after separate folder-only consent one new visible cabinet reported the exact owned Explorer location; no app reopened; exact receipt pairs and source preserved.");
         }
         finally
         {
@@ -242,8 +290,19 @@ internal static class LocalCaptureLaunchSmoke
                 using var process = Process.GetProcessById(pid);
                 if (SameImage(process, fixture)) CloseOwnedProcess(process);
             }
-            foreach (nint window in FixtureExplorerWindows(explorerFolder, explorer))
-                _ = PostMessage(window, 0x0010, 0, 0);
+            if (seedExplorer != 0)
+            {
+                try
+                {
+                    if (OnlyFixtureCabinet(explorerFolder, explorer) == seedExplorer)
+                        _ = PostMessage(seedExplorer, 0x0010, 0, 0);
+                }
+                catch (Exception error) when (error is InvalidOperationException or TimeoutException)
+                {
+                    // When ownership cannot be re-proven, leave the lab seed
+                    // untouched and preserve the original test failure.
+                }
+            }
             // Remove only exact, known files and empty fixture directories. Never
             // recursively delete anything, and leave the disposable profile evidence intact.
             if (TrustedFixtureRoot(root))
@@ -251,34 +310,13 @@ internal static class LocalCaptureLaunchSmoke
                 foreach (string file in new[] { FixtureExe, ProofMarker, "SessionRecovery.Preview.Smoke.dll",
                     "SessionRecovery.Preview.Smoke.deps.json", "SessionRecovery.Preview.Smoke.runtimeconfig.json" })
                     File.Delete(Path.Combine(root, file));
-                if (Directory.Exists(explorerFolder)) Directory.Delete(explorerFolder);
-                Directory.Delete(root);
+                if (!keepExplorerFixture)
+                {
+                    if (Directory.Exists(explorerFolder)) Directory.Delete(explorerFolder);
+                    Directory.Delete(root);
+                }
             }
         }
-    }
-
-    private static void VerifySingleAppReceipt(string journal, string capture, byte[] digest)
-    {
-        string intent = Directory.GetFiles(journal, "*.intent.json").Single();
-        string accepted = Directory.GetFiles(journal, "*.accepted.json").Single();
-        if (!string.Equals(intent[..^".intent.json".Length], accepted[..^".accepted.json".Length], WindowsPath))
-            throw new InvalidOperationException("The intent and acknowledgment must name the same request.");
-        using var first = JsonDocument.Parse(File.ReadAllBytes(intent));
-        using var second = JsonDocument.Parse(File.ReadAllBytes(accepted));
-        var a = first.RootElement;
-        var b = second.RootElement;
-        string sha = Convert.ToHexString(digest);
-        Guid snapshot = Guid.ParseExact(Path.GetFileNameWithoutExtension(capture)["capture-".Length..], "N");
-        foreach (var frame in new[] { a, b })
-            if (frame.GetProperty("Version").GetInt32() != 1 ||
-                frame.GetProperty("Kind").GetInt32() != 0 /* ApprovedRestoreKind.Application */ ||
-                frame.GetProperty("SnapshotId").GetGuid() != snapshot ||
-                !string.Equals(frame.GetProperty("SourceSha256").GetString(), sha, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("The receipt is not for this exact captured application.");
-        if (a.GetProperty("Acknowledged").GetBoolean() || !b.GetProperty("Acknowledged").GetBoolean() ||
-            a.GetProperty("Index").GetInt32() != b.GetProperty("Index").GetInt32() ||
-            a.GetProperty("ReviewId").GetString() != b.GetProperty("ReviewId").GetString())
-            throw new InvalidOperationException("The approved request does not match its acknowledgment.");
     }
 
     private static bool Exists(string path)
@@ -364,32 +402,56 @@ internal static class LocalCaptureLaunchSmoke
         }
     }
 
-    private static nint[] FixtureExplorerWindows(string path, string explorer)
+    private static void RequireNoCabinets()
     {
-        nint[] result = [];
-        Exception? fault = null;
+        if (CabinetWindows().Length != 0)
+            throw new InvalidOperationException("Close all File Explorer cabinets in the disposable lab before running this test.");
+    }
+
+    private static nint[] CabinetWindows()
+    {
+        var census = new CaptureFixtureCabinetCensus();
+        Func<nint, string?> readClass = window =>
+        {
+            var name = new StringBuilder(64);
+            return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : null;
+        };
+        bool completed = EnumWindows((window, _) => census.Visit(window, readClass), 0);
+        return census.Finish(completed);
+    }
+
+    private static nint OnlyFixtureCabinet(string path, string explorer)
+    {
+        var before = CabinetWindows();
+        if (before.Length != 1) return 0;
+        nint candidate = before[0];
+        bool reported = false, failed = false;
         var thread = new Thread(() =>
         {
-            try { result = ReadFixtureExplorerWindows(path, explorer); }
-            catch (Exception error) { fault = error; }
+            try { reported = CabinetReportsFixture(candidate, path, explorer); }
+            catch (Exception) { failed = true; }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(4))) throw new TimeoutException("The synthetic Explorer query did not return.");
-        if (fault is not null) throw new InvalidOperationException("Could not verify the disposable Explorer fixture.", fault);
-        return result;
+        if (!thread.Join(TimeSpan.FromSeconds(4)))
+            throw new TimeoutException("The synthetic Explorer location query did not return.");
+        if (failed)
+            throw new InvalidOperationException("Could not verify the disposable Explorer location.");
+        return reported ? CaptureFixtureCabinetCensus.Corroborate(before, candidate, CabinetWindows()) : 0;
     }
 
-    private static nint[] ReadFixtureExplorerWindows(string path, string explorer)
+    private static bool CabinetReportsFixture(nint cabinet, string path, string explorer)
     {
         _ = GetWindowThreadProcessId(GetShellWindow(), out uint shellPid);
         if (shellPid == 0) throw new InvalidOperationException("The Windows desktop has no Explorer shell.");
         using var shell = Process.GetProcessById((int)shellPid);
         if (!SameImage(shell, explorer) || shell.SessionId != Process.GetCurrentProcess().SessionId)
             throw new InvalidOperationException("The Explorer shell belongs to a different desktop.");
+        if (GetWindowThreadProcessId(cabinet, out uint owner) == 0 || owner != shellPid || !IsWindowVisible(cabinet))
+            return false; // Do not widen inspection to another process.
         var shellWindows = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"), throwOnError: true)!;
         object collection = Activator.CreateInstance(shellWindows) ?? throw new InvalidOperationException("Explorer automation unavailable.");
-        var found = new HashSet<nint>();
+        int matches = 0;
         try
         {
             dynamic windows = collection;
@@ -398,27 +460,30 @@ internal static class LocalCaptureLaunchSmoke
             for (int i = 0; i < count; i++)
             {
                 object? item = windows.Item(i);
-                if (item is null) continue;
+                if (item is null) return false;
                 try
                 {
                     dynamic view = item;
                     nint hwnd = (nint)Convert.ToInt64(view.HWND);
-                    var name = new StringBuilder(64);
-                    if (GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != shellPid || !IsWindowVisible(hwnd) ||
-                        GetClassName(hwnd, name, name.Capacity) == 0 ||
-                        name.ToString() is not ("CabinetWClass" or "ExploreWClass")) continue;
-                    if (view.LocationURL is string location && Uri.TryCreate(location, UriKind.Absolute, out var url) &&
-                        url.IsFile && url.Host == "" && string.Equals(Path.GetFullPath(url.LocalPath), path, WindowsPath))
-                        found.Add(hwnd);
+                    if (hwnd == 0) return false;
+                    if (hwnd != cabinet) continue;
+                    // Multiple reports for one cabinet do not show which tab
+                    // or view is active. Refuse an ambiguous report.
+                    if (++matches != 1 || view.LocationURL is not string location ||
+                        !Uri.TryCreate(location, UriKind.Absolute, out var url) || !url.IsFile ||
+                        url.Host != "" || url.Query.Length != 0 || url.Fragment.Length != 0 ||
+                        !string.Equals(Path.GetFullPath(url.LocalPath), path, WindowsPath))
+                        return false;
                 }
-                catch (Exception error) when (error is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
                 finally { if (Marshal.IsComObject(item)) _ = Marshal.FinalReleaseComObject(item); }
             }
+            return matches == 1 && Convert.ToInt32(windows.Count) == count;
         }
         finally { _ = Marshal.FinalReleaseComObject(collection); }
-        return found.ToArray();
     }
 
+    private delegate bool VisitWindow(nint window, nint parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow callback, nint parameter);
     [DllImport("user32.dll")] private static extern nint GetShellWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
