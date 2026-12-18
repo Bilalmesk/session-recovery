@@ -246,6 +246,44 @@ internal static class HostedFinishSmoke
         Click("PrimaryButton");
         Until(app, "protected preference saved", () => File.Exists(preferences) &&
             new FileInfo(preferences).Length > 0 && Find("DesktopOrganize") is { Current.IsEnabled: true });
+        using var ready = new ManualResetEventSlim();
+        System.Windows.Window? fixture = null;
+        var windowThread = new Thread(() =>
+        {
+            fixture = new System.Windows.Window { Width = 320, Height = 140, Title = "Disposable lab window",
+                Content = "Synthetic capture target" };
+            fixture.ContentRendered += (_, _) => ready.Set();
+            fixture.ShowDialog();
+        }) { IsBackground = true };
+        windowThread.SetApartmentState(ApartmentState.STA);
+        windowThread.Start();
+        Require(ready.Wait(15000) && fixture != null, "Lab target did not render.");
+        var fixtureName = Path.GetFileName(Environment.ProcessPath)!;
+        Click("LocalCaptureStart");
+        SelectionItemPattern? fixtureItem = null;
+        Until(app, "owned fixture row", () =>
+        {
+            var choices = Find("LocalCaptureChoices");
+            if (choices is null) return false;
+            foreach (AutomationElement item in choices.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+            {
+                if (!item.Current.Name.Contains(fixtureName, StringComparison.OrdinalIgnoreCase)) continue;
+                for (var target = item; target is not null && !target.Equals(choices);
+                    target = TreeWalker.ControlViewWalker.GetParent(target))
+                    if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object row))
+                    {
+                        fixtureItem = (SelectionItemPattern)row;
+                        return true;
+                    }
+            }
+            return false;
+        });
+        fixtureItem!.Select();
+        Click("LocalCaptureSave");
+        Until(app, "one application saved", () => Find("LocalCaptureStatus")?.Current.Name
+            .Contains("Capture saved · Apps: 1 · Folders: 0") == true);
+        fixture!.Dispatcher.Invoke(() => fixture!.Close());
+        Require(windowThread.Join(5000), "Lab window still open.");
         uint before = GetClipboardSequenceNumber();
         Click("LocalDesktopSupportReport");
         Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });
@@ -253,9 +291,10 @@ internal static class HostedFinishSmoke
         Until(app, "report preview", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: true });
         var text = Find("LocalDesktopSupportPreview")?.Current.Name?.Replace("\r\n", "\n").TrimEnd() ?? "";
         Require(text.Contains("Build revision: " + Environment.GetEnvironmentVariable("SR_TEST_REVISION")) &&
-            text.Contains("Latest capture stage (this window): not run") &&
+            text.Contains("Latest capture stage (this window): save returned") &&
             text.Contains("Latest restore stage (this window): not run") &&
             text.Contains("Visible outcome (your observation): unknown") &&
+            !text.Contains(fixtureName, StringComparison.OrdinalIgnoreCase) && !text.Contains("Disposable lab window") &&
             !text.Contains("://") && !text.Contains('\\') && text.Length < 1000, "Unexpected report fields.");
         Console.WriteLine("Fields verified");
         Require(before == GetClipboardSequenceNumber(), "Clipboard changed before Copy.");

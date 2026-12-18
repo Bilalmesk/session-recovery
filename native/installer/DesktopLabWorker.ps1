@@ -103,7 +103,12 @@ try {
             Check ($LASTEXITCODE -eq 0) 'installed UI test exit'
             $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
             $checks[$preferences] = Digest $preferences
-            Stage 'fresh settings saved'
+            $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
+            Check ($records.Count -eq 1 -and $records[0].Length -gt 8) 'saved capture count'
+            $record = $records[0].FullName
+            Check ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'
+            $checks[$record] = Digest $record
+            Stage 'fresh settings and protected capture saved'
             Stage 'diagnostic preview and explicit copy verified'
             Stage 'checked capture UI verified and closed'
         } else {
