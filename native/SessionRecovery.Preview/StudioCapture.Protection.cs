@@ -32,6 +32,7 @@ public sealed partial class StudioCapture
         _utilities = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         actions.Children.Insert(1, _utilities);
         _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
+        Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
         _utilities.Children.Add(support);
@@ -39,6 +40,7 @@ public sealed partial class StudioCapture
 
     internal void ConnectProtection(Window window)
     {
+        _ownerWindow = window;
         if (_tray is not null) return;
         try
         {
@@ -228,6 +230,17 @@ public sealed partial class StudioCapture
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
             panel.Children.Add(pause);
+            var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
+            var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
+            var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
+            var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
+            browser.SelectedIndex = policy.Browser;
+            panel.Children.Add(browser);
+            var blocked = new TextBox { Header = L("Excluded sites, one domain per line", "المواقع المستبعدة، نطاق في كل سطر"),
+                Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
+            panel.Children.Add(blocked);
+            panel.Children.Add(ReportText(L("Smart and Captured read supported regular browser session files for running browsers. Queries and fragments are removed. Native delegates to the browser and cannot use site rules. Saved file and tab lists can be stale.",
+                "تُقرأ الجلسات العادية للمتصفحات قيد التشغيل. قد تكون بيانات الملفات والصفحات قديمة.")));
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
             var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
@@ -244,6 +257,9 @@ public sealed partial class StudioCapture
             {
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
+                Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
+                Browser = browser.SelectedIndex, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Archive = archive.IsChecked == true, Keep = Limits[keep.SelectedIndex], BeforeRestore = safety.IsChecked == true,
                 PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
                     2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }

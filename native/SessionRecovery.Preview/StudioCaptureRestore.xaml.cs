@@ -69,7 +69,7 @@ public sealed partial class StudioCaptureRestore : UserControl
                 Present();
                 return;
             }
-            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, Kind(item.Kind), item.Path))
+            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + ContextLabel(item.Context), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
             LastRestoreStage = RestoreProgress.Choosing;
@@ -174,8 +174,8 @@ public sealed partial class StudioCaptureRestore : UserControl
             ShowExactItems(plan, prior);
             Present();
             RestoreStatus.Text = _mayOpen
-                ? L("Check these exact locations. Windows will be asked to open only these items, without reopening documents or moving windows.",
-                    "تحقّق من هذه المواقع بالضبط. سيُطلب من ويندوز فتح هذه العناصر فقط، دون إعادة فتح المستندات أو نقل النوافذ.")
+                ? L("Review every item below. Open only trusted files, projects and pages. Listed window positions may be restored.",
+                    "راجع كل العناصر. افتح الملفات والمشاريع والصفحات الموثوقة فقط. قد تتم استعادة مواضع النوافذ.")
                 : L("An item was already requested or its previous outcome is unclear. Check it yourself or change the selection.",
                     "طُلب فتح عنصر من قبل أو أن نتيجته السابقة غير واضحة. تحقّق منه بنفسك أو غيّر الاختيار.");
             // A second Enter after clicking Review acts on Back, never Open.
@@ -237,6 +237,8 @@ public sealed partial class StudioCaptureRestore : UserControl
             RestoreStatus.Text = completed.Result.Status == ApprovedRestoreStatus.NotApproved
                 ? L("Could not verify the undo checkpoint. Nothing was opened [U02].", "تعذر التحقق من نقطة التراجع. لم يفتح شيء [U02].")
                 : OpenResult(completed.Result);
+            if (completed.Result.AlreadyOpen > 0)
+                RestoreStatus.Text += L($" Already open: {completed.Result.AlreadyOpen}.", $" مفتوح بالفعل: {completed.Result.AlreadyOpen}.");
             if (completed.Observed is int count)
             {
                 int total = completed.Applications;
@@ -309,6 +311,8 @@ public sealed partial class StudioCaptureRestore : UserControl
         RestoreStatus.Text = ChoosingStatus();
     }
 
+    private static string ContextLabel(AppContextData? details) => details?.Review is { Length: > 0 } text ? "\n" + text : "";
+
     private void ShowExactItems(ApprovedRestorePlan plan, IReadOnlyDictionary<int, PriorRestoreOutcome> prior,
         bool showUnrequested = false) =>
         RestoreExactItems.ItemsSource = plan.Targets.Select(item => new LocalRestoreRow(item.Index,
@@ -319,7 +323,7 @@ public sealed partial class StudioCaptureRestore : UserControl
                 PriorRestoreOutcome.Unknown => " · " + L("Outcome unclear", "النتيجة غير واضحة"),
                 _ when showUnrequested => " · " + L("Not requested", "لم يُطلب الفتح"),
                 _ => ""
-            }), item.Path)).ToArray();
+            }) + ContextLabel(item.Context), item.Path)).ToArray();
 
     private void Present()
     {
