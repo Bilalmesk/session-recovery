@@ -4,8 +4,70 @@ using SessionRecovery.Core;
 
 internal static class FirefoxSessionContracts
 {
+    private static void CheckSharedUrlPolicy(Action<bool, string> check)
+    {
+        string[] unsupported = [
+            "https://reader.test:/lesson", "https://reader.test:00443/lesson", "https://reader.test:0/lesson",
+            "https://reader.test:65536/lesson", "https://192.0.2/lesson", "https://192.000.2.1/lesson",
+            "https://course.123/lesson", "https://reader..test/lesson", "https://reader_.test/lesson",
+            "https://reader.test/lesson%2", "https://reader.test/lesson%GG", "https://reader.test/part/../lesson",
+            "https://reader.test/%2e/lesson", "https://reader.test/part%2Flesson", "https://reader.test/part%5Clesson",
+            "https://reader.test/part%00lesson", "https://reader.test/part%7Flesson",
+            "https://reader.test/pasted space", "https://bücher.test/lesson", "https://xn--.test/lesson"
+        ];
+        for (int i = 0; i < unsupported.Length; i++)
+            check(!BrowserSessionUrl.TryProject(unsupported[i], out var omitted) && omitted.Length == 0,
+                $"browser URL fixture {i} refuses malformed or ambiguous retained components");
+
+        string[] invalidMixedTails = [
+            "http://[::ffff:192.0.2.010]/lesson", "http://[::ffff:192.0.2.01]:8080/lesson",
+            "http://[2001:db8::192.0.2.010]/lesson", "http://[::ffff:192.0.02.10]/lesson",
+            "http://[::ffff:192.0.2.256]/lesson", "http://[::ffff:192.0.2]/lesson",
+            "http://[::ffff:192.0.2.1.0]/lesson"
+        ];
+        for (int i = 0; i < invalidMixedTails.Length; i++)
+            check(!BrowserSessionUrl.TryProject(invalidMixedTails[i], out var omitted) && omitted.Length == 0,
+                $"browser mixed IPv6 URL fixture {i} refuses a noncanonical dotted tail");
+
+        foreach (var (input, expected) in new[]
+        {
+            ("HTTPS://Reader.TEST:443/a%20b?sensitive=1#frag", "https://reader.test/a%20b"),
+            ("http://reader.test?candidate=redacted#data", "http://reader.test/"),
+            ("https://192.0.2.1:8443/a%3Fb%23c", "https://192.0.2.1:8443/a%3Fb%23c"),
+            ("http://[2001:0db8::5]:8080/Guide", "http://[2001:db8::5]:8080/Guide"),
+            ("http://[::ffff:192.0.2.10]/lesson", "http://[::ffff:192.0.2.10]/lesson"),
+            ("http://[::ffff:192.0.2.0]/lesson", "http://[::ffff:192.0.2.0]/lesson"),
+            ("http://[2001:db8::192.0.2.255]:8080/lesson", "http://[2001:db8::c000:2ff]:8080/lesson"),
+            ("https://xn--bcher-kva.test/ملف", "https://xn--bcher-kva.test/%D9%85%D9%84%D9%81"),
+            ("https://reader.test/%D9%85%D9%84%D9%81", "https://reader.test/%D9%85%D9%84%D9%81"),
+            ("https://reader.test/می‌رود", "https://reader.test/%D9%85%DB%8C%E2%80%8C%D8%B1%D9%88%D8%AF"),
+            ("https://reader.test/%41%7E", "https://reader.test/A~"),
+            ("https://reader.test/Folder//Leaf", "https://reader.test/Folder//Leaf")
+        })
+        {
+            check(BrowserSessionUrl.TryProject(input, out var output) && output == expected &&
+                BrowserSessionUrl.TryProject(output, out var repeated) && repeated == output,
+                "browser URL preserves an ordinary reviewed origin/path and is stable after redaction");
+        }
+    }
+
     public static void Run(Action<bool, string> check)
     {
+        CheckSharedUrlPolicy(check);
+        var strictInput = Read("""
+            {"version":["sessionrestore",1],"windows":[{"tabs":[
+                {"index":1,"entries":[{"url":"https://reader.test/section/../page"},{"url":"https://never.test/fallback"}]},
+                {"entries":[{"url":"https://reader.test/منتج?secret=omitted#section"}]},
+                {"entries":[{"url":"https://reader.test/unfinished%2"}]},
+                {"entries":[{"url":"http://[2001:db8::5]:8080/guide%20space"}]}
+            ]}]}
+            """);
+        check(strictInput.Status == BrowserSessionReadStatus.Parsed &&
+            strictInput.Tabs.Select(tab => (tab.TabOrdinal, tab.Url)).SequenceEqual(new[]
+            {
+                (2, "https://reader.test/%D9%85%D9%86%D8%AA%D8%AC"),
+                (4, "http://[2001:db8::5]:8080/guide%20space")
+            }), "Firefox rejects repaired selected URLs without fallback and preserves valid UTF-8 paths and ordinal gaps");
         var sample = Read("""
             {"version":["sessionrestore",1],"windows":[
                 {"tabs":[

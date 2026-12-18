@@ -49,7 +49,7 @@ projection does neither.
   preserve the audited ordering (window ID, visual tab index, tab ID).
   Only the final selected entry ever has its URL decoded. HTTP(S) only;
   authority credentials rejected and entire query/fragment removed with the
-  same policy as Firefox. Titles, internal session fields, browser auth
+  same [retained URL policy](Browser-URL-Projection.md) as Firefox. Titles, internal session fields, browser auth
   state and navigation history never enter the output. Host/path remain
   sensitive; no network or persistence is part of this component.
 

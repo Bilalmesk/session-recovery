@@ -8,6 +8,18 @@ internal static class ChromiumSessionContracts
 
     public static void Run(Action<bool, string> check)
     {
+        var strictInput = Read(File(Window(1), Marker(),
+            Open(1, 1, 0, 2, "https://docs.test/section/../lesson"),
+            Nav(1, 1, "https://never.test/previous"),
+            Open(2, 1, 1, 2, "https://docs.test/ملف?synthetic-secret=removed"),
+            Open(3, 1, 2, 2, "https://docs.test/next%5Clesson"),
+            Open(4, 1, 3, 2, "https://192.0.2.12:8443/path%20name")));
+        check(strictInput.Status == BrowserSessionReadStatus.Parsed &&
+            strictInput.Tabs.Select(tab => (tab.TabOrdinal, tab.Url)).SequenceEqual(new[]
+            {
+                (1, "https://docs.test/%D9%85%D9%84%D9%81"),
+                (2, "https://192.0.2.12:8443/path%20name")
+            }), "Chromium excludes repaired selected URLs without substituting earlier navigation and preserves valid projected order");
         var fixture = File(
             Window(20), Window(10), Window(30, 1), Window(40, 4), Window(50, 99),
             Window(60), Window(70), Tag(15, 70, "fictional app"), Marker(),

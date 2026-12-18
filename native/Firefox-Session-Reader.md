@@ -33,7 +33,7 @@ defines raw block behavior. Encrypted or older non-v1 session files are unsuppor
   raw session content, paths to data files, or profile names.
 - The URI's whole query and fragment are removed before URI normalization;
   credential-bearing or ambiguous authorities and file/internal/script/data
-  schemes are rejected. Origins and paths can still be sensitive: keep
+  schemes are rejected. See the shared [retained URL policy](Browser-URL-Projection.md). Origins and paths can still be sensitive: keep
   projections in memory until an explicitly scoped storage policy is enabled.
   This is not a guarantee that an arbitrary web path contains no sensitive
   data. Do not log or transmit projected URLs. The reader clears its temporary
