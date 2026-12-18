@@ -11,6 +11,8 @@ public sealed record DesktopProtection
     public bool HibernateGuard { get; init; }
     public bool Changes { get; init; } = true;
     public bool Tray { get; init; }
+    public bool CrashPrompt { get; init; }
+    public int MaxAgeHours { get; init; } = 24;
     public bool OfferLatest { get; init; } = true;
     public int Minutes { get; init; } = 3;
     public DateTimeOffset? PauseUntil { get; init; }
@@ -21,7 +23,7 @@ public sealed record DesktopProtection
     internal bool Valid => Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
         BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
             host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') && Uri.CheckHostName(host) == UriHostNameType.Dns) &&
-        Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 

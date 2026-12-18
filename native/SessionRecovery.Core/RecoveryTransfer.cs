@@ -16,7 +16,7 @@ public sealed class KitReview
 
 public sealed partial class LocalCaptureStore
 {
-    internal sealed record ExchangeEntry(DateTimeOffset Captured, LocalCaptureTarget[] Targets, DesktopAnnotation? Note);
+    internal sealed record ExchangeEntry(DateTimeOffset Captured, LocalCaptureTarget[] Targets, DesktopAnnotation? Note, DesktopEnvironment? EnvironmentInfo = null);
     internal sealed record Exchange(int Version, ExchangeEntry[] Entries, string[] Exclusions, string[] Sites);
     private const int KitLimit = 32 * 1024 * 1024;
     private const int HeaderSize = 8+16+12+16;
@@ -67,7 +67,7 @@ public sealed partial class LocalCaptureStore
             review.Validate();
             foreach (var row in payload.Entries)
             {
-                if (row == null || !TargetsValid(row.Targets) || row.Captured == default || row.Captured.Offset != TimeSpan.Zero ||
+                if (row == null || row.EnvironmentInfo?.Valid()==false || !TargetsValid(row.Targets) || row.Captured == default || row.Captured.Offset != TimeSpan.Zero ||
                     row.Captured > DateTimeOffset.UtcNow.AddMinutes(2) || row.Targets.Any(t => t.Path.Any(c =>
                         char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or
                             System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.LineSeparator)))
@@ -104,7 +104,7 @@ public sealed partial class LocalCaptureStore
             token.ThrowIfCancellationRequested();
             var saved = Read(row.Id,row.SourceSha256) ?? throw new InvalidDataException();
             entries.Add(new(saved.CapturedAt,saved.Targets.ToArray(),prefs.Items.GetValueOrDefault(
-                DesktopPreferences.Key(row.Id,row.SourceSha256))));
+                DesktopPreferences.Key(row.Id,row.SourceSha256)),saved.EnvironmentInfo));
         }
         if (entries.Count == 0) throw new InvalidDataException();
         var bytes = Encode(new Exchange(1,entries.ToArray(),only.HasValue ? [] : prefs.Exclusions,
@@ -151,7 +151,7 @@ public sealed partial class LocalCaptureStore
         token.ThrowIfCancellationRequested();
         foreach (var entry in fresh)
         {
-            var result = SaveCore(entry.Targets,entry.Captured,WriterIntent.Manual,CancellationToken.None,true)
+            var result = SaveCore(entry.Targets,entry.Captured,WriterIntent.Manual,CancellationToken.None,true,entry.EnvironmentInfo)
                 ?? throw new InvalidDataException();
             if (Read(result.Id,result.SourceSha256) is not { Imported: true }) throw new InvalidDataException();
             if (entry.Note is { } note)

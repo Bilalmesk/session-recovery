@@ -73,6 +73,13 @@ public sealed partial class StudioCaptureRestore : UserControl
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
             LastRestoreStage = RestoreProgress.Choosing;
+            Comparison.Text = string.Join(" · ", saved.EnvironmentInfo?.CompareHere() ?? []);
+            IncludePattern.Text = ExcludePattern.Text = "";
+            IncludePattern.PlaceholderText = L("Include · *.exe;Work*", "تضمين · *.exe;Work*");
+            ExcludePattern.PlaceholderText = L("Except · *private*", "استثناء · *private*");
+            AutomationProperties.SetName(IncludePattern, IncludePattern.PlaceholderText);
+            AutomationProperties.SetName(ExcludePattern, ExcludePattern.PlaceholderText);
+            ApplyPatterns.Content = L("Select matches","تحديد المطابقات");
             RestoreChoices.ItemsSource = rows;
             Present();
             RestoreStatus.Text = ChoosingStatus();
@@ -108,6 +115,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         _mayOpen = false;
         _omitted = false;
         RestoreConsentCheck.IsChecked = false;
+        Comparison.Text = "";
         RestoreChoices.ItemsSource = null;
         RestoreExactItems.ItemsSource = null;
         RestoreStatus.Text = "";
@@ -336,6 +344,16 @@ public sealed partial class StudioCaptureRestore : UserControl
                 _ => ""
             }) + ContextLabel(item.Context), item.Path)).ToArray();
 
+    private void ApplyPatternsClicked(object sender, RoutedEventArgs args)
+    {
+        if (!_entered || _reading || _consent.Stage != LocalRestoreStage.Choosing || !DesktopTestBuild.Active) return;
+        var found = RestoreChoices.Items.OfType<LocalRestoreRow>().Where(row =>
+            RestoreSelection.Matches(row.Path, IncludePattern.Text, ExcludePattern.Text)).ToArray();
+        RestoreChoices.SelectedItems.Clear();
+        foreach (var item in found) RestoreChoices.SelectedItems.Add(item);
+        RestoreStatus.Text = ChoosingStatus();
+    }
+
     private void Present()
     {
         var stage = _consent.Stage;
@@ -347,6 +365,10 @@ public sealed partial class StudioCaptureRestore : UserControl
             LocalRestoreStage.Opening => L("Requesting Windows to open items", "طلب فتح العناصر من ويندوز"),
             _ => L("Restore request results", "نتائج طلب الاستعادة")
         };
+        PatternBar.Visibility = DesktopTestBuild.Active && !_reading && stage == LocalRestoreStage.Choosing
+            ? Visibility.Visible : Visibility.Collapsed;
+        Comparison.Visibility = PatternBar.Visibility == Visibility.Visible && Comparison.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         RestoreChoices.Visibility = stage is LocalRestoreStage.Choosing or LocalRestoreStage.Reviewing
             ? Visibility.Visible : Visibility.Collapsed;
         RestoreChoices.IsEnabled = stage == LocalRestoreStage.Choosing && !_reading;
@@ -451,7 +473,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
     private static bool IsLocalError(Exception e) => e is InvalidDataException or TimeoutException or IOException or UnauthorizedAccessException or ArgumentException
         or InvalidOperationException or CryptographicException or PlatformNotSupportedException;
-    private string L(string english, string arabic) => _culture.TwoLetterISOLanguageName == "ar" ? arabic : english;
+    private string L(string english, string arabic) => NativeLanguage.Label(_culture,english,arabic);
     private string Kind(LocalCaptureTargetKind kind) =>
         kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد");
     private static void SetButton(Button button, string text)

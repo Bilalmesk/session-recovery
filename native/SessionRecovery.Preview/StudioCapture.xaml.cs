@@ -41,11 +41,16 @@ public sealed partial class StudioCapture : UserControl
 
     internal StudioCapture(CultureInfo culture, CaptureDataProfile profile)
     {
-        _culture = culture;
+        _culture = DesktopTestBuild.Active ? NativeLanguage.Load() : culture;
         _profile = profile;
         _openService = () => LocalCaptureService.OpenProfile(profile);
         _readHistory = token => LocalCaptureStore.OpenProfile(profile).List(token);
         InitializeComponent();
+        if (DesktopTestBuild.Active)
+        {
+            Language = _culture.Name;
+            FlowDirection = _culture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        }
         ConfigureDesktopTestReport();
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
@@ -67,7 +72,7 @@ public sealed partial class StudioCapture : UserControl
         Present(Phase.History);
     }
 
-    private string L(string en, string ar) => _culture.TwoLetterISOLanguageName == "ar" ? ar : en;
+    private string L(string en, string ar) => NativeLanguage.Label(_culture,en,ar);
     internal bool IsWriting => _phase == Phase.Writing;
 
     internal async Task EnterAsync(CancellationToken token)

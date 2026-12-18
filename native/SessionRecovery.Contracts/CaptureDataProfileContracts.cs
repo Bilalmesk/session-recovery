@@ -113,6 +113,14 @@ internal static class CaptureDataProfileContracts
             check(rejected, "reject ambiguous or unsafe rules");
         }
 
+        var original = new DesktopEnvironment(new string('A',64),2,3840,1080,144,"fr-FR");
+        check(original.Differences(original).Length==0 &&
+            original.Differences(original with { Displays=1, Dpi=96, Language="de-DE", Machine=new string('B',64) }).Length==4,
+            "cross-PC comparison distinguishes machine, displays, scale and language");
+        check(RestoreSelection.Matches(@"C:\Apps\chrome.exe","*fox.exe;Chr?me.*","") &&
+            RestoreSelection.Matches(@"C:\Work\April",@"C:\Work\*","") &&
+            !RestoreSelection.Matches(@"C:\Work\Private","*","pri*;*.exe"),
+            "wildcard path and browser selection honors exclusions");
         var retention = rules with { Protection = new DesktopProtection { Archive = true, Keep = 24 } };
         var series = Enumerable.Range(0, 40).Select(n => new LocalCaptureSummary(Guid.NewGuid(),
             now.AddMinutes(-3 * n), 1, 0, new string('a',64), LocalCaptureStatus.Ready)).ToArray();

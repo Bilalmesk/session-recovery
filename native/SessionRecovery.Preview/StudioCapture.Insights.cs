@@ -8,6 +8,41 @@ namespace SessionRecovery.Preview;
 
 public sealed partial class StudioCapture
 {
+    private async Task OfferRecoveryAsync(CancellationToken token)
+    {
+        try
+        {
+            var store = LocalCaptureStore.OpenProfile(_profile);
+            var candidate = await Task.Run(() =>
+            {
+                var events=RecoveryEvent.Recent();
+                var last=events?.FirstOrDefault(e=>e.Code is 41 or 6008 or 1001 or 6006 or 1074);
+                if(last==null || last.Code is 6006 or 1074 || last.Time>DateTimeOffset.UtcNow) return null;
+                var history=store.List(token);
+                var latest=history.FirstOrDefault(x=>x.SourceSha256!=null && !x.Imported);
+                return latest?.CapturedAt < last.Time ? latest : null;
+            }, token);
+            if (candidate?.CapturedAt is not { } when || candidate.SourceSha256 is not { } hash ||
+                _preferences?.Protection is not {CrashPrompt:true} policy ||
+                DateTimeOffset.UtcNow-when > TimeSpan.FromHours(policy.MaxAgeHours) || token.IsCancellationRequested ||
+                !MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || XamlRoot is not { } root) return;
+            _editing=true;
+            try
+            {
+                var dialog = new ContentDialog {XamlRoot=root,Title=L("Unexpected restart detected","تم اكتشاف إعادة تشغيل غير متوقعة"),
+                    Content=ReportText(L($"Review the workspace saved at {when.ToLocalTime():g}? Nothing opens during review.",
+                        $"هل تريد مراجعة مساحة العمل المحفوظة في {when.ToLocalTime():g}؟")),
+                    PrimaryButtonText=L("Review","مراجعة"),CloseButtonText=L("Skip","تخطي"),DefaultButton=ContentDialogButton.Close};
+                if(await dialog.ShowAsync()!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
+                Present(Phase.Restoring);
+                await RestoreSurface.EnterAsync(_culture,_profile,candidate.Id,hash,token);
+            }
+            finally { _editing=false; }
+        }
+        catch(Exception ex) when (ex is not OutOfMemoryException)
+        { if(MayReviewDesktopReport) Status.Text=L("Restart review unavailable [D04]","مراجعة إعادة التشغيل غير متوفرة [D04]"); }
+    }
+
     private async Task HibernateAsync(bool requested)
     {
         if (_protecting || !MayReviewDesktopReport || _editing || _desktopSupportDialog != null ||

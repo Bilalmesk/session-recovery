@@ -30,7 +30,9 @@ public sealed partial class StudioCapture
     private void ConfigureProtection(StackPanel actions, Button support)
     {
         _utilities = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        actions.Children.Insert(1, _utilities);
+        actions.Children.Insert(1, new ScrollViewer { Content=_utilities,
+            HorizontalScrollMode=ScrollMode.Enabled, VerticalScrollMode=ScrollMode.Disabled,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto, VerticalScrollBarVisibility=ScrollBarVisibility.Disabled });
         _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
         Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
@@ -85,6 +87,7 @@ public sealed partial class StudioCapture
             }
         }
         _ = WatchProtectionAsync(_windowToken);
+        if (_preferences?.Protection.CrashPrompt == true) _ = OfferRecoveryAsync(_windowToken);
     }
 
     private async Task WatchProtectionAsync(CancellationToken token)
@@ -221,6 +224,10 @@ public sealed partial class StudioCapture
                 L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
             var startup = Option("ProtectionStartup", L("Open Studio at sign-in for review", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
             var offer = Option("ProtectionOffer", L("Select the latest readable capture on opening", "حدد أحدث لقطة قابلة للقراءة"), policy.OfferLatest);
+            var crash = Option("ProtectionCrash",L("Offer review after an unexpected restart", "مراجعة بعد إعادة التشغيل غير المتوقعة"),policy.CrashPrompt);
+            var age = ProtectionChoice(L("Maximum age (hours)", "أقصى عمر بالساعات"), "6","24","72","168");
+            age.SelectedIndex=Array.IndexOf(new[]{6,24,72,168},policy.MaxAgeHours);
+            panel.Children.Add(age);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
             var active = Option("ProtectionActive", L("Automatically save all eligible apps and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
@@ -260,6 +267,7 @@ public sealed partial class StudioCapture
             {
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
+                CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
                 HibernateGuard = guard.IsChecked == true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',

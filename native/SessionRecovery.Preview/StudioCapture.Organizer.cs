@@ -123,7 +123,7 @@ public sealed partial class StudioCapture
             _preferences = null;
             Status.Text = L("Settings unavailable. Captures are unchanged. [S01]", "الإعدادات غير متاحة. لم تتغير اللقطات. [S01]");
         }
-        RequestedTheme = (ElementTheme)(_preferences?.Theme ?? 0);
+        ApplyPalette(_preferences);
         ApplyHistoryFilter();
     }
 
@@ -134,7 +134,7 @@ public sealed partial class StudioCapture
         var old = prefs.Items.GetValueOrDefault(key ?? "") ?? new DesktopAnnotation(false, "", "");
         var theme = new ComboBox { Header = L("Capture appearance", "مظهر الالتقاط"),
             ItemsSource = new[] { L("System", "النظام"), L("Light", "فاتح"), L("Dark", "داكن") }, SelectedIndex = prefs.Theme };
-        var note = new TextBox { Header = L("Note", "ملاحظة"), Text = old.Note, MaxLength = 240 };
+        var note = new TextBox { Header = L("Note", "ملاحظة"), Text = old.Note, MaxLength = 500 };
         var name = new TextBox { Header = L("Workspace name", "اسم مساحة العمل"), Text = old.Workspace, MaxLength = 64 };
         var pin = new CheckBox { Content = L("Pin this capture", "تثبيت هذه اللقطة"), IsChecked = old.Pinned };
         var panel = new StackPanel { Spacing = 10 };
@@ -145,6 +145,12 @@ public sealed partial class StudioCapture
             panel.Children.Add(pin);
         }
         panel.Children.Add(theme);
+        var palette = ProtectionChoice(L("Colour palette","لوحة الألوان"),PaletteNames);
+        palette.SelectedIndex=prefs.Palette;
+        panel.Children.Add(palette);
+        var language = ProtectionChoice(L("Language after restart","اللغة بعد إعادة التشغيل"),NativeLanguage.Names);
+        language.SelectedIndex=prefs.Language;
+        panel.Children.Add(language);
         var exclusions = new TextBox
         {
             Header = L("Capture exclusions", "استثناءات الالتقاط"),
@@ -172,12 +178,12 @@ public sealed partial class StudioCapture
                 StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Length > 3 && line.EndsWith('\\') ? line[..^1] : line)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var updated = prefs.Edit(theme.SelectedIndex, key, entry, rules);
+            var updated = prefs.Edit(theme.SelectedIndex, key, entry, rules) with {Palette=palette.SelectedIndex,Language=language.SelectedIndex};
             using (var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
                 ?? throw new IOException())
                 DesktopPreferenceStore.ForCurrentUser().Write(updated);
             _preferences = updated;
-            RequestedTheme = (ElementTheme)updated.Theme;
+            ApplyPalette(updated);
             ApplyHistoryFilter();
             Status.Text = L("Saved locally.", "تم الحفظ محليًا.");
         }
