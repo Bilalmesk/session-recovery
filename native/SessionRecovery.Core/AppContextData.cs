@@ -5,6 +5,8 @@ namespace SessionRecovery.Core;
 
 public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser,string Resources,int Seconds)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepDuplicates { get; init; }
     public override string ToString() => Summary;
     internal string[] Lines => Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries);
     [JsonIgnore] public string Summary => string.Join(" · ",new[] {
@@ -12,7 +14,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         Position == null ? null : Position.Maximized ? "Maximized" : "Window position",
         Browser switch { 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
         Resources.Length == 0 ? null : $"{Lines.Length} {(Browser == 0 ? "local items" : "web pages")}",
-        Seconds > 0 ? $"Resume at {Seconds}s" : null }.OfType<string>());
+        Seconds > 0 ? $"Estimated resume at {Seconds}s" : null }.OfType<string>());
     [JsonIgnore] public string Review => Summary + (Browser == 3 || Browser == 1 && Resources.Length == 0 ?
         "\nThe browser controls which pages reopen." : "") +
         (Resources.Length == 0 ? "" : "\n"+string.Join("\n",Lines.Select(line=>Browser == 0 ? line :
@@ -46,7 +48,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
             Lines.All(path => !prefs.Excludes(new(LocalCaptureTargetKind.Folder,path)));
     }
 
-    internal static AppContextData Inspect(string image,nint window,DesktopPreferences prefs)
+    internal static AppContextData Inspect(string image,nint window,DesktopPreferences prefs,uint processId)
     {
         var policy = prefs.Protection;
         bool browser = BrowserProfiles.Supported(image);
@@ -56,12 +58,12 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         if (browser)
         {
             if (policy.Browser == 0 || policy.Browser == 3 && policy.BlockedSites.Length > 0) return value;
-            var tabs = policy.Browser == 3 ? "" : BrowserProfiles.Capture(image,policy.BlockedSites);
+            var tabs = policy.Browser == 3 ? "" : BrowserProfiles.Capture(image,policy.BlockedSites,policy.DeduplicateTabs);
             if (tabs.Length == 0 && (policy.Browser == 2 || policy.BlockedSites.Length > 0)) return value;
-            return value with {Browser=policy.Browser,Resources=tabs};
+            return value with {Browser=policy.Browser,Resources=tabs,KeepDuplicates=!policy.DeduplicateTabs};
         }
         if (!policy.Documents) return value;
-        var files = WorkspaceFiles.Discover(BrowserProfiles.Leaf(image),window,prefs);
+        var files = WorkspaceFiles.Discover(BrowserProfiles.Leaf(image),window,prefs,processId);
         return value with {Resources=files.Resources,Seconds=files.Seconds};
     }
 

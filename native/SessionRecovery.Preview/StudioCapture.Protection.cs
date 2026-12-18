@@ -253,7 +253,8 @@ public sealed partial class StudioCapture
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = policy.Browser;
             panel.Children.Add(browser);
-            var blocked = new TextBox { Header = L("Excluded sites, one domain per line", "المواقع المستبعدة، نطاق في كل سطر"),
+            var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
+            var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
                 Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
             panel.Children.Add(blocked);
             panel.Children.Add(ReportText(L("Smart and Captured read supported regular browser session files for running browsers. Queries and fragments are removed. Native delegates to the browser and cannot use site rules. Saved file and tab lists can be stale.",
@@ -278,7 +279,7 @@ public sealed partial class StudioCapture
                 CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
                 HibernateGuard = guard.IsChecked == true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
-                Browser = browser.SelectedIndex, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
+                Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Archive = archive.IsChecked == true, Keep = Limits[keep.SelectedIndex], BeforeRestore = safety.IsChecked == true,
                 PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),

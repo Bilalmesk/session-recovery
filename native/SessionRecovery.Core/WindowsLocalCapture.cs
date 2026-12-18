@@ -149,7 +149,9 @@ public sealed class LocalCaptureService
             using var held = checkpointLease.TryAcquire(token) ?? throw new LocalCaptureBusyException();
             if (!AllowedByCurrentRules(selected) || !StillAvailable(selected, verify, token))
                 throw new IOException("A reviewed target is no longer a supported local location.");
-            return store.Save(selected, DateTimeOffset.UtcNow, token);
+            var saved=store.Save(selected, DateTimeOffset.UtcNow, token);
+            if(!store.IsDesktopTest) return saved;
+            return store.Read(saved.Id,saved.SourceSha256) ?? throw new IOException("Capture read-back failed.");
         }, token);
     }
 
@@ -348,7 +350,7 @@ internal static class WindowsLocalCapture
             if (!distinct.Add(path) || !LocalCapturePath.VerifyLocalTarget(target)) continue;
             if (preferences is not null && !preferences.Excludes(target))
             {
-                var context = AppContextData.Inspect(path, hwnd, preferences);
+                var context = AppContextData.Inspect(path, hwnd, preferences,pid);
                 if (BrowserProfiles.Supported(path) && context.Browser == 0) continue;
                 target = target with { Context = context };
             }

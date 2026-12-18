@@ -118,7 +118,10 @@ internal static class WorkspaceFiles
         if (section.Length < 2) return ("",0);
         var lines = section[1].Split('\n').Select(l=>l.Trim()).TakeWhile(l=>!l.StartsWith('[')).ToArray();
         var files = lines.FirstOrDefault(l=>l.StartsWith("list=",StringComparison.Ordinal))?[5..].Split(", ") ?? [];
-        var times = lines.FirstOrDefault(l=>l.StartsWith("times=",StringComparison.Ordinal))?[6..].Split(", ") ?? [];
+        var times = lines.FirstOrDefault(l=>l.StartsWith("times=",StringComparison.Ordinal))?[6..].Split(',',StringSplitOptions.TrimEntries) ?? [];
+        if (files.Length==0)
+            files=lines.Where(line=>line.Contains('=') && line[..line.IndexOf('=')].Split('\\') is [var a,var b] &&
+                int.TryParse(a,out _) && int.TryParse(b,out _)).Select(line=>line[(line.IndexOf('=')+1)..]).Take(30).ToArray();
         for (int i=0;i<Math.Min(files.Length,30);i++)
         {
             string path = Normalize(files[i].Trim('"'));
@@ -131,7 +134,7 @@ internal static class WorkspaceFiles
         return ("",0);
     }
 
-    internal static (string Resources,int Seconds) Discover(string app,nint window,DesktopPreferences rules)
+    internal static (string Resources,int Seconds) Discover(string app,nint window,DesktopPreferences rules,uint processId)
     {
         if (!Recognized(app)) return ("",0);
         bool Include(string file) => Format(app,file) && !rules.Excludes(new(LocalCaptureTargetKind.Folder,file)) && Accessible(app,file);
@@ -142,7 +145,7 @@ internal static class WorkspaceFiles
             {
                 var item = Media(Encoding.UTF8.GetString(BrowserProfiles.ReadBounded(Path.Combine(roaming,@"vlc\vlc-qt-interface.ini"))),
                     WindowRecovery.Caption(window));
-                return Include(item.File) ? item : ("",0);
+                return Include(item.File) ? (item.File,VlcPlayback.Observe(processId,item.File,item.Seconds,Path.Combine(roaming,"vlc"))) : ("",0);
             }
             var files = ReadPaths(app,roaming).Select(Normalize).Where(Include)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(app == "windowsterminal.exe" ? 20 : 50);

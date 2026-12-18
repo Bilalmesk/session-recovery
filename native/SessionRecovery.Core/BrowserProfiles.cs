@@ -14,11 +14,19 @@ internal static class BrowserProfiles
     };
     internal static string Leaf(string path) => path[(path.LastIndexOf('\\')+1)..].ToLowerInvariant();
     internal static bool Supported(string path) => Roots.ContainsKey(Leaf(path));
+    internal static bool ValidRule(string rule)
+    {
+        if(rule.StartsWith("https://",StringComparison.OrdinalIgnoreCase) || rule.StartsWith("http://",StringComparison.OrdinalIgnoreCase))
+            return BrowserSessionUrl.TryProject(rule,out var clean) && clean==rule;
+        return rule.All(c=>char.IsAsciiLetterOrDigit(c) || c is '.' or '-') && Uri.CheckHostName(rule)==UriHostNameType.Dns;
+    }
+
     internal static bool Excluded(string url, string[] rules)
     {
         if (!BrowserSessionUrl.TryProject(url,out var clean) || clean != url) return true;
         string host = new Uri(url).IdnHost;
-        return rules.Any(site => host.Equals(site,StringComparison.OrdinalIgnoreCase) ||
+        return rules.Any(site => site.Contains('/') ? url.Equals(site,StringComparison.Ordinal) :
+            host.Equals(site,StringComparison.OrdinalIgnoreCase) ||
             host.EndsWith("."+site,StringComparison.OrdinalIgnoreCase));
     }
 
@@ -81,11 +89,12 @@ internal static class BrowserProfiles
         }
     }
 
-    internal static string Capture(string image, string[] blocked)
+    internal static string Capture(string image, string[] blocked,bool deduplicate=true)
     {
         var groups = new Dictionary<(int,int),int>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var output = new StringBuilder();
+        int count=0;
         int index = 0;
         try
         {
@@ -101,10 +110,10 @@ internal static class BrowserProfiles
                     if (result.Status != BrowserSessionReadStatus.Parsed) continue;
                     foreach (var tab in result.Tabs)
                     {
-                        if (Excluded(tab.Url,blocked) || !seen.Add(tab.Url)) continue;
+                        if (Excluded(tab.Url,blocked) || deduplicate && !seen.Add(tab.Url)) continue;
                         var key = (index,tab.WindowOrdinal);
                         if (!groups.ContainsKey(key)) groups[key] = groups.Count;
-                        if (groups[key] >= 20 || seen.Count > 150 || output.Length + tab.Url.Length > 20000)
+                        if (groups[key] >= 20 || ++count > 150 || output.Length + tab.Url.Length > 20000)
                             return output.ToString().TrimEnd('\n');
                         output.Append(FormattableString.Invariant($"{groups[key]}\t{tab.Url}\n"));
                     }
@@ -128,7 +137,7 @@ internal static class BrowserProfiles
             .Select(line => line.Split('\t')[1]).ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
         foreach (var group in details.Lines.Select(line => line.Split('\t')).GroupBy(parts => parts[0]))
         {
-            var urls = group.Select(item => item[1]).Where(existing.Add).ToArray();
+            var urls = group.Select(item => item[1]).Where(url=>details.KeepDuplicates ? !existing.Contains(url) : existing.Add(url)).ToArray();
             if (urls.Length == 0) continue;
             var args = new List<string> { firefox ? "-new-window" : "--new-window" };
             foreach (var url in urls)

@@ -151,6 +151,11 @@ internal static class CaptureDataProfileContracts
             "reviewed web entries use bounded browser and site rules without query strings");
         check(!tabs.ToString().Contains("example.org") && tabs.Review.Contains("Window 2"),
             "only exact review exposes grouped URLs");
+        check(BrowserProfiles.ValidRule("https://example.org/page") &&
+            BrowserProfiles.Excluded("https://example.org/page",["https://example.org/page"]) &&
+            !BrowserProfiles.Excluded("https://example.org/other",["https://example.org/page"]) &&
+            !BrowserProfiles.ValidRule("https://example.org/page?secret"),
+            "exact site exclusions reject queries and preserve unrelated paths");
         var detailed = new LocalCaptureTarget(LocalCaptureTargetKind.Application,@"C:\Browser\chrome.exe") { Context = tabs };
         var snapshot = testStore.Save([detailed],now);
         check(testStore.Read(snapshot.Id,snapshot.SourceSha256)?.Targets.Single() == detailed,
@@ -169,6 +174,17 @@ internal static class CaptureDataProfileContracts
             WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
             "VLC uses the matching local file and saved time, never an unrelated recent item");
 
+        var anchor=new VlcSample(8,12,"clip",126,500,2000,126);
+        var playing=anchor with {Tick=182000,CpuMs=1250};
+        check(VlcPlayback.Estimate(anchor,playing,true)==306 &&
+            VlcPlayback.Estimate(anchor,playing with {CpuMs=504},true)==126 &&
+            VlcPlayback.Estimate(anchor,playing with {Saved=70},true)==70 &&
+            VlcPlayback.Estimate(anchor,playing with {Start=99},true)==126 &&
+            VlcPlayback.Estimate(null,playing,false)==0 &&
+            VlcPlayback.Estimate(anchor,playing with {Tick=8000000},true)==126,
+            "VLC advances from an observed anchor, holds on pause and rejects stale timing or process reuse");
+        check(WorkspaceFiles.Media("[RecentsMRL]\n1\\size=1\n1\\1=file:///C:/Video/test.mp4\n","test.mp4 - VLC media player").File==@"C:\Video\test.mp4",
+            "VLC numbered recent items supported");
         var changed=snapshot with {Targets=[detailed with {Context=tabs with {Resources="0\thttps://example.org/two"}}]};
         var comparison=DesktopComparison.Compare(snapshot,changed);
         check(comparison.Added.Length==0 && comparison.Removed.SequenceEqual(["Tab · https://example.org/page"]),
