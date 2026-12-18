@@ -1,0 +1,60 @@
+name: Desktop Test compile proof (no installer download)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
+      source_tree:
+        description: Full independently reviewed Git tree SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  GIT_TERMINAL_PROMPT: '0'
+
+jobs:
+  compile-desktop-test:
+    name: Windows x64 Visual Studio 18, WinUI and Inno compilation only
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - name: Check out the event's exact main commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Set up the pinned .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sr-desktop-dotnet
+        with:
+          dotnet-version: '10.0.405'
+      - name: Set up the pinned staging Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13.11'
+          architecture: x64
+          check-latest: false
+      # The public job reports hashes only. It does not retain the EXE.
+      - name: Verify the revision, compile and print the compile-only receipt
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE_REVISION: ${{ inputs.source_revision }}
+          EXPECTED_SOURCE_TREE: ${{ inputs.source_tree }}
+        run: |
+          ./native/installer/Invoke-HostedDesktopTestCompile.ps1 `
+            -ExpectedRevision $env:EXPECTED_SOURCE_REVISION -ExpectedTree $env:EXPECTED_SOURCE_TREE
