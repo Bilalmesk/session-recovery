@@ -52,7 +52,7 @@ public sealed partial class SnapshotReader
                 rows.Add(Read(path, installationId, reference, cancellationToken));
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return new SnapshotCatalog(rows);
+            return new SnapshotCatalog(rows, installationId is { } id && id != Guid.Empty, cancellationToken);
         }, cancellationToken);
     }
 

@@ -160,6 +160,35 @@ internal static class SnapshotComparisonContracts
             new CapturedSnapshotChanges(null, null, null, new CapturedItemChanges(0, 1)),
             "relative executable, overlong folder and malformed URL are unavailable without erasing a valid workspace delta");
 
+        var plain = Row("reference");
+        check(plain.TryGetComparableCaptureInstant(out var exactUtc) && exactUtc.Offset == TimeSpan.Zero &&
+            exactUtc == plain.CapturedAt &&
+            !JsonSerializer.Serialize(plain).Contains("comparisonInstant", StringComparison.OrdinalIgnoreCase),
+            "catalog provides explicit comparison UTC by query without adding any serialized preview fields");
+
+        // Separate directories permit the fixture to represent case-equivalent
+        // basenames even on a Windows case-insensitive filesystem.
+        string aliasFolder = Path.Combine(scratch, "comparison-case-alias");
+        Directory.CreateDirectory(aliasFolder);
+        var aliasJson = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(Path.Combine(folder, plain.FileName)))!;
+        aliasJson["capturedAt"] = now.AddDays(-2).ToString("O");
+        File.WriteAllText(Path.Combine(aliasFolder, "session-REFERENCE.json"), aliasJson.ToJsonString());
+        var alias = (await reader.LoadAsync(aliasFolder, installation, now)).Rows.Single();
+        var fillers = Enumerable.Range(0, 520).Select(i =>
+        {
+            var at = now.AddMinutes(-31).AddSeconds(-i);
+            return new SnapshotSummary($"session-fixture-{i}.json", i.ToString("x64"), SnapshotStatus.Verified, [],
+                at, requiresConfirmation: false, comparisonInstantUtc: at);
+        }).ToArray();
+        var crowded = new SnapshotCatalog(new[] { plain, alias }.Concat(fillers), prepareComparison: true);
+        var menu = crowded.GetComparisonCandidates(out bool truncated);
+        check(crowded.Rows.Count == 522 && ReferenceEquals(crowded.Rows[^1], alias) && truncated && menu.Count == 256 &&
+            menu.All(row => !string.Equals(row.FileName, plain.FileName, StringComparison.OrdinalIgnoreCase)),
+            "catalog refuses case-equivalent filename aliases even outside the bounded comparison slice");
+        var distinct = new SnapshotCatalog(new[] { plain }.Concat(fillers), prepareComparison: true);
+        check(ReferenceEquals(distinct.GetComparisonCandidates(out _)[0], plain),
+            "catalog retains an exact and unambiguous first comparison choice");
         var path = Path.Combine(folder, Row("replacement").FileName);
         var mtime = File.GetLastWriteTimeUtc(path);
         Save("replacement", -4, [replacementApp], [], [], []);

@@ -51,26 +51,8 @@ internal sealed class SnapshotComparisonProjection
         workspaceFolders = Capture(root, Category.Workspaces, token);
     }
 
-    internal static SnapshotComparisonProjection? Project(JsonElement root, Guid installation,
-        DateTimeOffset capturedAt, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        JsonElement timestamp = SnapshotProjection.Get(root, "capturedAt");
-        if (SnapshotProjection.Text(timestamp) is not { Length: >= 20 and <= 40 } text || text[16] != ':')
-            return null;
-
-        // Legacy preview parsing accepts timestamps that assume the machine's
-        // local offset. Comparison requires an explicit, unambiguous instant.
-        bool numericOffset = text.Length >= 25 && text[^6] is '+' or '-' && text[^3] == ':' &&
-            char.IsAsciiDigit(text[^5]) && char.IsAsciiDigit(text[^4]) &&
-            char.IsAsciiDigit(text[^2]) && char.IsAsciiDigit(text[^1]) &&
-            !text.EndsWith("-00:00", StringComparison.Ordinal);
-        if ((!text.EndsWith('Z') && !numericOffset) ||
-            !timestamp.TryGetDateTimeOffset(out var explicitInstant) || explicitInstant != capturedAt)
-            return null;
-
-        return new(root, installation, explicitInstant, token);
-    }
+    internal static SnapshotComparisonProjection Project(JsonElement root, Guid installation,
+        DateTimeOffset explicitInstant, CancellationToken token) => new(root, installation, explicitInstant, token);
 
     internal static CapturedSnapshotChanges Compare(SnapshotComparisonProjection? older,
         SnapshotComparisonProjection? newer, CancellationToken token)

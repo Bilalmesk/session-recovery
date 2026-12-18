@@ -19,6 +19,7 @@ public readonly record struct SnapshotCounts(int Apps, int Folders, int Browsers
 public sealed class SnapshotSummary
 {
     private readonly string[] searchTerms;
+    private readonly DateTimeOffset? comparisonInstantUtc;
 
     public string FileName { get; }
     public string StoredSha256 { get; }
@@ -31,7 +32,7 @@ public sealed class SnapshotSummary
 
     internal SnapshotSummary(string fileName, string sha256, SnapshotStatus status,
         SnapshotIssue[] issues, DateTimeOffset? capturedAt = null, SnapshotCounts counts = default,
-        bool requiresConfirmation = true, string[]? terms = null)
+        bool requiresConfirmation = true, string[]? terms = null, DateTimeOffset? comparisonInstantUtc = null)
     {
         FileName = fileName;
         StoredSha256 = sha256;
@@ -41,6 +42,14 @@ public sealed class SnapshotSummary
         Issues = Array.AsReadOnly(issues);
         RequiresConfirmation = requiresConfirmation;
         searchTerms = terms ?? [];
+        this.comparisonInstantUtc = comparisonInstantUtc;
+    }
+
+    /// <summary>Exact UTC time for comparison only; never a legacy-preview or restore decision.</summary>
+    public bool TryGetComparableCaptureInstant(out DateTimeOffset utc)
+    {
+        utc = comparisonInstantUtc.GetValueOrDefault();
+        return comparisonInstantUtc.HasValue;
     }
 
     public bool Matches(string query)
@@ -57,14 +66,67 @@ public sealed class SnapshotSummary
 
 public sealed class SnapshotCatalog
 {
+    private const int MaxInspectedComparisonRows = 512;
+    private const int MaxOfferedComparisonRows = 256;
+    private readonly IReadOnlyList<SnapshotSummary> comparisonCandidates = [];
+    private readonly bool comparisonCandidatesTruncated;
     public IReadOnlyList<SnapshotSummary> Rows { get; }
 
-    internal SnapshotCatalog(IEnumerable<SnapshotSummary> rows)
+    internal SnapshotCatalog(IEnumerable<SnapshotSummary> rows, bool prepareComparison = false,
+        CancellationToken token = default)
     {
         // Imported/copied files can have a new mtime but an old desktop.
         // A malformed newest file must not conceal the last readable one.
-        Rows = Array.AsReadOnly(rows.OrderByDescending(x => x.CapturedAt)
-            .ThenBy(x => x.FileName, StringComparer.OrdinalIgnoreCase).ToArray());
+        var ordered = rows.OrderByDescending(x => x.CapturedAt)
+            .ThenBy(x => x.FileName, StringComparer.OrdinalIgnoreCase).ToArray();
+        Rows = Array.AsReadOnly(ordered);
+        if (prepareComparison)
+            (comparisonCandidates, comparisonCandidatesTruncated) = BuildComparisonCandidates(ordered, token);
+    }
+
+    /// <summary>Bounded, exact comparison choices prepared in the existing catalog background read.</summary>
+    public IReadOnlyList<SnapshotSummary> GetComparisonCandidates(out bool truncated)
+    {
+        truncated = comparisonCandidatesTruncated;
+        return comparisonCandidates;
+    }
+
+    private static (IReadOnlyList<SnapshotSummary>, bool) BuildComparisonCandidates(SnapshotSummary[] ordered,
+        CancellationToken token)
+    {
+        var inspected = new List<SnapshotSummary>();
+        foreach (var row in ordered)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!row.TryGetComparableCaptureInstant(out _)) continue;
+            inspected.Add(row);
+            if (inspected.Count > MaxInspectedComparisonRows) break;
+        }
+        bool truncated = inspected.Count > MaxInspectedComparisonRows;
+        if (truncated) inspected.RemoveAt(inspected.Count - 1);
+        if (inspected.Count == 0) return ([], truncated);
+
+        // Track only inspected names, but count aliases throughout the existing
+        // catalog on its background worker rather than on the presentation/UI.
+        var names = new HashSet<string>(inspected.Select(row => row.FileName), StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in ordered)
+        {
+            token.ThrowIfCancellationRequested();
+            if (names.Contains(row.FileName) && !seen.Add(row.FileName)) aliases.Add(row.FileName);
+        }
+
+        var digests = new HashSet<string>(StringComparer.Ordinal);
+        var choices = new List<SnapshotSummary>();
+        foreach (var row in inspected)
+        {
+            token.ThrowIfCancellationRequested();
+            if (aliases.Contains(row.FileName) || !digests.Add(row.StoredSha256)) continue;
+            if (choices.Count == MaxOfferedComparisonRows) { truncated = true; break; }
+            choices.Add(row);
+        }
+        return (choices.AsReadOnly(), truncated);
     }
 
     /// <summary>Previous-session candidate for a prompt, never permission to restore.</summary>

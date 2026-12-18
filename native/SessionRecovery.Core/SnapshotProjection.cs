@@ -15,7 +15,8 @@ internal static class SnapshotProjection
         // PowerShell property access ignores case. Never prefer one of two
         // conflicting identifiers, import flags or timestamps.
         RejectAliases(root);
-        string? time = Text(Get(root, "capturedAt"));
+        JsonElement stamp = Get(root, "capturedAt");
+        string? time = Text(stamp);
         if (string.IsNullOrWhiteSpace(time))
             return Reject(SnapshotStatus.Corrupt, SnapshotIssue.MissingCapturedAt);
         if (!DateTimeOffset.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
@@ -111,9 +112,23 @@ internal static class SnapshotProjection
             && Get(root, "imported").ValueKind is JsonValueKind.Undefined or JsonValueKind.False
             && string.Equals(id.ToString("D"), Text(Get(provenance, "installationId")), StringComparison.OrdinalIgnoreCase);
 
+        bool comparable = local && issues.Count == 0;
         return new SnapshotSummary(name, sha, issues.Count == 0 ? SnapshotStatus.Verified : SnapshotStatus.Warning,
             issues.ToArray(), at, new SnapshotCounts(apps, folders, browsers, tabs, documents),
-            !local || issues.Count != 0, terms.ToArray());
+            !comparable, terms.ToArray(), comparable ? ExplicitComparisonInstant(stamp, time, at) : null);
+    }
+
+    private static DateTimeOffset? ExplicitComparisonInstant(JsonElement stamp, string text, DateTimeOffset previewInstant)
+    {
+        // Legacy preview may assume the machine's local offset. Comparison
+        // labels, ordering and exact reads share this explicit-instant rule.
+        if (text.Length is < 20 or > 40 || text[16] != ':') return null;
+        bool numericOffset = text.Length >= 25 && text[^6] is '+' or '-' && text[^3] == ':' &&
+            char.IsAsciiDigit(text[^5]) && char.IsAsciiDigit(text[^4]) &&
+            char.IsAsciiDigit(text[^2]) && char.IsAsciiDigit(text[^1]) &&
+            !text.EndsWith("-00:00", StringComparison.Ordinal);
+        return (text.EndsWith('Z') || numericOffset) &&
+            stamp.TryGetDateTimeOffset(out var exact) && exact == previewInstant ? exact.ToUniversalTime() : null;
     }
 
     internal static void RejectAliases(JsonElement value)

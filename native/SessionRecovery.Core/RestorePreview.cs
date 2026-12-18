@@ -264,7 +264,7 @@ public sealed partial class SnapshotReader
                     if (row.StoredSha256 != selected.StoredSha256) return;
                     bool confirmation = selected.RequiresConfirmation || row.RequiresConfirmation;
                     SnapshotComparisonProjection? comparison = includeComparison && !confirmation &&
-                        installationId is { } installation && row.CapturedAt is { } captured
+                        installationId is { } installation && row.TryGetComparableCaptureInstant(out var captured)
                         ? SnapshotComparisonProjection.Project(json, installation, captured, cancellationToken)
                         : null;
                     projection = RestorePreview.Project(json, request, confirmation, cancellationToken, comparison);

@@ -123,6 +123,7 @@ using (var fixture = new ScratchCopies())
 Check(before == Fingerprints(), "review left original sample bytes unchanged");
 await SelectedFileContracts.RunAsync(Check);
 LocalRestoreConsentContracts.Run(Check);
+await SnapshotComparisonSessionContracts.RunAsync(Check);
 
 sealed class ScratchCopies : IDisposable
 {

@@ -51,14 +51,37 @@ workspace field and intentionally does not reproduce names or paths.
   identities of up to 8,192 characters. Empty arrays are valid and can report
   zero changes.
 
-## Studio follow-up
+## Presentation session
 
-Provide an English/Arabic **Compare with an older snapshot** action in the
-timeline details. Do not select a reference automatically. Use the already
-selected catalog rows and the exact preview reader for only that selected pair.
-Cancel and discard an old request when either selection changes or the panel
-closes. Present a compact four-row added/removed grid; show **Unavailable**
-instead of zero for unknown categories. Keep focus in the comparison panel
-and return it to the originating action on Escape. Before exposing the action,
-verify English and Arabic on native WinUI, including replaced sources, late
-responses, keyboard flow, and the source bytes remaining unchanged.
+The portable comparison session accepts an existing catalog, its explicitly
+chosen directory, and its existing installation stamp. It does not search
+for a directory, load a catalog, create a stamp, or accept file-picker inputs.
+The view contains dated choices, localized status and a four-row count grid.
+Its choices are scoped to one session and dynamically limit the reference
+picker to different, strictly earlier captures. The same explicit UTC instant
+rules govern catalog choices, their labels and the exact source read. On the
+existing background catalog load, inspect up to 512 comparable rows and offer
+up to 256 distinct stored snapshots. Exact replicas collapse; case-equivalent
+file names are excluded if ambiguous anywhere in that catalog, without a
+presentation-thread scan. A host must show the truncation hint when present.
+No selection is automatic.
+
+An explicit Compare reads at most the two selected sources sequentially through
+the exact preview reader. A changed source requires choosing from a refreshed
+catalog; missing sources mark comparison unavailable. Cancellation, a changed
+selection, reset, or disposal prevents any older attempt from replacing the
+current view. A failed category is unavailable, not zero. Neither the session
+nor its result can authorize restoration.
+
+This session is not wired into WinUI. The current preview timeline is a bundled
+sample catalog, while local capture history is a different native format; do
+not use either to imply that v1 history comparison is available. First wire an
+explicit, approved read-only legacy catalog source with its existing stamp.
+Keep the current catalog's comparison choices by identity, never by date,
+label, or index across refreshes. Reset on navigation or filter context changes
+and dispose on catalog switch or window close. On entry, focus the older-choice
+control after the user explicitly chooses the newer row; never auto-select or
+automatically start reading. Make Escape return to the triggering timeline
+action without stealing focus on async completion. Verify EN/AR visual direction,
+Tab/Shift+Tab, source replacement, late completion, no older capture, and
+keyboard/screen-reader distinction between zero and unavailable in native WinUI.
