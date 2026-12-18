@@ -33,6 +33,33 @@ tabs with the same URL stay distinct. A changed, missing or unavailable source,
 invalid selection, or cancellation never substitutes a previous selection,
 opens a target, or proves consent.
 
+## Dormant presentation session
+
+The presentation assembly can now hold a transient view for an already-admitted
+source and its bounded exact reader. This is an internal assembly boundary,
+not authority to discover, admit, or refresh a browser profile. Creating the
+panel, setting a source, or browsing between sources starts no protected read.
+Application code must explicitly request a load and, later, exact revalidation
+of one to 32 distinct choices. Revalidated results are inert review only.
+
+Rows are issued by reference to a single view, not selected by text, URL, or
+coordinates. Both source changes (even the same exact ID/digest) and closure
+retire current rows. Account changes and page departure must discard context
+using this same boundary; no Studio host calls it yet. Exact, already redacted
+locations are available only by explicit checked lookup of a current row, not
+through view serialization, row diagnostics, or a retained old view object.
+A string already rendered by a host cannot be revoked from that host's memory;
+the future host must clear its own controls and not cache or linkify these
+values. Loading and revalidation run off the UI thread. An old protected read
+can drain asynchronously but cannot publish under another generation; one
+panel does not start another read until that old worker actually returns.
+
+Presenters still need real catalog/host integration, localized labels and
+focus, explicit fresh consent, and exact effect/reconciliation. No browser
+profiles, browsers, production DPAPI read, runtime UI, or installed Windows
+behavior were exercised by the presentation contracts; those use independently
+admitted encrypted synthetic fixtures.
+
 Before integrating this into Studio, prove an audited regular-profile admission
 path independently, prepare a read-only catalog for the admitted protected
 data, and show the exact selected redacted locations for a separate fresh

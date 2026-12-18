@@ -37,7 +37,7 @@ public sealed class SnapshotComparisonSession : IDisposable
     private readonly Func<SnapshotSummary, CancellationToken, Task<RestorePreview>> read;
     private SnapshotComparisonChoice? current, reference;
     private SnapshotComparisonView view;
-    private Attempt? active;
+    private ReviewAttempt? active;
     private bool closed;
 
     public SnapshotComparisonSession(SnapshotCatalog catalog, string directory, Guid installation,
@@ -114,14 +114,14 @@ public sealed class SnapshotComparisonSession : IDisposable
     /// <summary>Returns true if this exact attempt published a current view, including an unavailable view.</summary>
     public async Task<bool> CompareAsync(CancellationToken token = default)
     {
-        Attempt request;
+        ReviewAttempt request;
         SnapshotComparisonChoice older, newer;
         lock (gate)
         {
             if (closed || active is not null || !view.CanCompare || token.IsCancellationRequested ||
                 current is not { } selected || reference is not { } earlier) return false;
             (older, newer) = (earlier, selected);
-            active = request = new Attempt(token);
+            active = request = new ReviewAttempt(token);
             view = Describe(SnapshotComparisonPhase.Comparing);
         }
 
@@ -191,7 +191,7 @@ public sealed class SnapshotComparisonSession : IDisposable
             ? SnapshotComparisonPhase.ChooseReference : SnapshotComparisonPhase.NoOlderSnapshot
         : SnapshotComparisonPhase.Ready;
 
-    private Task<RestorePreview>? BeginRead(Attempt request, SnapshotSummary snapshot)
+    private Task<RestorePreview>? BeginRead(ReviewAttempt request, SnapshotSummary snapshot)
     {
         lock (gate)
         {
@@ -202,62 +202,13 @@ public sealed class SnapshotComparisonSession : IDisposable
         }
     }
 
-    private bool Publish(Attempt request, SnapshotComparisonView next)
+    private bool Publish(ReviewAttempt request, SnapshotComparisonView next)
     {
         lock (gate)
         {
             if (!ReferenceEquals(active, request) || request.IsCancellationRequested) return false;
             view = next;
             return true;
-        }
-    }
-
-    // Cancellation and retirement can arrive on different threads. Own the
-    // linked source until async callbacks settle; never dispose it during Cancel.
-    private sealed class Attempt
-    {
-        private readonly object ownership = new();
-        private readonly CancellationTokenSource source = new();
-        private readonly CancellationToken caller;
-        private readonly CancellationTokenRegistration callerRegistration;
-        private bool retired;
-        private Task? cancellation;
-        internal CancellationToken Token { get; }
-        // The caller flag changes before its callbacks run. A different caller
-        // callback can delay our relay without delaying the cancellation itself.
-        internal bool IsCancellationRequested => caller.IsCancellationRequested || Token.IsCancellationRequested;
-
-        internal Attempt(CancellationToken token)
-        {
-            caller = token;
-            Token = source.Token;
-            callerRegistration = token.UnsafeRegister(static attempt => ((Attempt)attempt!).Cancel(), this);
-        }
-
-        internal void Cancel()
-        {
-            lock (ownership)
-                if (!retired) cancellation ??= source.CancelAsync();
-        }
-
-        internal void Retire()
-        {
-            Task? pending;
-            lock (ownership)
-            {
-                retired = true;
-                pending = cancellation;
-            }
-            _ = callerRegistration.Unregister();
-            if (pending is null) source.Dispose();
-            else _ = DisposeAfterCancellationAsync(pending);
-        }
-
-        private async Task DisposeAfterCancellationAsync(Task pending)
-        {
-            try { await pending.ConfigureAwait(false); }
-            catch (Exception) { /* A failed callback cannot restore an invalidated request. */ }
-            finally { source.Dispose(); }
         }
     }
 
