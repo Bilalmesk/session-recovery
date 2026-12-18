@@ -11,6 +11,19 @@ if (LocalCaptureLaunchSmoke.IsFixtureExecutable)
     return;
 }
 
+if (args is ["--desktop-wizard", var setupId, "checked" or "unchecked"])
+{
+    try { HostedFinishSmoke.Drive(int.Parse(setupId), false, args[2] == "checked", desktop: true); }
+    catch (Exception ex) { Console.WriteLine($"W01 {ex.GetType().Name} {new StackTrace(ex, true).GetFrame(0)?.GetFileLineNumber()}"); Environment.ExitCode = 1; }
+    return;
+}
+if (args is ["--desktop-home", var desktopId])
+{
+    try { HostedFinishSmoke.VerifyHome(int.Parse(desktopId), desktop: true); }
+    catch (Exception ex) { Console.WriteLine($"W02 {ex.GetType().Name} {new StackTrace(ex, true).GetFrame(0)?.GetFileLineNumber()}"); Environment.ExitCode = 1; }
+    return;
+}
+
 if (args is ["--hosted-wizard", var wizardId, "en" or "ar", "checked" or "unchecked"])
 {
     HostedFinishSmoke.Drive(int.Parse(wizardId), args[2] == "ar", args[3] == "checked");

@@ -1,0 +1,174 @@
+#if SESSION_RECOVERY_DESKTOP_TEST
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using SessionRecovery.Core;
+
+namespace SessionRecovery.Preview;
+
+public sealed partial class StudioCapture
+{
+    private DesktopPreferences? _preferences;
+    private CaptureHistoryRow[] _allRows = [];
+    private TextBox? _filter;
+    private ComboBox? _view;
+    private Button? _organize;
+    private Grid? _tools;
+    private Button? _drill;
+    private bool _editing;
+
+    private void ConfigureOrganizer(StackPanel actions)
+    {
+        var tools = new Grid { ColumnSpacing = 8 };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _drill = new Button { Content = L("Check", "تحقّق"), IsEnabled = false };
+        AutomationProperties.SetName(_drill, L("Check targets and compare without opening", "التحقق والمقارنة دون فتح"));
+        _drill.Click += RunDrill;
+        Grid.SetColumn(_drill, 3);
+        tools.Children.Add(_drill);
+        _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"), MaxLength = 240 };
+        AutomationProperties.SetName(_filter, _filter.PlaceholderText);
+        _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") }, SelectedIndex = 0 };
+        AutomationProperties.SetName(_view, L("Filter history", "تصفية السجل"));
+        _organize = new Button { Content = L("Settings", "الإعدادات") };
+        AutomationProperties.SetAutomationId(_organize, "DesktopOrganize");
+        _filter.TextChanged += (_, _) => ApplyHistoryFilter();
+        _view.SelectionChanged += (_, _) => ApplyHistoryFilter();
+        _organize.Click += EditPreferences;
+        Grid.SetColumn(_view, 1);
+        Grid.SetColumn(_organize, 2);
+        tools.Children.Add(_filter);
+        tools.Children.Add(_view);
+        tools.Children.Add(_organize);
+        _tools = tools;
+        actions.Children.Insert(1, tools);
+    }
+
+    private static string? RowKey(CaptureHistoryRow? row) =>
+        row is { CanRestore: true, Digest: { } digest } ? DesktopPreferences.Key(row.Id, digest) : null;
+
+    private void ApplyHistoryFilter()
+    {
+        if (_filter is null || _view is null || !_visiblePage || _phase != Phase.History) return;
+        var query = _filter.Text.Trim();
+        var visible = new List<CaptureHistoryRow>();
+        foreach (var row in _allRows)
+        {
+            var entry = _preferences?.Items.GetValueOrDefault(RowKey(row) ?? "");
+            if (_view.SelectedIndex == 1 && entry?.Pinned != true) continue;
+            if (_view.SelectedIndex == 2 && string.IsNullOrEmpty(entry?.Workspace)) continue;
+            var title = entry is { Workspace.Length: > 0 } ? entry.Workspace + " · " + row.Title : row.Title;
+            if (entry?.Pinned == true) title = L("Pinned · ", "مثبتة · ") + title;
+            var details = entry is { Note.Length: > 0 } ? row.Details + " · " + entry.Note : row.Details;
+            var shown = row with { Title = title, Details = details };
+            if (shown.AccessibleName.Contains(query, StringComparison.CurrentCultureIgnoreCase)) visible.Add(shown);
+        }
+        History.ItemsSource = visible.ToArray();
+        UpdateOrganizer();
+    }
+
+    private void UpdateOrganizer()
+    {
+        if (_tools is null || _organize is null) return;
+        _tools.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
+        if (_drill is not null) _drill.IsEnabled = History.SelectedItem is CaptureHistoryRow { CanRestore: true };
+        _organize.IsEnabled = _preferences is not null && !_editing;
+        _organize.Content = RowKey(History.SelectedItem as CaptureHistoryRow) is null
+            ? L("Settings", "الإعدادات") : L("Edit capture", "تعديل اللقطة");
+    }
+
+    private async void RunDrill(object sender, RoutedEventArgs args)
+    {
+        if (!MayReviewDesktopReport || History.SelectedItem is not CaptureHistoryRow { CanRestore: true, Digest: { } digest } row)
+            return;
+        int index = Array.FindIndex(_allRows, r => r.Id == row.Id && r.Digest == digest);
+        if (index < 0) return;
+        var previous = _allRows.Skip(index + 1).FirstOrDefault(r => r.CanRestore);
+        using var request = StartRequest();
+        Status.Text = L("Checking without opening anything…", "جارٍ التحقق دون فتح أي عنصر…");
+        try
+        {
+            var result = await Task.Run(() => DesktopDrill.Evaluate(LocalCaptureStore.OpenProfile(_profile),
+                row.Id, digest, previous?.Id, previous?.Digest, request.Token), request.Token);
+            if (!Current(request) || !ReferenceEquals(row, History.SelectedItem) || !MayReviewDesktopReport) return;
+            Status.Text = L($"Available now: {result.Available}/{result.Checked}. No launches.",
+                $"المتاح الآن: {result.Available}/{result.Checked}. لم يُفتح أي عنصر.") +
+                (result.Added is int added && result.Removed is int removed
+                    ? L($" Compared with the previous readable capture: {added} added, {removed} removed.",
+                        $" بالمقارنة مع اللقطة المقروءة السابقة: {added} أُضيفت، {removed} أُزيلت.") : "");
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (IsStorageError(ex))
+        {
+            if (Current(request) && ReferenceEquals(row, History.SelectedItem))
+                Status.Text = L("Could not verify the selected captures. [D01]", "تعذّر التحقق من اللقطات المحددة. [D01]");
+        }
+        finally { Complete(request); }
+    }
+
+    private void ShowOrganizedRows(CaptureHistoryRow[] rows)
+    {
+        if (_tools is null) return;
+        _allRows = rows;
+        try { _preferences = DesktopPreferenceStore.ForCurrentUser().Read(); }
+        catch (Exception ex) when (IsStorageError(ex) || ex is InvalidDataException)
+        {
+            _preferences = null;
+            Status.Text = L("Settings unavailable. Captures are unchanged. [S01]", "الإعدادات غير متاحة. لم تتغير اللقطات. [S01]");
+        }
+        RequestedTheme = (ElementTheme)(_preferences?.Theme ?? 0);
+        ApplyHistoryFilter();
+    }
+
+    private async void EditPreferences(object sender, RoutedEventArgs args)
+    {
+        if (!MayReviewDesktopReport || _editing || _preferences is not { } prefs || XamlRoot is not { } root) return;
+        var key = RowKey(History.SelectedItem as CaptureHistoryRow);
+        var old = prefs.Items.GetValueOrDefault(key ?? "") ?? new DesktopAnnotation(false, "", "");
+        var theme = new ComboBox { Header = L("Capture appearance", "مظهر الالتقاط"),
+            ItemsSource = new[] { L("System", "النظام"), L("Light", "فاتح"), L("Dark", "داكن") }, SelectedIndex = prefs.Theme };
+        var note = new TextBox { Header = L("Note", "ملاحظة"), Text = old.Note, MaxLength = 240 };
+        var name = new TextBox { Header = L("Workspace name", "اسم مساحة العمل"), Text = old.Workspace, MaxLength = 64 };
+        var pin = new CheckBox { Content = L("Pin this capture", "تثبيت هذه اللقطة"), IsChecked = old.Pinned };
+        var panel = new StackPanel { Spacing = 10 };
+        if (key is not null)
+        {
+            panel.Children.Add(name);
+            panel.Children.Add(note);
+            panel.Children.Add(pin);
+        }
+        panel.Children.Add(theme);
+        panel.Children.Add(ReportText(L("Saved for this Windows account only. Earlier protected revisions are retained.",
+            "تُحفظ لهذا الحساب فقط مع الاحتفاظ بالإصدارات السابقة المحمية.")));
+        var dialog = new ContentDialog { XamlRoot = root, Title = _organize?.Content,
+            Content = new ScrollViewer { Content = panel, MaxHeight = 360 },
+            PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
+            DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
+        _editing = true;
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport ||
+                !ReferenceEquals(_preferences, prefs) || key != RowKey(History.SelectedItem as CaptureHistoryRow)) return;
+            var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
+            var updated = prefs.Edit(theme.SelectedIndex, key, entry);
+            DesktopPreferenceStore.ForCurrentUser().Write(updated);
+            _preferences = updated;
+            RequestedTheme = (ElementTheme)updated.Theme;
+            ApplyHistoryFilter();
+            Status.Text = L("Saved locally.", "تم الحفظ محليًا.");
+        }
+        catch (InvalidDataException)
+        {
+            Status.Text = L("Check the text and use a unique workspace name. [S02]", "تحقق من النص واستخدم اسمًا فريدًا. [S02]");
+        }
+        catch (Exception ex) when (IsStorageError(ex) || ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            Status.Text = L("Could not save. Reopen history and try again. [S03]", "تعذر الحفظ. أعد فتح السجل وحاول مجددًا. [S03]");
+        }
+        finally { _editing = false; UpdateOrganizer(); }
+    }
+}
+#endif

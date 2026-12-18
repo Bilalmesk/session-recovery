@@ -33,10 +33,12 @@ public sealed partial class StudioCapture
         button.Click += ShowDesktopTestReport;
         _desktopSupportButton = button;
         actions.Children.Insert(1, button);
+        ConfigureOrganizer(actions);
     }
 
     partial void UpdateDesktopTestReport()
     {
+        UpdateOrganizer();
         if (_desktopSupportButton is { } button)
             button.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
         if (MayReviewDesktopReport || _desktopSupportDialog is not { } dialog) return;
