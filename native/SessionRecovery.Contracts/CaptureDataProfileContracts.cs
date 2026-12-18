@@ -127,6 +127,69 @@ internal static class CaptureDataProfileContracts
         check(prefs.Read().Protection.Paused(now) && !prefs.Read().Protection.Paused(now.AddMinutes(15)),
             "protected timed pause survives reopening and expires on its boundary");
 
+        check(WindowRecovery.HasMarker("*changed") && WindowRecovery.HasMarker("● edited") &&
+            WindowRecovery.HasMarker("buffer [+]") && !WindowRecovery.HasMarker("example - editor"),
+            "unsaved indicators are recognized independently of document contents");
+        var missingDisplay = new WindowBox(3000,-1500,1500,940,true).Fit(0,0,1280,680);
+        check(missingDisplay == new WindowBox(0,0,1280,680,true),
+            "disconnected monitors fit the selected work area and retain maximize state");
+        check(!new WindowBox(int.MinValue,4,123,450,false).Valid, "hostile coordinates rejected");
+        var tabs = new AppContextData(null,false,2,"0\thttps://example.org/page\n1\thttps://example.org/two",0);
+        check(tabs.Valid(@"C:\Browser\chrome.exe") && !tabs.Valid(@"C:\Other\reader.exe") &&
+            !(tabs with { Resources = "0\tfile:///C:/bad" }).Valid(@"C:\Browser\chrome.exe") &&
+            !(tabs with { Resources = "0\thttps://example.org/page?secret" }).Valid(@"C:\Browser\chrome.exe") &&
+            BrowserProfiles.Excluded("https://a.example.org/page",["example.org"]) &&
+            !BrowserProfiles.Excluded("https://notaexample.org/page",["example.org"]),
+            "reviewed web entries use bounded browser and site rules without query strings");
+        check(!tabs.ToString().Contains("example.org") && tabs.Review.Contains("Window 2"),
+            "only exact review exposes grouped URLs");
+        var detailed = new LocalCaptureTarget(LocalCaptureTargetKind.Application,@"C:\Browser\chrome.exe") { Context = tabs };
+        var snapshot = testStore.Save([detailed],now);
+        check(testStore.Read(snapshot.Id,snapshot.SourceSha256)?.Targets.Single() == detailed,
+            "protected app context round trips with the exact source");
+        check(WorkspaceFiles.XmlEntries("<NotepadPlus><File filename=\"fixture.txt\" /></NotepadPlus>"u8.ToArray(),true).Single() == "fixture.txt",
+            "Notepad++ state projects references without opening documents");
+        bool dtdRefused = false;
+        try { _ = WorkspaceFiles.XmlEntries("<!DOCTYPE a [<!ELEMENT a ANY>]><a/>"u8.ToArray(),true); }
+        catch (System.Xml.XmlException) { dtdRefused = true; }
+        check(dtdRefused,"reject external or inline XML definitions");
+        using var state = System.Text.Json.JsonDocument.Parse("{\"tabLayout\":[{\"startingDirectory\":\"safe\",\"commandline\":\"ignored\"}]}");
+        check(WorkspaceFiles.StateEntries(state.RootElement,"windowsterminal.exe").SequenceEqual(["safe"]) &&
+            !WorkspaceFiles.Format("windowsterminal.exe",@"C:\folder;command"),"terminal recovery reads no command lines");
+        var media = WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","test.mp4 - VLC media player");
+        check(media == (@"C:\Video\test.mp4",126) &&
+            WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
+            "VLC uses the matching local file and saved time, never an unrelated recent item");
+
+        var exchange = new LocalCaptureStore.Exchange(1,
+            [new LocalCaptureStore.ExchangeEntry(now,[detailed],new DesktopAnnotation(true,"Saved project","Project note"))],
+            ["private.exe"],["private.test"]);
+        var password = Guid.NewGuid().ToString("N");
+        var encrypted = LocalCaptureStore.Encode(exchange,password);
+        var decoded = LocalCaptureStore.Decode(encrypted,password);
+        check(decoded.Count == 1 && decoded.Transfer.Entries.Single().Targets.Single() == detailed &&
+            decoded.Transfer.Entries.Single().Note?.Pinned == true && decoded.Rules == 2 &&
+            !System.Text.Encoding.UTF8.GetString(encrypted).Contains("Project note"),
+            "password-protected kit round trip restores context, notes, pins and exclusions");
+        bool wrong = false;
+        try { _ = LocalCaptureStore.Decode(encrypted,password+"x"); }
+        catch (System.Security.Cryptography.CryptographicException) { wrong = true; }
+        check(wrong,"wrong recovery password is rejected");
+        encrypted[^1] ^= 1;
+        bool damaged = false;
+        try { _ = LocalCaptureStore.Decode(encrypted,password); }
+        catch (System.Security.Cryptography.CryptographicException) { damaged = true; }
+        check(damaged,"modified ciphertext cannot pass import review");
+        var plain = LocalCaptureStore.Encode(exchange,null);
+        check(LocalCaptureStore.Decode(plain,null).Transfer.Entries.Single().Note?.Workspace == "Saved project",
+            "explicit JSON transfer preserves workspace name");
+        var injected = exchange with { Entries = [new LocalCaptureStore.ExchangeEntry(now,
+            [new LocalCaptureTarget(LocalCaptureTargetKind.Application,@"C:\Local\..\outside.exe")],null)] };
+        bool invalidImport = false;
+        try { _ = LocalCaptureStore.Decode(LocalCaptureStore.Encode(injected,null),null); }
+        catch (InvalidDataException) { invalidImport = true; }
+        check(invalidImport,"reject malformed import before writing any files");
+
         foreach (var count in new[] { 1, 2, 3, 150 })
             check(!DesktopTestEntry.AcceptsArguments(count),
                 "an explicit argument cannot silently enter the private desktop test");
