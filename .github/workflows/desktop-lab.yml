@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection')
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -101,6 +101,7 @@ jobs:
             '07 Confirmed restore, app and independent observer both saw one new disposable window'
             '08 Report generated without clipboard change, explicit copy matched preview'
             '09 Uninstall removed application and registration, data hashes unchanged'
+            '10 Sign-in registration opt-in and removal verified, safety checkpoint reviewed without launch'
             'Error code NONE'
             'Not run | Windows 10, restart, power loss, owner recovery'
             'No installer retained'

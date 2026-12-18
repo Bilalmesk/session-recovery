@@ -113,6 +113,20 @@ internal static class CaptureDataProfileContracts
             check(rejected, "reject ambiguous or unsafe rules");
         }
 
+        var retention = rules with { Protection = new DesktopProtection { Archive = true, Keep = 24 } };
+        var series = Enumerable.Range(0, 40).Select(n => new LocalCaptureSummary(Guid.NewGuid(),
+            now.AddMinutes(-3 * n), 1, 0, new string('a',64), LocalCaptureStatus.Ready)).ToArray();
+        string idKey(int n) => DesktopPreferences.Key(series[n].Id, series[n].SourceSha256!);
+        retention = retention.Edit(0, idKey(25), new DesktopAnnotation(true, "", "")) with { UndoKey = idKey(26) };
+        var oldIds = LocalCaptureStore.ArchivePlan(series, retention, now);
+        check(oldIds.SetEquals(series.Skip(24).Where((_, i) => i != 1 && i != 2).Select(r => r.Id)) &&
+            LocalCaptureStore.ArchivePlan(series, rules, now).Count == 0,
+            "retention is opt-in and preserves recent, annotated and undo records");
+        var paused = retention with { Protection = retention.Protection with { PauseUntil = now.AddMinutes(15) } };
+        prefs.Write(paused);
+        check(prefs.Read().Protection.Paused(now) && !prefs.Read().Protection.Paused(now.AddMinutes(15)),
+            "protected timed pause survives reopening and expires on its boundary");
+
         foreach (var count in new[] { 1, 2, 3, 150 })
             check(!DesktopTestEntry.AcceptsArguments(count),
                 "an explicit argument cannot silently enter the private desktop test");

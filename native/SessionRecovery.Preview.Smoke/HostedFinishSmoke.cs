@@ -330,8 +330,25 @@ internal static class HostedFinishSmoke
         Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
+        Click("DesktopProtection");
+        void Enable(string id)
+        {
+            Until(app, id, () => Find(id) is { Current.IsEnabled: true });
+            var toggle = (TogglePattern)Find(id)!.GetCurrentPattern(TogglePattern.Pattern);
+            Require(toggle.Current.ToggleState == ToggleState.Off, "Unexpected automatic opt-in.");
+            toggle.Toggle();
+            Until(app, id, () => toggle.Current.ToggleState == ToggleState.On);
+        }
+        Enable("ProtectionStartup");
+        Enable("ProtectionUndo");
+        Click("PrimaryButton");
+        Until(app, "protection saved", () => Find("LocalCaptureStatus")?.Current.Name.Contains("Protection settings saved.") == true);
         int original = fixture.Id;
         Require(fixture.CloseMainWindow() && fixture.WaitForExit(15000), "Lab window still open.");
+        var undoImage = Path.Combine(AppContext.BaseDirectory, "SRUndoFixture.exe");
+        using var undoFixture = Process.Start(new ProcessStartInfo(undoImage) { UseShellExecute = false })
+            ?? throw new InvalidOperationException("Failed to start safety fixture.");
+        Until(app, "second disposable app", () => { undoFixture.Refresh(); return undoFixture.MainWindowTitle == "Disposable lab window"; });
         void Choose(string listId)
         {
             SelectionItemPattern? row = null;
@@ -395,6 +412,9 @@ internal static class HostedFinishSmoke
         Require(string.Equals(reopened.MainModule?.FileName, fixturePath, StringComparison.OrdinalIgnoreCase) &&
             reopened.CloseMainWindow() && reopened.WaitForExit(15000), "Could not close the reopened fixture.");
         Click("LocalRestoreBack");
+        Until(app, "undo checkpoint read back", () => Find("DesktopUndo") is { Current.IsEnabled: true } &&
+            Directory.GetFiles(records, "capture-*.srse").Length == 3);
+        Require(undoFixture.CloseMainWindow() && undoFixture.WaitForExit(15000), "Failed to close safety fixture.");
         uint before = GetClipboardSequenceNumber();
         Click("LocalDesktopSupportReport");
         Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });
@@ -425,6 +445,11 @@ internal static class HostedFinishSmoke
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
         if (close is not null && close.Current.ProcessId == app.Id)
             ((InvokePattern)close.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        Click("DesktopUndo");
+        Until(app, "review exact safety target", () => Find("LocalRestoreChoices")?.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty, undoImage, PropertyConditionFlags.IgnoreCase)) != null);
+        Require(Process.GetProcessesByName("SRUndoFixture").Length == 0, "Undo review issued a launch.");
+        Click("LocalRestoreBack");
     }
 
     internal static void VerifyHome(int pid, bool desktop = false)

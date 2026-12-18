@@ -76,7 +76,7 @@ internal static class LocalCapturePath
 /// Add-only protected storage for this preview's captures. Never scans, writes
 /// or imports into PowerShell's data home, and never executes a capture.
 /// </summary>
-public sealed class LocalCaptureStore
+public sealed partial class LocalCaptureStore
 {
     private const string PreviewManualScope = "SessionRecovery.Preview.LocalCapture.v1";
     private const string DesktopTestManualScope = "SessionRecovery.DesktopTest.LocalCapture.v1";
