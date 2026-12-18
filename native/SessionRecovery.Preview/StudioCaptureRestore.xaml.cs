@@ -207,10 +207,13 @@ public sealed partial class StudioCaptureRestore : UserControl
         {
             // Don't cancel task scheduling itself: even a pre-dispatch cancel
             // returns a truthful result and lets us reconcile the receipt.
-            var completed = await Task.Run(() =>
+            bool observe = _profile == CaptureDataProfile.DesktopTest;
+            var completed = await Task.Run(async () =>
             {
-                var result = plan.Execute(ticket, work.Token);
-                return (Result: result, Prior: plan.ReadPriorOutcomes());
+                var evidence = observe
+                    ? await plan.ExecuteAndObserveAsync(ticket, work.Token).ConfigureAwait(false)
+                    : new WindowObservation(plan.Execute(ticket, work.Token), 0, null);
+                return (evidence.Result, Prior: plan.ReadPriorOutcomes(), evidence.Applications, evidence.Observed);
             });
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
             ShowExactItems(plan, completed.Prior, showUnrequested: true);
@@ -225,6 +228,15 @@ public sealed partial class StudioCaptureRestore : UserControl
                 _ => RestoreProgress.Failed
             };
             RestoreStatus.Text = OpenResult(completed.Result);
+            if (completed.Observed is int count)
+            {
+                int total = completed.Applications;
+                LastRestoreStage = count == total ? RestoreProgress.AllAppWindows :
+                    count == 0 ? RestoreProgress.NoAppWindows : RestoreProgress.SomeAppWindows;
+                RestoreStatus.Text = L(
+                    $"Windows acknowledged {completed.Result.AcknowledgedRequests} requests. App windows observed: {count}/{total}. Files and folders unverified.",
+                    $"أكّد ويندوز استلام {completed.Result.AcknowledgedRequests} من الطلبات. نوافذ التطبيقات المرصودة: {count}/{total}. لم يتم التحقق من الملفات والمجلدات.");
+            }
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
         catch (Exception error) when (IsLocalError(error))

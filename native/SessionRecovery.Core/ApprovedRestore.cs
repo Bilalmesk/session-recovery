@@ -28,6 +28,7 @@ public sealed class ApprovedRestore
         string Identity { get; }
         // Must request only the verified typed target. Any exception is ambiguous.
         void Request();
+        IRequestedWindow? TakeWindow() => null;
     }
 
     private readonly Func<Guid, string, Capture?> read;
@@ -112,7 +113,8 @@ public sealed class ApprovedRestore
         catch (Exception error) when (IsExpected(error)) { return null; }
     }
 
-    internal ApprovedRestoreResult Execute(ApprovedRestorePlan plan, CancellationToken token)
+    internal ApprovedRestoreResult Execute(ApprovedRestorePlan plan, CancellationToken token,
+        List<IRequestedWindow>? windows = null)
     {
         int acknowledged = 0;
         int? claimed = null;
@@ -154,6 +156,8 @@ public sealed class ApprovedRestore
                     run.Acknowledge(plan, binding);
                     acknowledged++;
                     claimed = null;
+                    if (windows is not null && binding.View.Kind == ApprovedRestoreKind.Application &&
+                        lease.TakeWindow() is { } window) windows.Add(window);
                 }
                 return Result(ApprovedRestoreStatus.RequestsRecorded);
             }
@@ -188,7 +192,7 @@ public sealed class ApprovedRestore
         ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception or CryptographicException;
 }
 
-public sealed class ApprovedRestorePlan
+public sealed partial class ApprovedRestorePlan
 {
     internal readonly record struct Binding(ApprovedRestoreTarget View, string Identity);
     private readonly ApprovedRestore engine;

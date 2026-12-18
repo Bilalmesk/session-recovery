@@ -329,6 +329,23 @@ internal static class WindowsLocalCapture
     }
 
     [SupportedOSPlatform("windows")]
+    internal static bool HasRequestedWindow(System.Diagnostics.Process process, string expected)
+    {
+        // Keep the process returned by CreateProcess. Never look up a replacement by name.
+        process.Refresh();
+        if (process.HasExited || process.MainWindowHandle == 0 ||
+            !ProcessIdToSessionId((uint)Environment.ProcessId, out uint session) || session == 0) return false;
+        nint window = process.MainWindowHandle;
+        if (GetWindowThreadProcessId(window, out uint pid) == 0 || pid != (uint)process.Id) return false;
+        using var current = WindowsIdentity.GetCurrent();
+        return current.User is { } user &&
+            string.Equals(OwnProcessPath(pid, session, user), expected, StringComparison.OrdinalIgnoreCase) &&
+            GetWindow(window, 4) == 0 && IsWindowVisible(window) &&
+            DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked == 0 &&
+            GetWindowThreadProcessId(window, out uint owner) != 0 && owner == pid && !process.HasExited;
+    }
+
+    [SupportedOSPlatform("windows")]
     private static string? OwnProcessPath(uint pid, uint session, SecurityIdentifier user)
     {
         if (!ProcessIdToSessionId(pid, out uint actual) || actual != session) return null;

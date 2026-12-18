@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation')
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -98,7 +98,7 @@ jobs:
             '04 App exclusion removed the fixture from review, clearing it restored eligibility'
             '05 Manual save and three-minute save observed, pause, resume and stop controls exercised'
             '06 Availability drill and restore cancellation, no launch observed'
-            '07 Confirmed restore, one new disposable window observed'
+            '07 Confirmed restore, app and independent observer both saw one new disposable window'
             '08 Report generated without clipboard change, explicit copy matched preview'
             '09 Uninstall removed application and registration, data hashes unchanged'
             'Error code NONE'
