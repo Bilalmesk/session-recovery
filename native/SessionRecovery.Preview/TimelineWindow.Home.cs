@@ -18,6 +18,17 @@ public sealed partial class TimelineWindow
 
     private void ConfigureWorkspace(bool openStudio)
     {
+        if (DesktopTestBuild.Active)
+        {
+            BrandLabel.Text = Local("Session Recovery Desktop Test", "اختبار استعادة الجلسة");
+            HomeHost.Visibility = Visibility.Collapsed;
+            StudioHost.Visibility = Visibility.Collapsed;
+            HomeDestination.Visibility = Visibility.Collapsed;
+            StudioDestination.Visibility = Visibility.Collapsed;
+            ConfigureCapture();
+            SelectDestination(CaptureDestination);
+            return;
+        }
         BrandLabel.Text = Local("Session Recovery", "استعادة الجلسة");
         HomeDestination.Content = Local("Overview", "نظرة عامة");
         StudioDestination.Content = Local("Studio", "الاستوديو");
@@ -68,7 +79,7 @@ public sealed partial class TimelineWindow
 
     private async void DestinationChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (!_navigationReady || _settingDestination || HoldCaptureNavigation(args.SelectedItem as NavigationViewItem)) return;
+        if (DesktopTestBuild.Active || !_navigationReady || _settingDestination || HoldCaptureNavigation(args.SelectedItem as NavigationViewItem)) return;
         if (ReferenceEquals(args.SelectedItem, HomeDestination) && !_insideHome) ShowHome(focus: true);
         else if (ReferenceEquals(args.SelectedItem, StudioDestination) && (_insideHome || _insideCapture))
             await OpenStudioAsync(focusSearch: true);

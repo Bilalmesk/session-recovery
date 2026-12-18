@@ -78,8 +78,9 @@ internal static class LocalCapturePath
 /// </summary>
 public sealed class LocalCaptureStore
 {
-    private const string ManualScope = "SessionRecovery.Preview.LocalCapture.v1";
-    private const string AutomaticScope = "SessionRecovery.Preview.LocalCapture.Automatic.v1";
+    private const string PreviewManualScope = "SessionRecovery.Preview.LocalCapture.v1";
+    private const string DesktopTestManualScope = "SessionRecovery.DesktopTest.LocalCapture.v1";
+    private const string PreviewAutomaticScope = "SessionRecovery.Preview.LocalCapture.Automatic.v1";
     private static readonly TimeSpan MaximumEvidenceAge = TimeSpan.FromHours(24);
     internal const int MaxTargets = 128;
     private const int MaxCaptures = 256;
@@ -92,6 +93,8 @@ public sealed class LocalCaptureStore
         MaxDepth = 16
     };
     private readonly string root;
+    private readonly string manualScope;
+    private readonly string? automaticScope;
     private readonly Func<byte[], byte[]> seal;
     private readonly Func<byte[], byte[]?> open;
     private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets);
@@ -101,23 +104,28 @@ public sealed class LocalCaptureStore
     internal enum AutomaticEvidenceStatus { Unavailable, DifferentTargets, ExactTargets }
 
     /// <summary>Read and save only under the fixed current-user preview data location.</summary>
-    public static LocalCaptureStore OpenPreviewProfile()
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-            Environment.SpecialFolderOption.DoNotVerify);
-        if (!LocalCapturePath.IsLocalSyntax(local, LocalCaptureTargetKind.Folder) ||
-            new DriveInfo(local[..3]).DriveType != DriveType.Fixed)
-            throw new IOException("The preview needs a fixed local data directory.");
-        return OpenProtected(Path.Combine(local, "Bilalmesk", "Session Recovery Preview Data", "Local Captures"));
-    }
+    public static LocalCaptureStore OpenPreviewProfile() => OpenProfile(CaptureDataProfile.Preview);
 
-    internal static LocalCaptureStore OpenProtected(string root) => new(root,
+    /// <summary>Open the selected built-in capture namespace. No profile is migrated or adopted.</summary>
+    public static LocalCaptureStore OpenProfile(CaptureDataProfile profile) =>
+        OpenProtected(CaptureProfilePaths.ForCurrentWindowsUser(profile).Captures, profile);
+
+    internal static LocalCaptureStore OpenProtected(string root, CaptureDataProfile profile = CaptureDataProfile.Preview) => new(root,
         clear => SnapshotEnvelopeV2.Seal(clear),
-        frame => SnapshotEnvelopeV2.Open(frame, out var clear) == EnvelopeStatus.Opened ? clear : null);
+        frame => SnapshotEnvelopeV2.Open(frame, out var clear) == EnvelopeStatus.Opened ? clear : null,
+        profile);
 
-    internal LocalCaptureStore(string root, Func<byte[], byte[]> seal, Func<byte[], byte[]?> open) =>
+    internal LocalCaptureStore(string root, Func<byte[], byte[]> seal, Func<byte[], byte[]?> open,
+        CaptureDataProfile profile = CaptureDataProfile.Preview)
+    {
+        (manualScope, automaticScope) = profile switch
+        {
+            CaptureDataProfile.Preview => (PreviewManualScope, PreviewAutomaticScope),
+            CaptureDataProfile.DesktopTest => (DesktopTestManualScope, (string?)null),
+            _ => throw new ArgumentOutOfRangeException(nameof(profile))
+        };
         (this.root, this.seal, this.open) = (Path.GetFullPath(root), seal, open);
+    }
 
     /// <summary>
     /// An outer writer gate for this verified local preview store. Creating the adapter does not acquire it.
@@ -177,10 +185,11 @@ public sealed class LocalCaptureStore
         try
         {
             var record = JsonSerializer.Deserialize<Record>(clear, Json);
-            if (record is null || record.Scope is not (ManualScope or AutomaticScope) || record.Id != id ||
+            if (record is null || (record.Scope != manualScope && (automaticScope is null || record.Scope != automaticScope)) ||
+                record.Id != id ||
                 record.CapturedAt == default || record.CapturedAt.Offset != TimeSpan.Zero || !TargetsValid(record.Targets))
-                throw new IOException("This record is not a valid local capture for this preview.");
-            return (record.Scope == AutomaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
+                throw new IOException("This record is not a valid local capture for this data profile.");
+            return (record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
                 new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest));
         }
         catch (JsonException) { throw new IOException("This protected capture has an unsupported format."); }
@@ -195,7 +204,7 @@ public sealed class LocalCaptureStore
     internal AutomaticEvidenceStatus VerifyExactAutomaticEvidence(AutomaticCaptureProof proof,
         IReadOnlyList<LocalCaptureTarget>? reviewedTargets, DateTimeOffset now, TimeSpan maximumAge)
     {
-        if (proof.CaptureId == Guid.Empty || proof.SourceSha256 is not { Length: 64 } ||
+        if (automaticScope is null || proof.CaptureId == Guid.Empty || proof.SourceSha256 is not { Length: 64 } ||
             !proof.SourceSha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
             now == default || maximumAge <= TimeSpan.Zero || maximumAge > MaximumEvidenceAge ||
             reviewedTargets is not { Count: > 0 and <= MaxTargets })
@@ -247,8 +256,9 @@ public sealed class LocalCaptureStore
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
         var items = targets.ToArray();
         if (!TargetsValid(items) || now == default) throw new ArgumentException("Invalid local capture.");
-        var record = new Record(intent == WriterIntent.Automatic ? AutomaticScope : ManualScope,
-            Guid.NewGuid(), now.ToUniversalTime(), items);
+        var scope = intent == WriterIntent.Manual ? manualScope : automaticScope ??
+            throw new NotSupportedException("Automatic capture is not available in this data profile.");
+        var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
         byte[] frame;
         try { frame = seal(clear); }

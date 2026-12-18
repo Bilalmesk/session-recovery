@@ -34,7 +34,7 @@ public sealed partial class TimelineWindow
         SelectDestination(CaptureDestination);
         if (_capturePage is null)
         {
-            _capturePage = new StudioCapture(_culture);
+            _capturePage = new StudioCapture(_culture, DesktopTestBuild.Profile);
             CaptureHost.Content = _capturePage;
         }
         CaptureHost.Visibility = Visibility.Visible;

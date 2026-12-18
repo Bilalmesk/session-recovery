@@ -7,7 +7,7 @@ namespace SessionRecovery.Preview;
 // exception messages, paths, usernames, command-line values or captures.
 internal static class SyntheticStartupDiagnostics
 {
-    private static readonly bool Enabled = Environment.GetCommandLineArgs().Contains("--preview-render-probe");
+    private static readonly bool Enabled = !DesktopTestBuild.Active && Environment.GetCommandLineArgs().Contains("--preview-render-probe");
 
     [ModuleInitializer]
     internal static void Install()

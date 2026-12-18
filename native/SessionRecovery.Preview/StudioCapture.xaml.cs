@@ -33,19 +33,16 @@ public sealed partial class StudioCapture : UserControl
     private readonly Func<LocalCaptureService> _openService;
     private readonly Func<CancellationToken, IReadOnlyList<LocalCaptureSummary>> _readHistory;
 
-    public StudioCapture() : this(CultureInfo.GetCultureInfo("en-US")) { }
+    private readonly CaptureDataProfile _profile;
 
-    internal StudioCapture(CultureInfo culture) : this(culture, LocalCaptureService.OpenPreviewProfile,
-        token => LocalCaptureStore.OpenPreviewProfile().List(token)) { }
+    public StudioCapture() : this(CultureInfo.GetCultureInfo("en-US"), DesktopTestBuild.Profile) { }
 
-    // Adapter seam is accessible only to this assembly. External file review
-    // and caller-supplied paths are not accepted by the capture page.
-    internal StudioCapture(CultureInfo culture, Func<LocalCaptureService> openService,
-        Func<CancellationToken, IReadOnlyList<LocalCaptureSummary>> readHistory)
+    internal StudioCapture(CultureInfo culture, CaptureDataProfile profile)
     {
         _culture = culture;
-        _openService = openService;
-        _readHistory = readHistory;
+        _profile = profile;
+        _openService = () => LocalCaptureService.OpenProfile(profile);
+        _readHistory = token => LocalCaptureStore.OpenProfile(profile).List(token);
         InitializeComponent();
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
@@ -152,7 +149,7 @@ public sealed partial class StudioCapture : UserControl
             History.SelectedItem is not CaptureHistoryRow { CanRestore: true, Digest: { } digest } row) return;
         _request?.Cancel();
         Present(Phase.Restoring);
-        await RestoreSurface.EnterAsync(_culture, row.Id, digest, _windowToken);
+        await RestoreSurface.EnterAsync(_culture, _profile, row.Id, digest, _windowToken);
     }
 
     private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)

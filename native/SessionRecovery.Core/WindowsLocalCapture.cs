@@ -50,10 +50,12 @@ public sealed class LocalCaptureService
     private readonly ICheckpointWriteLease checkpointLease;
     private int discovering;
 
-    public static LocalCaptureService OpenPreviewProfile()
+    public static LocalCaptureService OpenPreviewProfile() => OpenProfile(CaptureDataProfile.Preview);
+
+    public static LocalCaptureService OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new(LocalCaptureStore.OpenPreviewProfile(), WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget);
+        return new(LocalCaptureStore.OpenProfile(profile), WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget);
     }
 
     internal LocalCaptureService(LocalCaptureStore store,

@@ -16,6 +16,14 @@
     <ApplicationIcon>../Brand/SessionRecovery.ico</ApplicationIcon>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SessionRecoveryDesktopTest)' == 'true'">
+    <AssemblyName>SessionRecovery.DesktopTest</AssemblyName>
+    <RootNamespace>SessionRecovery.Preview</RootNamespace>
+    <AssemblyTitle>Session Recovery Desktop Test</AssemblyTitle>
+    <Product>Session Recovery Desktop Test</Product>
+    <ApplicationManifest>desktop-test.manifest</ApplicationManifest>
+    <DefineConstants>$(DefineConstants);SESSION_RECOVERY_DESKTOP_TEST</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <ProjectReference Include="../SessionRecovery.Presentation/SessionRecovery.Presentation.csproj" />

@@ -23,6 +23,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     private CancellationTokenSource? _operation;
     private ApprovedRestorePlan? _plan;
     private Guid _snapshot;
+    private CaptureDataProfile? _profile;
     private string? _fingerprint;
     private int? _revision;
     private int _viewCycle;
@@ -36,13 +37,14 @@ public sealed partial class StudioCaptureRestore : UserControl
 
     public StudioCaptureRestore() => InitializeComponent();
 
-    internal async Task EnterAsync(CultureInfo culture, Guid id, string digest, CancellationToken lifetime)
+    internal async Task EnterAsync(CultureInfo culture, CaptureDataProfile profile, Guid id, string digest, CancellationToken lifetime)
     {
         Leave();
         _entered = true;
         _culture = culture;
         _lifetime = lifetime;
         _snapshot = id;
+        _profile = profile;
         _fingerprint = digest;
         _reading = true;
         Present();
@@ -53,7 +55,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         using var work = StartOperation();
         try
         {
-            var saved = await Task.Run(() => LocalCaptureStore.OpenPreviewProfile().Read(id, digest), work.Token);
+            var saved = await Task.Run(() => LocalCaptureStore.OpenProfile(profile).Read(id, digest), work.Token);
             if (!Current(work)) return;
             _reading = false;
             if (saved is null)
@@ -90,6 +92,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         _operation = null;
         operation?.Cancel();
         _snapshot = Guid.Empty;
+        _profile = null;
         _fingerprint = null;
         _revision = null;
         _plan = null;
@@ -131,7 +134,7 @@ public sealed partial class StudioCaptureRestore : UserControl
 
     private async Task ReviewAsync()
     {
-        if (_fingerprint is not { } digest) return;
+        if (_fingerprint is not { } digest || _profile is not { } profile) return;
         int[] selected = RestoreChoices.SelectedItems.OfType<LocalRestoreRow>().Select(item => item.Index).Order().ToArray();
         if (_consent.RequestReview(selected) is not { } revision) return;
         Guid id = _snapshot;
@@ -146,7 +149,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         {
             var reviewed = await Task.Run(() =>
             {
-                var result = ApprovedRestore.OpenPreviewProfile().Review(id, digest, selected, work.Token);
+                var result = ApprovedRestore.OpenProfile(profile).Review(id, digest, selected, work.Token);
                 return (Review: result, Prior: result.Plan?.ReadPriorOutcomes());
             }, work.Token);
             if (!Current(work)) return;

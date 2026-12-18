@@ -1,0 +1,72 @@
+using SessionRecovery.Core;
+
+internal static class CaptureDataProfileContracts
+{
+    internal static void Run(string scratch, Action<bool, string> check)
+    {
+        var preview = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.Preview);
+        var test = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.DesktopTest);
+        var desktopRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Desktop Test Data");
+        var previewRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Preview Data");
+        check(test.Captures == Path.Combine(desktopRoot, "Local Captures") &&
+            test.RestoreRequests == Path.Combine(desktopRoot, "Restore Requests"),
+            "desktop test capture, exact review and journal have one dedicated root");
+        check(preview.Captures == Path.Combine(previewRoot, "Local Captures") &&
+            preview.RestoreRequests == Path.Combine(previewRoot, "Restore Requests"),
+            "the existing preview capture and journal paths remain unchanged");
+        check(Path.GetDirectoryName(test.Captures) != Path.GetDirectoryName(preview.Captures) &&
+            Path.GetDirectoryName(test.Captures) != Path.Combine(scratch, "SessionRecovery"),
+            "the private desktop test cannot resolve the preview or legacy namespace");
+        check(!Directory.Exists(desktopRoot) && !Directory.Exists(previewRoot),
+            "choosing either profile has no directory creation or carryover step");
+        foreach (var (root, profile) in new[]
+        {
+            ("", CaptureDataProfile.DesktopTest),
+            ("relative", CaptureDataProfile.DesktopTest),
+            (Path.Combine(scratch, "x", ".."), CaptureDataProfile.DesktopTest),
+            (scratch, default(CaptureDataProfile)),
+            (scratch, (CaptureDataProfile)9001),
+        })
+        {
+            bool refused = false;
+            try { _ = CaptureProfilePaths.ForLocalAppData(root, profile); }
+            catch (ArgumentException) { refused = true; }
+            check(refused, "an invalid test profile or unrooted data directory cannot fall back");
+        }
+        var testStore = new LocalCaptureStore(test.Captures, clear => clear.ToArray(), frame => frame.ToArray(),
+            CaptureDataProfile.DesktopTest);
+        var previewStore = new LocalCaptureStore(preview.Captures, clear => clear.ToArray(), frame => frame.ToArray());
+        var targets = new[] { new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Fixture\Owned.exe") };
+        var now = new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.Zero);
+        var previewSaved = previewStore.Save(targets, now);
+        var testSaved = testStore.Save(targets, now);
+        check(testStore.Read(testSaved.Id, testSaved.SourceSha256) is not null &&
+            previewStore.Read(previewSaved.Id, previewSaved.SourceSha256) is not null,
+            "the existing save and exact restore read keep each mode's own trusted records");
+        foreach (var (source, saved, destination, foreignReader) in new[]
+        {
+            (preview.Captures, previewSaved, test.Captures, testStore),
+            (test.Captures, testSaved, preview.Captures, previewStore),
+        })
+        {
+            var name = $"capture-{saved.Id:N}.srse";
+            File.Copy(Path.Combine(source, name), Path.Combine(destination, name));
+            bool refused = false;
+            try { _ = foreignReader.Read(saved.Id, saved.SourceSha256); }
+            catch (IOException) { refused = true; }
+            check(refused && foreignReader.List().Any(row => row.Id == saved.Id && row.Status == LocalCaptureStatus.Unavailable),
+                "copied exact bytes from a different profile cannot appear as a restorable capture");
+        }
+
+        bool automaticRefused = false;
+        try { _ = testStore.SaveAutomatic(targets, now, CancellationToken.None); }
+        catch (NotSupportedException) { automaticRefused = true; }
+        check(automaticRefused && testStore.List().Count(row => row.Status == LocalCaptureStatus.Ready) == 1,
+            "the private desktop channel has no automatic capture writer");
+
+        foreach (var count in new[] { 1, 2, 3, 150 })
+            check(!DesktopTestEntry.AcceptsArguments(count),
+                "an explicit argument cannot silently enter the private desktop test");
+        check(DesktopTestEntry.AcceptsArguments(0), "plain native invocation opens the desktop test");
+    }
+}

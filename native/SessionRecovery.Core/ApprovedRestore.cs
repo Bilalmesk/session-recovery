@@ -42,12 +42,13 @@ public sealed class ApprovedRestore
         Func<ApprovedRestoreTarget, CancellationToken, ITargetLease> pin, string syntheticJournal) =>
         new(read, pin, new(syntheticJournal));
 
-    public static ApprovedRestore OpenPreviewProfile()
+    public static ApprovedRestore OpenPreviewProfile() => OpenProfile(CaptureDataProfile.Preview);
+
+    public static ApprovedRestore OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-            Environment.SpecialFolderOption.DoNotVerify);
-        var store = LocalCaptureStore.OpenPreviewProfile();
+        var paths = CaptureProfilePaths.ForCurrentWindowsUser(profile);
+        var store = LocalCaptureStore.OpenProtected(paths.Captures, profile);
         return new((id, fingerprint) =>
         {
             var snapshot = store.Read(id, fingerprint);
@@ -60,7 +61,7 @@ public sealed class ApprovedRestore
                     _ => throw new IOException("Unsupported captured target.")
                 }, x.Path)).ToArray()));
         }, WindowsApprovedRestore.Pin,
-            new RestoreRequestJournal(Path.Combine(local, "Bilalmesk", "Session Recovery Preview Data", "Restore Requests")));
+            new RestoreRequestJournal(paths.RestoreRequests));
     }
 
     /// <summary>Builds a fresh review; this never launches or creates a receipt.</summary>

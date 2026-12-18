@@ -23,7 +23,7 @@ public sealed partial class TimelineWindow
         catch (IOException) { }
     }
 
-    private bool FileCommandAvailable => !_benchmark && _docsImageDirectory is null;
+    private bool FileCommandAvailable => !DesktopTestBuild.Active && !_benchmark && _docsImageDirectory is null;
 
     private void ConfigureFileCommand()
     {

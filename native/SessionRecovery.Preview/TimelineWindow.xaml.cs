@@ -40,7 +40,7 @@ public sealed partial class TimelineWindow : Window
 
     public TimelineWindow()
     {
-        var flags = Environment.GetCommandLineArgs();
+        var flags = DesktopTestBuild.Active ? Array.Empty<string>() : Environment.GetCommandLineArgs();
         bool arabic = flags.Contains("--preview-ar") ||
             (!flags.Contains("--preview-en") && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar");
         _culture = CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
@@ -48,7 +48,7 @@ public sealed partial class TimelineWindow : Window
         _syntheticRows = _benchmark && flags.Contains("--preview-stress-10000") ? 10000 : 2000;
         _stress = _syntheticRows == 10000 || flags.Contains("--preview-stress");
         _probeRendering = flags.Contains("--preview-render-probe");
-        _probeHome = Environment.GetEnvironmentVariable("SR_SYNTHETIC_HOME_RENDER_PROBE") == "1";
+        _probeHome = !DesktopTestBuild.Active && Environment.GetEnvironmentVariable("SR_SYNTHETIC_HOME_RENDER_PROBE") == "1";
         _docsImageDirectory = !arabic && !_stress && _probeRendering && flags.Contains("--preview-doc-images")
             ? FindHostedDocumentationTarget() : null;
         _review = new ReviewWorkflow(_culture);
@@ -64,7 +64,9 @@ public sealed partial class TimelineWindow : Window
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         if (_docsImageDirectory is not null || _benchmark)
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
-        Title = Local("Session Recovery · Recovery Studio", "استعادة الجلسة · استوديو الاستعادة");
+        Title = DesktopTestBuild.Active
+            ? Local("Session Recovery · Desktop Test", "استعادة الجلسة · اختبار سطح المكتب")
+            : Local("Session Recovery · Recovery Studio", "استعادة الجلسة · استوديو الاستعادة");
         StudioName.Text = Local("Recovery Studio", "استوديو الاستعادة");
         PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");
         Header.Text = Local("Snapshot timeline", "المخطط الزمني للقطات");
@@ -184,13 +186,17 @@ public sealed partial class TimelineWindow : Window
     {
         Surface.Loaded -= Start;
         PreviewMetrics.Log.ShellLoaded();
-        await LoadAsync();
+        if (DesktopTestBuild.Active)
+            await OpenCaptureAsync();
+        else
+            await LoadAsync();
     }
 
     private async void RetryClicked(object sender, RoutedEventArgs e) => await LoadAsync();
 
     private async Task LoadAsync()
     {
+        if (DesktopTestBuild.Active) return;
         var token = _lifetime.Token;
         Retry.Visibility = Visibility.Collapsed;
         _catalogFailed = false;
@@ -255,6 +261,7 @@ public sealed partial class TimelineWindow : Window
 
     private async void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (DesktopTestBuild.Active) return;
         if (_insideCapture && _capturePage?.IsWriting == true)
         {
             args.Handled = true;

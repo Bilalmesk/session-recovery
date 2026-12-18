@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using SessionRecovery.Core;
 
 namespace SessionRecovery.Preview;
 
@@ -22,7 +23,14 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Deliberately ignore external paths and any legacy command-line switches.
+        // Do not reinterpret a stale task, a file, or a synthetic fixture as
+        // an explicit request to open the separate desktop test.
+        if (DesktopTestBuild.Active && !DesktopTestEntry.AcceptsArguments(Environment.GetCommandLineArgs().Length - 1))
+        {
+            Exit();
+            return;
+        }
+        // The preview keeps its existing synthetic behaviors.
         SyntheticStartupDiagnostics.Mark("making timeline window");
         _window = new TimelineWindow();
         var iconPath = Path.Combine(AppContext.BaseDirectory, "SessionRecovery.ico");

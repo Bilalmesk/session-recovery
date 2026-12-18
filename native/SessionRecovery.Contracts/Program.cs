@@ -204,6 +204,7 @@ try
     await AutomaticCheckpointContracts.RunAsync(root, Check);
     await SnapshotComparisonContracts.RunAsync(root, Check);
     CaptureFixtureDiagnosticsContracts.Run(Check);
+    CaptureDataProfileContracts.Run(root, Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     BrowserTabReviewContracts.Run(Check);
