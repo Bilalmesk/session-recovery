@@ -12,10 +12,24 @@ try {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     Check ($identity.Name -match '\\srLab[0-9a-f]{8}$' -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'token'
     Check ([Environment]::UserInteractive -and [Diagnostics.Process]::GetCurrentProcess().SessionId -gt 0) 'desktop'
-    $local = [Environment]::GetFolderPath('LocalApplicationData')
+    # Bind all known folders to the loaded test account, not the parent runner.
+    $sid = $identity.User.Value
+    $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+    $userRoot = Get-ItemPropertyValue -LiteralPath $key -Name ProfileImagePath
+    Check ((Split-Path -Leaf $userRoot) -like "$([Environment]::UserName)*" -and
+           (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid")) 'account profile registration'
+    $env:USERPROFILE = $userRoot
+    $env:USERNAME = [Environment]::UserName
+    $env:HOME = $userRoot
+    $env:APPDATA = Join-Path $userRoot 'AppData\Roaming'
+    $env:LOCALAPPDATA = Join-Path $userRoot 'AppData\Local'
+    $env:DOTNET_ROOT = $env:DOTNET_ROOT_X64 = Join-Path $env:ProgramFiles 'dotnet'
+    $local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+    Check ($local -ieq $env:LOCALAPPDATA) 'known folder mismatch'
     Check ($local -like "*\$([Environment]::UserName)*\AppData\Local") 'profile'
     $env:LOCALAPPDATA = $local
     $env:TEMP = $env:TMP = Join-Path $local 'Temp'
+    [void][IO.Directory]::CreateDirectory($env:TEMP)
     $env:SR_DISPOSABLE_DESKTOP = '1'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     Stage 'standard user profile verified'
@@ -62,7 +76,8 @@ try {
             } while ([DateTime]::UtcNow -lt $deadline)
             Check ($children.Count -eq 1 -and $children[0].SessionId -eq $loader.SessionId) 'wizard child'
             Stage "$choice wizard"
-            & $harness --desktop-wizard $children[0].ProcessId $choice
+            $wizardId = $children[0].ProcessId
+            & $harness --desktop-wizard $wizardId $choice
         }
         Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'setup exit'
         Stage "$choice installed"
@@ -80,7 +95,8 @@ try {
                 Start-Sleep -Milliseconds 300
             } until ([DateTime]::UtcNow -gt $deadline)
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
-            & $harness --desktop-home $opened[0].Id
+            $appId = $opened[0].Id
+            & $harness --desktop-home $appId
             Stage 'checked capture UI verified and closed'
         } else {
             Start-Sleep -Seconds 4

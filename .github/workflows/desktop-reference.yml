@@ -1,0 +1,25 @@
+name: Reference v4.0.1 tests
+on:
+  push:
+    branches: [codex/desktop-installer-lab]
+    paths: ['.github/workflows/desktop-reference.yml']
+permissions:
+  contents: read
+jobs:
+  stable:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: b4fb7e4be4018389e5ed0174831fc64894f48d0e
+          persist-credentials: false
+      - name: Exercise the pinned stable source separately
+        shell: powershell
+        run: |
+          if ((git rev-parse HEAD) -cne 'b4fb7e4be4018389e5ed0174831fc64894f48d0e') { throw 'Wrong reference commit' }
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Pester -MinimumVersion 5.5 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 5.5 -Force
+          $result = Invoke-Pester -Path tests -CI -PassThru -Output Detailed
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) { throw 'Reference suite failed' }
