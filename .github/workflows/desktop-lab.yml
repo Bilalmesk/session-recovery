@@ -20,6 +20,16 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
+      - name: Parse the standard-user worker and supervisor before building
+        shell: pwsh
+        run: |
+          foreach ($script in 'DesktopLabWorker.ps1','Invoke-DesktopLab.ps1') {
+            $tokens = $null
+            $errors = $null
+            $path = Resolve-Path "native/installer/$script"
+            $null = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "Invalid lab source in $script at line $($errors[0].Extent.StartLineNumber)" }
+          }
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/sr-desktop-dotnet
