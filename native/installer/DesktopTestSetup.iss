@@ -365,3 +365,18 @@ begin
   if not Result then
     SuppressibleMsgBox(CustomMessage('UnsafeDesktopTestPath'), mbError, MB_OK, IDOK);
 end;
+
+
+; Only the account's explicit opt-in for this exact installation is ours.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RunKey, ValueName, Expected, Actual: String;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ValueName := 'Bilalmesk.SessionRecovery.Native';
+  Expected := '"' + ExpandConstant('{app}\{#DesktopTestExe}') + '"';
+  if RegQueryStringValue(HKCU, RunKey, ValueName, Actual) then
+    if CompareText(Actual, Expected) = 0 then
+      RegDeleteValue(HKCU, RunKey, ValueName);
+end;

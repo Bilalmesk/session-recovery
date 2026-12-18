@@ -54,6 +54,9 @@ public sealed partial class StudioCapture : UserControl
         {
             if (!_visiblePage || _phase != Phase.Restoring) return;
             Present(Phase.History);
+#if SESSION_RECOVERY_DESKTOP_TEST
+            if (_preferences?.Protection.BeforeRestore == true) _ = RefreshHistoryAsync();
+#endif
             FocusWhenVisible(OpenRestore.IsEnabled ? OpenRestore : CaptureNow, Phase.History);
         };
         SaveSelection.Content = L("Save capture", "حفظ اللقطة");
@@ -74,6 +77,9 @@ public sealed partial class StudioCapture : UserControl
         Present(Phase.History);
         FocusWhenVisible(CaptureNow, Phase.History);
         await RefreshHistoryAsync();
+#if SESSION_RECOVERY_DESKTOP_TEST
+        StartProtection();
+#endif
     }
 
     internal void Leave()
@@ -138,6 +144,7 @@ public sealed partial class StudioCapture : UserControl
                     "تبقى هذه اللقطات على هذا الكمبيوتر وهي محمية لحسابك في ويندوز."));
 #if SESSION_RECOVERY_DESKTOP_TEST
             ShowOrganizedRows(displayedRows);
+            ApplyProtection();
 #endif
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }

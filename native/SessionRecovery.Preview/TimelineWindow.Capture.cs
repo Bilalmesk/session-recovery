@@ -36,6 +36,9 @@ public sealed partial class TimelineWindow
         {
             _capturePage = new StudioCapture(_culture, DesktopTestBuild.Profile);
             CaptureHost.Content = _capturePage;
+#if SESSION_RECOVERY_DESKTOP_TEST
+            _capturePage.ConnectProtection(this);
+#endif
         }
         CaptureHost.Visibility = Visibility.Visible;
         await _capturePage.EnterAsync(_lifetime.Token);

@@ -1,0 +1,114 @@
+namespace SessionRecovery.Core;
+
+public sealed record DesktopProtection
+{
+    public bool Enabled { get; init; }
+    public bool Changes { get; init; } = true;
+    public bool Tray { get; init; }
+    public bool OfferLatest { get; init; } = true;
+    public int Minutes { get; init; } = 3;
+    public DateTimeOffset? PauseUntil { get; init; }
+    public bool Archive { get; init; }
+    public int Keep { get; init; } = 48;
+    public bool BeforeRestore { get; init; }
+    public bool Paused(DateTimeOffset now) => PauseUntil is { } until && until > now;
+    internal bool Valid => Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+        (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
+}
+
+public sealed record ProtectionHealth(int Readable, int Unavailable, int Apps, int Folders,
+    int Pins, DateTimeOffset? Latest, int Archived, bool CanRecord);
+
+public sealed partial class LocalCaptureStore
+{
+    internal static HashSet<Guid> ArchivePlan(IEnumerable<LocalCaptureSummary> records, DesktopPreferences prefs,
+        DateTimeOffset now)
+    {
+        var plan = new HashSet<Guid>();
+        if (!prefs.Protection.Archive) return plan;
+        var hours = new HashSet<long>();
+        var days = new HashSet<long>();
+        int rank = 0;
+        foreach (var row in records.OrderByDescending(row => row.CapturedAt))
+        {
+            if (row.Status != LocalCaptureStatus.Ready || row.SourceSha256 is null ||
+                row.CapturedAt is not { } date || date > now) continue;
+            var key = DesktopPreferences.Key(row.Id, row.SourceSha256);
+            if (key == prefs.UndoKey || prefs.Items.ContainsKey(key)) continue;
+            var age = now - date;
+            bool hourly = age < TimeSpan.FromDays(7) && hours.Add(date.UtcTicks / TimeSpan.TicksPerHour);
+            bool daily = age < TimeSpan.FromDays(30) && days.Add(date.UtcTicks / TimeSpan.TicksPerDay);
+            if (++rank > prefs.Protection.Keep && !hourly && !daily) plan.Add(row.Id);
+        }
+        return plan;
+    }
+
+    internal int ArchiveOlder(DesktopPreferences prefs, DateTimeOffset now, CancellationToken token)
+    {
+        if (!IsDesktopTest || !prefs.Protection.Archive) return 0;
+        var records = List(token);
+        var plan = ArchivePlan(records, prefs, now);
+        if (plan.Count == 0) return 0;
+        var archive = Path.Combine(root, "Archive");
+        LocalCapturePath.CheckOrdinaryPath(archive, true);
+        Directory.CreateDirectory(archive);
+        LocalCapturePath.CheckOrdinaryPath(archive, false);
+        int count = 0;
+        foreach (var row in records.Where(r => plan.Contains(r.Id)))
+        {
+            token.ThrowIfCancellationRequested();
+            if (ReadRecord(row.Id, row.SourceSha256) is not { Intent: WriterIntent.DesktopPeriodic }) continue;
+            string destination = Path.Combine(archive, Name(row.Id));
+            LocalCapturePath.CheckOrdinaryPath(destination, true);
+            File.Move(Path.Combine(root, Name(row.Id)), destination, overwrite: false);
+            count++;
+        }
+        return count;
+    }
+
+    public ProtectionHealth Health(CancellationToken token)
+    {
+        if (!IsDesktopTest) throw new NotSupportedException();
+        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+        var records = List(token);
+        var valid = records.Where(x => x.Status == LocalCaptureStatus.Ready).ToArray();
+        var archive = Path.Combine(root, "Archive");
+        LocalCapturePath.CheckOrdinaryPath(archive, true);
+        int old = Directory.Exists(archive) ? Directory.EnumerateFiles(archive, "capture-*.srse").Count() : 0;
+        return new(valid.Length, records.Count - valid.Length, valid.Sum(x => x.Apps), valid.Sum(x => x.Folders),
+            prefs.Items.Values.Count(x => x.Pinned), valid.FirstOrDefault()?.CapturedAt, old,
+            records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture());
+    }
+
+    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token)
+    {
+        var store = OpenProfile(CaptureDataProfile.DesktopTest);
+        using var held = store.CreateCheckpointWriteLease().TryAcquire(token);
+        if (held is null) return CheckpointResult.LeaseBusy;
+        var settings = DesktopPreferenceStore.ForCurrentUser();
+        var prefs = settings.Read();
+        var policy = prefs.Protection;
+        var now = DateTimeOffset.UtcNow;
+        if ((safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
+            return CheckpointResult.Blocked;
+        var service = LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest);
+        var current = await service.DiscoverAsync(token).ConfigureAwait(false);
+        if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
+        if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture())
+            return CheckpointResult.Blocked;
+        if (safety)
+        {
+            var saved = store.Save(current.Targets, now, token);
+            if (store.Read(saved.Id, saved.SourceSha256) is null) return CheckpointResult.Unknown;
+            settings.Write(prefs.Edit(prefs.Theme, null, null) with {
+                UndoKey = DesktopPreferences.Key(saved.Id, saved.SourceSha256) });
+            return CheckpointResult.Saved;
+        }
+        var latest = store.List(token).FirstOrDefault(r => r.Status == LocalCaptureStatus.Ready);
+        if (latest is not null && now - latest.CapturedAt < TimeSpan.FromMinutes(30) &&
+            store.Read(latest.Id, latest.SourceSha256) is { } prior &&
+            current.Targets.ToHashSet().SetEquals(prior.Targets)) return CheckpointResult.Unchanged;
+        store.ArchiveOlder(prefs, now, token);
+        return store.SaveDesktopCheckpoint(current.Targets, now, token);
+    }
+}

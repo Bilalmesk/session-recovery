@@ -32,13 +32,14 @@ public sealed partial class StudioCapture
         AutomationProperties.SetAutomationId(button, "LocalDesktopSupportReport");
         button.Click += ShowDesktopTestReport;
         _desktopSupportButton = button;
-        actions.Children.Insert(1, button);
+        ConfigureProtection(actions, button);
         ConfigureOrganizer(actions);
     }
 
     partial void UpdateDesktopTestReport()
     {
         UpdateOrganizer();
+        if (_utilities != null) _utilities.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
         if (_desktopSupportButton is { } button)
             button.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
         if (MayReviewDesktopReport || _desktopSupportDialog is not { } dialog) return;

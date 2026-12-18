@@ -1,0 +1,260 @@
+#if SESSION_RECOVERY_DESKTOP_TEST
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using SessionRecovery.Core;
+
+namespace SessionRecovery.Preview;
+
+public sealed partial class StudioCapture
+{
+    private DesktopTray? _tray;
+    private Button? _protection, _hide, _undo;
+    private StackPanel? _utilities;
+    private static readonly int[] Intervals = [1,3,5,15,30];
+    private static readonly int[] Limits = [24,48,96];
+    private bool _firstLoad = true;
+    private bool _protecting;
+    private DateTimeOffset _next = DateTimeOffset.MaxValue;
+    private DateTimeOffset _lastAttempt = DateTimeOffset.MinValue;
+
+    private Button Utility(string id, string title, RoutedEventHandler handler)
+    {
+        var button = new Button { Content = title };
+        AutomationProperties.SetAutomationId(button, id);
+        button.Click += handler;
+        _utilities!.Children.Add(button);
+        return button;
+    }
+
+    private void ConfigureProtection(StackPanel actions, Button support)
+    {
+        _utilities = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        actions.Children.Insert(1, _utilities);
+        _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
+        _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
+        _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
+        _utilities.Children.Add(support);
+    }
+
+    internal void ConnectProtection(Window window)
+    {
+        if (_tray is not null) return;
+        try
+        {
+            _tray = new DesktopTray(window, choice =>
+            {
+                if (choice == 4 && !IsWriting && !_editing && !_protecting && _phase == Phase.History) window.Close();
+                if (choice == 2 && MayReviewDesktopReport && !_editing && _desktopSupportDialog is null)
+                    CaptureClicked(this, null!);
+                if (choice == 3) TogglePause();
+                if (choice == 5 && _preferences?.Protection.Changes == true) _ = SaveBackgroundAsync();
+            }, () => _preferences?.Protection.Paused(DateTimeOffset.UtcNow) == true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _tray = null; }
+    }
+
+    private void ApplyProtection()
+    {
+        var policy = _preferences?.Protection;
+        _tray?.Enable(policy?.Tray == true);
+        if (_hide != null) _hide.Visibility = _tray?.Active == true ? Visibility.Visible : Visibility.Collapsed;
+        if (_undo != null) _undo.Visibility = _preferences?.UndoKey is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (_protection != null)
+            _protection.Content = policy?.Enabled != true ? L("Protection", "الحماية") :
+                policy.Paused(DateTimeOffset.UtcNow) ? L("Paused", "متوقف") : L("Protection on", "الحماية مفعلة");
+    }
+
+    private void StartProtection()
+    {
+        if (!_firstLoad) return;
+        _firstLoad = false;
+        ApplyProtection();
+        if (_preferences?.Protection is { } policy)
+        {
+            if (policy.Enabled) _next = DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
+            if (policy.OfferLatest && _allRows.FirstOrDefault(row => row.CanRestore) is { } newest)
+            {
+                History.SelectedItem = History.Items.Cast<CaptureHistoryRow>().FirstOrDefault(r => r.Id == newest.Id);
+                Status.Text = L("Previous workspace available. Review it before opening anything.",
+                    "مساحة العمل السابقة متاحة. راجعها قبل فتح أي شيء.");
+            }
+        }
+        _ = WatchProtectionAsync(_windowToken);
+    }
+
+    private async Task WatchProtectionAsync(CancellationToken token)
+    {
+        nint last = 0;
+        DateTimeOffset? changed = null;
+        bool wasPaused = false;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(2000, token);
+                if (!_visiblePage || _preferences?.Protection is not { Enabled: true } policy) continue;
+                var now = DateTimeOffset.UtcNow;
+                bool paused = policy.Paused(now);
+                if (paused != wasPaused) { wasPaused = paused; ApplyProtection(); }
+                if (paused || _editing || _phase != Phase.History) continue;
+                var current = DesktopTray.GetForegroundWindow();
+                if (current != last && current != 0)
+                {
+                    if (last != 0 && policy.Changes) changed = now;
+                    last = current;
+                }
+                if (now >= _next || (policy.Changes && changed.HasValue && now - changed.Value >= TimeSpan.FromSeconds(4)
+                    && now - _lastAttempt >= TimeSpan.FromSeconds(30)))
+                {
+                    changed = null;
+                    await SaveBackgroundAsync();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { if (!token.IsCancellationRequested) Status.Text = L("Recorder stopped [B04]", "توقف التسجيل [B04]"); }
+    }
+
+    private async Task SaveBackgroundAsync()
+    {
+        if (_protecting || _windowToken.IsCancellationRequested || !_visiblePage || _editing ||
+            _phase != Phase.History || _preferences?.Protection is not { Enabled: true } policy ||
+            policy.Paused(DateTimeOffset.UtcNow)) return;
+        _protecting = true;
+        _lastAttempt = DateTimeOffset.UtcNow;
+        _next = _lastAttempt.AddMinutes(policy.Minutes);
+        try
+        {
+            var result = await Task.Run(() => LocalCaptureStore.ProtectWorkspaceAsync(false, _windowToken), _windowToken);
+            if (!MayReviewDesktopReport || _editing || _desktopSupportDialog != null || _request != null) return;
+            if (result == CheckpointResult.Saved)
+            {
+                var chosen = (History.SelectedItem as CaptureHistoryRow)?.Id;
+                await RefreshHistoryAsync(L("Automatic checkpoint verified.", "تم التحقق من نقطة الحفظ التلقائية."));
+                if (chosen.HasValue && MayReviewDesktopReport)
+                    History.SelectedItem = History.Items.Cast<CaptureHistoryRow>().FirstOrDefault(r => r.Id == chosen);
+            }
+            else if (result is not (CheckpointResult.Unchanged or CheckpointResult.LeaseBusy))
+                Status.Text = result == CheckpointResult.CapacityReached ? L("History full [A03]", "السجل ممتلئ [A03]") :
+                    L("Automatic checkpoint unavailable [B02]", "الحفظ التلقائي غير متاح [B02]");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { if (MayReviewDesktopReport) Status.Text = L("Checkpoint not verified [B03]", "لم يتم التحقق من الحفظ [B03]"); }
+        finally { _protecting = false; }
+    }
+
+    private async void UndoClicked(object sender, RoutedEventArgs args)
+    {
+        if (!MayReviewDesktopReport || _preferences?.UndoKey is not { } key) return;
+        var row = _allRows.FirstOrDefault(r => RowKey(r) == key);
+        if (row?.Digest is not { } digest)
+        {
+            Status.Text = L("Undo checkpoint unavailable [U01]", "نقطة التراجع غير متاحة [U01]");
+            return;
+        }
+        Present(Phase.Restoring);
+        await RestoreSurface.EnterAsync(_culture, _profile, row.Id, digest, _windowToken);
+    }
+
+    private void TogglePause()
+    {
+        if (_editing || _preferences is not { Protection.Enabled: true } current) return;
+        try
+        {
+            var policy = current.Protection;
+            SaveProtection(current, policy with { PauseUntil = policy.Paused(DateTimeOffset.UtcNow)
+                ? null : DateTimeOffset.MaxValue }, null);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Status.Text = "Protection [B01]"; }
+    }
+
+    private void SaveProtection(DesktopPreferences prefs, DesktopProtection policy, bool? startup)
+    {
+        using var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+            ?? throw new IOException();
+        var settings = DesktopPreferenceStore.ForCurrentUser();
+        var next = prefs.Edit(prefs.Theme, null, null) with { Protection = policy };
+        bool prior = DesktopTray.AtSignIn();
+        bool change = startup.HasValue && startup.Value != prior;
+        if (change) DesktopTray.SetSignIn(!prior);
+        try { settings.Write(next); }
+        catch { if (change) DesktopTray.SetSignIn(prior); throw; }
+        _preferences = next;
+        _next = DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
+        ApplyProtection();
+    }
+
+    private static ComboBox ProtectionChoice(string label, params string[] options)
+    {
+        var control = new ComboBox { Header = label, ItemsSource = options, HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(control, label);
+        return control;
+    }
+
+    private async void EditProtection(object sender, RoutedEventArgs args)
+    {
+        if (_editing || !MayReviewDesktopReport || _preferences is not { } prefs || XamlRoot is not { } root) return;
+        _editing = true;
+        try
+        {
+            var policy = prefs.Protection;
+            var health = await Task.Run(() => LocalCaptureStore.OpenProfile(_profile).Health(_windowToken), _windowToken);
+            if (!MayReviewDesktopReport) return;
+            var panel = new StackPanel { Spacing = 8 };
+            CheckBox Option(string id, string title, bool value)
+            {
+                var option = new CheckBox { Content = ReportText(title), IsChecked = value };
+                AutomationProperties.SetAutomationId(option, id);
+                AutomationProperties.SetName(option, title);
+                panel.Children.Add(option);
+                return option;
+            }
+            panel.Children.Add(ReportText(L($"Verified: {health.Readable} · Unavailable: {health.Unavailable} · Archived: {health.Archived} · Pinned: {health.Pins}",
+                $"تم التحقق: {health.Readable} · غير متاح: {health.Unavailable} · الأرشيف: {health.Archived} · مثبت: {health.Pins}")));
+            panel.Children.Add(ReportText(health.CanRecord ? L("Recorder checks ready", "التسجيل متاح") :
+                L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
+            var startup = Option("ProtectionStartup", L("Open Studio at sign-in for review", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
+            var offer = Option("ProtectionOffer", L("Select the latest readable capture on opening", "حدد أحدث لقطة قابلة للقراءة"), policy.OfferLatest);
+            var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
+            var active = Option("ProtectionActive", L("Automatically save all eligible apps and folders while running",
+                "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
+            var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
+            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
+            interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
+            panel.Children.Add(interval);
+            var pause = ProtectionChoice(L("Pause automatic protection", "إيقاف تلقائي مؤقت"),
+                L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
+            pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
+            panel.Children.Add(pause);
+            var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
+            var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
+            var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
+            keep.SelectedIndex = Array.IndexOf(Limits, policy.Keep);
+            panel.Children.Add(keep);
+            panel.Children.Add(ReportText(L("Exclusions apply. Close exits Studio. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
+                "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
+            var dialog = new ContentDialog { XamlRoot = root, Title = L("Protection and recovery", "الحماية والاستعادة"),
+                Content = new ScrollViewer { Content = panel, MaxHeight = 400 },
+                PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
+                DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
+            SaveProtection(prefs, policy with
+            {
+                Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
+                Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
+                Archive = archive.IsChecked == true, Keep = Limits[keep.SelectedIndex], BeforeRestore = safety.IsChecked == true,
+                PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
+                    2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
+            }, startup.IsChecked == true);
+            Status.Text = tray.IsChecked == true && _tray?.Active != true ?
+                L("Tray unavailable. Studio stays visible [B05]", "الرمز غير متاح. ستبقى النافذة ظاهرة [B05]") :
+                L("Protection settings saved.", "تم حفظ إعدادات الحماية.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { if (MayReviewDesktopReport) Status.Text = L("Check protection settings [B01]", "تحقق من إعدادات الحماية [B01]"); }
+        finally { _editing = false; }
+    }
+}
+#endif

@@ -210,6 +210,13 @@ public sealed partial class StudioCaptureRestore : UserControl
             bool observe = _profile == CaptureDataProfile.DesktopTest;
             var completed = await Task.Run(async () =>
             {
+                if (observe && DesktopPreferenceStore.ForCurrentUser().Read().Protection.BeforeRestore)
+                {
+                    var checkpoint = await LocalCaptureStore.ProtectWorkspaceAsync(true, work.Token).ConfigureAwait(false);
+                    if (checkpoint != CheckpointResult.Saved)
+                        return (Result: new ApprovedRestoreResult(ApprovedRestoreStatus.NotApproved, 0),
+                            Prior: plan.ReadPriorOutcomes(), Applications: 0, Observed: (int?)null);
+                }
                 var evidence = observe
                     ? await plan.ExecuteAndObserveAsync(ticket, work.Token).ConfigureAwait(false)
                     : new WindowObservation(plan.Execute(ticket, work.Token), 0, null);
@@ -227,7 +234,9 @@ public sealed partial class StudioCaptureRestore : UserControl
                 ApprovedRestoreStatus.CaptureChanged or ApprovedRestoreStatus.TargetChanged => RestoreProgress.Changed,
                 _ => RestoreProgress.Failed
             };
-            RestoreStatus.Text = OpenResult(completed.Result);
+            RestoreStatus.Text = completed.Result.Status == ApprovedRestoreStatus.NotApproved
+                ? L("Could not verify the undo checkpoint. Nothing was opened [U02].", "تعذر التحقق من نقطة التراجع. لم يفتح شيء [U02].")
+                : OpenResult(completed.Result);
             if (completed.Observed is int count)
             {
                 int total = completed.Applications;
@@ -239,7 +248,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             }
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
-        catch (Exception error) when (IsLocalError(error))
+        catch (Exception error) when (IsLocalError(error) || error is OperationCanceledException)
         {
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
             Present();
@@ -425,7 +434,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     private static bool ShowAsPath(string path) =>
         !path.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format
             or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
-    private static bool IsLocalError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException
+    private static bool IsLocalError(Exception e) => e is InvalidDataException or TimeoutException or IOException or UnauthorizedAccessException or ArgumentException
         or InvalidOperationException or CryptographicException or PlatformNotSupportedException;
     private string L(string english, string arabic) => _culture.TwoLetterISOLanguageName == "ar" ? arabic : english;
     private string Kind(LocalCaptureTargetKind kind) =>

@@ -7,6 +7,8 @@ namespace SessionRecovery.Core;
 public sealed record DesktopAnnotation(bool Pinned, string Workspace, string Note);
 public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<string, DesktopAnnotation> Items)
 {
+    public DesktopProtection Protection { get; init; } = new();
+    public string? UndoKey { get; init; }
     public string[] Exclusions { get; init; } = [];
     public static DesktopPreferences Fresh() => new(0, 0, new());
     public static string Key(Guid id, string digest) => $"{id:N}-{digest.ToUpperInvariant()}";
@@ -18,13 +20,18 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
             if (annotation == new DesktopAnnotation(false, "", "")) items.Remove(key);
             else items[key] = annotation;
         }
-        var next = new DesktopPreferences(checked(Revision + 1), theme, items) { Exclusions = (exclusions ?? Exclusions).ToArray() };
+        var next = this with { Revision = checked(Revision + 1), Theme = theme, Items = items,
+            Exclusions = (exclusions ?? Exclusions).ToArray() };
         next.Validate();
         return next;
     }
 
     internal void Validate()
     {
+        if (Protection is null || !Protection.Valid || UndoKey is not null &&
+            (UndoKey.Length != 97 || UndoKey[32] != '-' || !Guid.TryParseExact(UndoKey[..32], "N", out var undo) ||
+            !UndoKey[33..].All(char.IsAsciiHexDigit) || Key(undo, UndoKey[33..]) != UndoKey))
+            throw new InvalidDataException();
         if (Revision is < 1 or > 4096 || Theme is < 0 or > 2 || Items is null || Items.Count > 256)
             throw new InvalidDataException();
         if (Exclusions is null || Exclusions.Length > 64 ||

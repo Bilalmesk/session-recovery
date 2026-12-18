@@ -5,8 +5,7 @@ preview installer. Its separate executable is
 **SessionRecovery.DesktopTest.exe**. The window identifies it as
 **Session Recovery · Desktop Test**. It starts in the existing manual Capture
 page instead of a fictional timeline. It does not accept arguments, import
-old snapshots, discover browser profiles, run at logon,
-or restore anything on startup. The current stable MSI and its data stay
+old snapshots, discover browser profiles, or restore anything on startup. Sign-in launch requires explicit opt-in. The current stable MSI and its data stay
 where they are.
 
 On first run, the protected capture list is empty unless there are already
@@ -37,7 +36,22 @@ next inspection can be saved. A new app or folder needs a new review.
 No checkpoint is written if none of the selected items is open.
 Pause, Resume and Stop control this window's schedule. Closing Studio stops it.
 Changing the selection requires stopping the current schedule first.
-These controls do not install a logon task or a tray host.
+The separate Protection dialog controls wider automatic capture. It starts off.
+Opening Studio at sign-in, showing a tray icon, recording all eligible apps
+and folders, pre-restore undo and tiered archiving each require explicit
+opt-in. Sign-in uses the exact installed executable under the current account
+and only opens Studio. The latest readable capture is selected for review
+by default. No launch requests are sent until confirmation.
+
+Use To tray to keep recording with the window hidden. Close or Quit exits.
+A timed or indefinite pause survives restart. Foreground changes trigger
+a debounced inspection, and suspend notification requests a best-effort
+check. No suspend checkpoint is guaranteed. App and folder discovery observes
+exclusions. A pre-restore checkpoint must be saved and reopened successfully
+before dispatch when enabled. Review undo lets you select items to reopen.
+No existing window is closed. Tiered archiving keeps recent captures,
+hourly samples for seven days and daily samples for thirty days. Only
+unannotated automatic captures may move into Archive. Files are never erased.
 
 The writer checks the input desktop, available space and power state before
 discovery and publication. It preserves the manual reserve and reopens the

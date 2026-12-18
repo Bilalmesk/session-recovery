@@ -44,6 +44,9 @@ try {
     $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
     $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{873A72F5-7B45-4129-B040-EF8D41952091}_is1'
+    function StartupValue {
+        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Native',$null)
+    }
     $checks = @{}
     function Add-Sentinel([string]$Folder) {
         Check (-not (Test-Path -LiteralPath $Folder)) 'expected fresh account'
@@ -88,6 +91,7 @@ try {
             Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'installed digest'
         }
         Check-Retention
+        Check ($null -eq (StartupValue)) 'unexpected sign-in entry'
         $remove = (Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
         Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'uninstaller identity'
         if ($choice -eq 'checked') {
@@ -107,7 +111,13 @@ try {
             $checks[$currentPrefs] = Digest $currentPrefs
             Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
-            Check ($records.Count -eq 2) 'saved capture and checkpoint count'
+            Check ((StartupValue) -ieq ('"' + $exe + '"')) 'startup path'
+            foreach ($rev in 3,4) {
+                $version = Join-Path $data "Preferences\preferences-000$rev.srp"
+                $checks[$version] = Digest $version
+            }
+            Stage 'startup opt-in and reviewed safety checkpoint verified'
+            Check ($records.Count -eq 3) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
                 Check ($saved.Length -gt 8 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'
@@ -132,6 +142,7 @@ try {
         while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
         Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
         Check-Retention
+        Check ($null -eq (StartupValue)) 'startup removal'
         Stage "$choice removal and retention verified"
     }
     Stage 'complete'
