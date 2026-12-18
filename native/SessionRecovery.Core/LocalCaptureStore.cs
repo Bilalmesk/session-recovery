@@ -7,14 +7,15 @@ namespace SessionRecovery.Core;
 public enum LocalCaptureTargetKind { Application, Folder }
 public sealed record LocalCaptureTarget(LocalCaptureTargetKind Kind, string Path)
 {
+    public AppContextData? Context { get; init; }
     // Record diagnostics must not inadvertently print user paths.
     public override string ToString() => Kind.ToString();
 }
 public sealed record LocalCaptureSnapshot(Guid Id, DateTimeOffset CapturedAt,
-    IReadOnlyList<LocalCaptureTarget> Targets, string SourceSha256);
+    IReadOnlyList<LocalCaptureTarget> Targets, string SourceSha256, bool Imported = false);
 public enum LocalCaptureStatus { Ready, Unavailable }
 public sealed record LocalCaptureSummary(Guid Id, DateTimeOffset? CapturedAt, int Apps, int Folders,
-    string? SourceSha256, LocalCaptureStatus Status);
+    string? SourceSha256, LocalCaptureStatus Status, bool Imported = false);
 
 internal static class LocalCapturePath
 {
@@ -98,7 +99,7 @@ public sealed partial class LocalCaptureStore
     private readonly string? automaticScope;
     private readonly Func<byte[], byte[]> seal;
     private readonly Func<byte[], byte[]?> open;
-    private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets);
+    private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets, bool Imported = false);
     private enum WriterIntent { Manual, Automatic, DesktopPeriodic }
 
     internal readonly record struct AutomaticCaptureProof(Guid CaptureId, string SourceSha256);
@@ -152,7 +153,7 @@ public sealed partial class LocalCaptureStore
                 var read = Read(id);
                 if (read is null) continue;
                 rows.Add(new(id, read.CapturedAt, read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Application),
-                    read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Folder), read.SourceSha256, LocalCaptureStatus.Ready));
+                    read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Folder), read.SourceSha256, LocalCaptureStatus.Ready, read.Imported));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { rows.Add(new(id, null, 0, 0, null, LocalCaptureStatus.Unavailable)); }
@@ -192,7 +193,7 @@ public sealed partial class LocalCaptureStore
                 throw new IOException("This record is not a valid local capture for this data profile.");
             return (record.Scope == DesktopPeriodicScope ? WriterIntent.DesktopPeriodic :
                 record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
-                new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest));
+                new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest, record.Imported));
         }
         catch (JsonException) { throw new IOException("This protected capture has an unsupported format."); }
         finally { CryptographicOperations.ZeroMemory(clear); }
@@ -263,7 +264,7 @@ public sealed partial class LocalCaptureStore
     }
 
     private LocalCaptureSnapshot? SaveCore(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
-        WriterIntent intent, CancellationToken token)
+        WriterIntent intent, CancellationToken token, bool imported = false)
     {
         token.ThrowIfCancellationRequested();
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
@@ -272,7 +273,7 @@ public sealed partial class LocalCaptureStore
         var scope = intent == WriterIntent.Manual ? manualScope :
             intent == WriterIntent.DesktopPeriodic && IsDesktopTest ? DesktopPeriodicScope : automaticScope ??
             throw new NotSupportedException("Automatic capture is not available in this data profile.");
-        var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items);
+        var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items, imported);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
         byte[] frame;
         try { frame = seal(clear); }
@@ -312,7 +313,7 @@ public sealed partial class LocalCaptureStore
             // successful save is reported even if cancellation arrived late.
             File.Move(staged, final, overwrite: false);
             ownStage = false;
-            return new(record.Id, record.CapturedAt, Array.AsReadOnly(items), Convert.ToHexStringLower(SHA256.HashData(frame)));
+            return new(record.Id, record.CapturedAt, Array.AsReadOnly(items), Convert.ToHexStringLower(SHA256.HashData(frame)), imported);
         }
         finally
         {
@@ -338,6 +339,7 @@ public sealed partial class LocalCaptureStore
         if (values is not { Length: > 0 and <= MaxTargets }) return false;
         var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return values.All(t => t is not null && Enum.IsDefined(t.Kind) &&
-            LocalCapturePath.IsLocalSyntax(t.Path, t.Kind) && unique.Add(t.Path));
+            LocalCapturePath.IsLocalSyntax(t.Path, t.Kind) && unique.Add(t.Path) &&
+            (t.Context is null || (t.Kind == LocalCaptureTargetKind.Application && t.Context.Valid(t.Path))));
     }
 }

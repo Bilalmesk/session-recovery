@@ -2,6 +2,11 @@ namespace SessionRecovery.Core;
 
 public sealed record DesktopProtection
 {
+    public bool Layout { get; init; } = true;
+    public bool Documents { get; init; }
+    public bool Unsaved { get; init; } = true;
+    public int Browser { get; init; }
+    public string[] BlockedSites { get; init; } = [];
     public bool Enabled { get; init; }
     public bool Changes { get; init; } = true;
     public bool Tray { get; init; }
@@ -12,7 +17,10 @@ public sealed record DesktopProtection
     public int Keep { get; init; } = 48;
     public bool BeforeRestore { get; init; }
     public bool Paused(DateTimeOffset now) => PauseUntil is { } until && until > now;
-    internal bool Valid => Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+    internal bool Valid => Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
+        BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
+            host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') && Uri.CheckHostName(host) == UriHostNameType.Dns) &&
+        Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 

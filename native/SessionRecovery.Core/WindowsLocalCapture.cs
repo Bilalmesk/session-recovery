@@ -8,7 +8,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace SessionRecovery.Core;
 
-public sealed record LocalCaptureChoice(int Index, LocalCaptureTargetKind Kind, string Name);
+public sealed record LocalCaptureChoice(int Index, LocalCaptureTargetKind Kind, string Name)
+{
+    public string Summary { get; init; } = "";
+}
 
 /// <summary>An in-memory review of app/folder names, not a process or command list.</summary>
 public sealed class LocalCaptureDraft
@@ -25,7 +28,7 @@ public sealed class LocalCaptureDraft
         Owner = owner;
         Targets = Array.AsReadOnly(targets.ToArray());
         Items = Array.AsReadOnly(Targets.Select((entry, index) => new LocalCaptureChoice(index, entry.Kind,
-            Label(entry, index))).ToArray());
+            Label(entry, index)) { Summary = entry.Context?.Summary ?? "" }).ToArray());
         Limited = limited;
     }
 
@@ -58,7 +61,7 @@ public sealed class LocalCaptureService
     public static LocalCaptureService OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new(LocalCaptureStore.OpenProfile(profile), WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
+        return new(LocalCaptureStore.OpenProfile(profile), profile == CaptureDataProfile.DesktopTest ? WindowsLocalCapture.ScanDesktop : WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
             profile == CaptureDataProfile.DesktopTest ? DesktopPreferenceStore.ForCurrentUser().Read : null);
     }
 
@@ -137,7 +140,7 @@ public sealed class LocalCaptureService
         try
         {
             var rules = preferences?.Invoke();
-            return rules is null || !selected.Any(rules.Excludes);
+            return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules) == false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
@@ -261,7 +264,14 @@ internal static class WindowsLocalCapture
     }
 
     [SupportedOSPlatform("windows")]
-    internal static (IReadOnlyList<LocalCaptureTarget>, bool) Scan(CancellationToken token)
+    internal static (IReadOnlyList<LocalCaptureTarget>, bool) Scan(CancellationToken token) => Inspect(token, null);
+
+    [SupportedOSPlatform("windows")]
+    internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanDesktop(CancellationToken token) =>
+        Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read());
+
+    [SupportedOSPlatform("windows")]
+    private static (IReadOnlyList<LocalCaptureTarget>, bool) Inspect(CancellationToken token, DesktopPreferences? preferences)
     {
         if (!Environment.UserInteractive || !ProcessIdToSessionId((uint)Environment.ProcessId, out uint session) || session == 0)
             throw new IOException("An interactive Windows session is required.");
@@ -311,11 +321,19 @@ internal static class WindowsLocalCapture
 
             if (!processes.TryGetValue(pid, out string? path)) processes[pid] = path = OwnProcessPath(pid, session, user);
             // Reconfirm the window still belongs to the same process.
-            if (path is null || AppExclusions.Contains(Path.GetFileName(path)) ||
+            if (path is null || (AppExclusions.Contains(Path.GetFileName(path)) &&
+                !(preferences?.Protection.Browser is > 0 && BrowserProfiles.Supported(path))) ||
                 string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
                 GetWindowThreadProcessId(hwnd, out uint actualPid) == 0 || actualPid != pid) continue;
             var target = new LocalCaptureTarget(LocalCaptureTargetKind.Application, path);
-            if (distinct.Add(path) && LocalCapturePath.VerifyLocalTarget(target)) result.Add(target);
+            if (!distinct.Add(path) || !LocalCapturePath.VerifyLocalTarget(target)) continue;
+            if (preferences is not null && !preferences.Excludes(target))
+            {
+                var context = AppContextData.Inspect(path, hwnd, preferences);
+                if (BrowserProfiles.Supported(path) && context.Browser == 0) continue;
+                target = target with { Context = context };
+            }
+            result.Add(target);
         }
 
         bool missingFolders = false;
@@ -325,6 +343,7 @@ internal static class WindowsLocalCapture
                 var target = new LocalCaptureTarget(LocalCaptureTargetKind.Folder, path);
                 if (distinct.Add(path) && LocalCapturePath.VerifyLocalTarget(target)) result.Add(target);
             }
+        if (preferences != null) result = result.OrderByDescending(t => t.Context?.Unsaved == true).ToList();
         return (result.AsReadOnly(), truncated || missingFolders);
     }
 

@@ -1,0 +1,87 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+
+namespace SessionRecovery.Core;
+
+public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser,string Resources,int Seconds)
+{
+    public override string ToString() => Summary;
+    internal string[] Lines => Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries);
+    [JsonIgnore] public string Summary => string.Join(" · ",new[] {
+        Unsaved ? "Possible unsaved work" : null,
+        Position == null ? null : Position.Maximized ? "Maximized" : "Window position",
+        Browser switch { 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
+        Resources.Length == 0 ? null : $"{Lines.Length} {(Browser == 0 ? "local items" : "web pages")}",
+        Seconds > 0 ? $"Resume at {Seconds}s" : null }.OfType<string>());
+    [JsonIgnore] public string Review => Summary + (Browser == 3 || Browser == 1 && Resources.Length == 0 ?
+        "\nThe browser controls which pages reopen." : "") +
+        (Resources.Length == 0 ? "" : "\n"+string.Join("\n",Lines.Select(line=>Browser == 0 ? line :
+            $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}")));
+
+    internal bool Valid(string image)
+    {
+        if (Position?.Valid == false || Resources is null || Resources.Length > 21000 || Browser is < 0 or > 3 ||
+            Seconds is < 0 or > 2147484) return false;
+        string name = BrowserProfiles.Leaf(image);
+        if (Browser != 0)
+        {
+            if (!BrowserProfiles.Supported(image) || Seconds != 0 || Browser == 2 && Resources.Length == 0 ||
+                Browser == 3 && Resources.Length != 0 || Lines.Length > 150) return false;
+            return Lines.All(line => line.Split('\t') is [var group,var url] &&
+                int.TryParse(group,NumberStyles.None,CultureInfo.InvariantCulture,out int g) && g is >=0 and <20 &&
+                !BrowserProfiles.Excluded(url,[]));
+        }
+        if (Seconds > 0 && (name != "vlc.exe" || Lines.Length != 1)) return false;
+        return Resources.Length <= 7000 && Lines.Length <= (name == "vlc.exe" ? 1 : name == "windowsterminal.exe" ? 20 : 50) &&
+            Lines.All(path => WorkspaceFiles.Format(name,path));
+    }
+
+    internal bool Allowed(DesktopPreferences prefs)
+    {
+        if (Position != null && !prefs.Protection.Layout || Unsaved && !prefs.Protection.Unsaved) return false;
+        if (Browser > 0) return Browser == prefs.Protection.Browser &&
+            (Resources.Length != 0 || prefs.Protection.BlockedSites.Length == 0) &&
+            Lines.All(line => !BrowserProfiles.Excluded(line.Split('\t')[1],prefs.Protection.BlockedSites));
+        return Resources.Length == 0 || prefs.Protection.Documents &&
+            Lines.All(path => !prefs.Excludes(new(LocalCaptureTargetKind.Folder,path)));
+    }
+
+    internal static AppContextData Inspect(string image,nint window,DesktopPreferences prefs)
+    {
+        var policy = prefs.Protection;
+        bool browser = BrowserProfiles.Supported(image);
+        var box = policy.Layout ? WindowRecovery.Capture(window) : null;
+        bool dirty = !browser && policy.Unsaved && WindowRecovery.HasMarker(WindowRecovery.Caption(window));
+        var value = new AppContextData(box,dirty,0,"",0);
+        if (browser)
+        {
+            if (policy.Browser == 0 || policy.Browser == 3 && policy.BlockedSites.Length > 0) return value;
+            var tabs = policy.Browser == 3 ? "" : BrowserProfiles.Capture(image,policy.BlockedSites);
+            if (tabs.Length == 0 && (policy.Browser == 2 || policy.BlockedSites.Length > 0)) return value;
+            return value with {Browser=policy.Browser,Resources=tabs};
+        }
+        if (!policy.Documents) return value;
+        var files = WorkspaceFiles.Discover(BrowserProfiles.Leaf(image),window,prefs);
+        return value with {Resources=files.Resources,Seconds=files.Seconds};
+    }
+
+    internal string[][] Arguments(string image)
+    {
+        if (!Valid(image)) throw new IOException("Invalid application context.");
+        string app = BrowserProfiles.Leaf(image);
+        if (Browser > 0) return BrowserProfiles.Requests(image,this).ToArray();
+        var args = new List<string>();
+        foreach (string file in Lines)
+        {
+            if (!WorkspaceFiles.Accessible(app,file)) throw new IOException("Reviewed file unavailable.");
+            if (app == "vlc.exe" && Seconds > 0) args.Add(FormattableString.Invariant($"--start-time={Seconds}"));
+            if (app == "windowsterminal.exe")
+            {
+                if (args.Count > 0) args.Add(";");
+                args.Add("new-tab"); args.Add("-d");
+            }
+            args.Add(file);
+        }
+        return [args.ToArray()];
+    }
+}

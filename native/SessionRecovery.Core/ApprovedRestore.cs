@@ -12,11 +12,15 @@ public enum ApprovedRestoreStatus { RequestsRecorded, NotApproved, AlreadyUsed, 
 
 public sealed record ApprovedRestoreTarget(int Index, ApprovedRestoreKind Kind, string Path)
 {
+    public AppContextData? Context { get; init; }
     public override string ToString() => $"{Kind} #{Index}";
 }
 public sealed record RestoreReviewResult(RestoreReviewStatus Status, ApprovedRestorePlan? Plan = null);
 public sealed record ApprovedRestoreResult(ApprovedRestoreStatus Status, int AcknowledgedRequests,
-    int? UncertainIndex = null);
+    int? UncertainIndex = null)
+{
+    public int AlreadyOpen { get; init; }
+}
 
 /// <summary>Manual launch only for the Preview's own protected local-capture store.</summary>
 public sealed class ApprovedRestore
@@ -28,6 +32,7 @@ public sealed class ApprovedRestore
         string Identity { get; }
         // Must request only the verified typed target. Any exception is ambiguous.
         void Request();
+        bool AlreadyOpen => false;
         IRequestedWindow? TakeWindow() => null;
     }
 
@@ -60,7 +65,7 @@ public sealed class ApprovedRestore
                     LocalCaptureTargetKind.Application => ApprovedRestoreKind.Application,
                     LocalCaptureTargetKind.Folder => ApprovedRestoreKind.Folder,
                     _ => throw new IOException("Unsupported captured target.")
-                }, x.Path)).ToArray()));
+                }, x.Path) { Context = x.Context }).ToArray()));
         }, WindowsApprovedRestore.Pin,
             new RestoreRequestJournal(paths.RestoreRequests));
     }
@@ -116,9 +121,9 @@ public sealed class ApprovedRestore
     internal ApprovedRestoreResult Execute(ApprovedRestorePlan plan, CancellationToken token,
         List<IRequestedWindow>? windows = null)
     {
-        int acknowledged = 0;
+        int acknowledged = 0, present = 0;
         int? claimed = null;
-        ApprovedRestoreResult Result(ApprovedRestoreStatus status) => new(status, acknowledged, claimed);
+        ApprovedRestoreResult Result(ApprovedRestoreStatus status) => new(status, acknowledged, claimed) { AlreadyOpen = present };
         try
         {
             token.ThrowIfCancellationRequested();
@@ -143,11 +148,12 @@ public sealed class ApprovedRestore
                     }
                     checks.Add((binding, guard));
                 }
-                foreach (var (binding, lease) in checks)
+                foreach (var (binding, lease) in checks.OrderByDescending(c => c.Binding.View.Context?.Unsaved == true))
                 {
                     if (!SameScope(plan, token)) return Result(ApprovedRestoreStatus.CaptureChanged);
                     int index = binding.View.Index;
                     token.ThrowIfCancellationRequested();
+                    if (lease.AlreadyOpen) { present++; continue; }
                     run.Claim(plan, binding);
                     claimed = index;
                     // Atomic cancellation boundary: once the durable intent exists this request
@@ -211,7 +217,7 @@ public sealed partial class ApprovedRestorePlan
         Bindings = Array.AsReadOnly((Binding[])bindings.Clone());
         Targets = Array.AsReadOnly(bindings.Select(b => b.View).ToArray());
         byte[] review = JsonSerializer.SerializeToUtf8Bytes(new { snapshotId, sourceSha256,
-            targets = bindings.Select(b => new { b.View.Index, b.View.Kind, b.View.Path, b.Identity }) });
+            targets = bindings.Select(b => new { b.View.Index, b.View.Kind, b.View.Path, b.View.Context, b.Identity }) });
         try { ReviewId = Convert.ToHexStringLower(SHA256.HashData(review)); }
         finally { CryptographicOperations.ZeroMemory(review); }
     }

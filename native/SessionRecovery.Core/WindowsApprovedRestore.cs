@@ -25,7 +25,9 @@ internal static class WindowsApprovedRestore
     internal static ApprovedRestore.ITargetLease Pin(ApprovedRestoreTarget item, CancellationToken token)
     {
         if (IsElevated()) throw new IOException("Restore requires a non-elevated Windows process.");
-        var path = ValidatePath(item.Path, item.Kind);
+        var path = ValidatePath(item.Path, item.Kind, item.Context);
+        if (item.Context != null && (item.Kind != ApprovedRestoreKind.Application || !item.Context.Valid(path)))
+            throw new IOException("Invalid application details.");
         var pinned = new List<SafeFileHandle>();
         FileStream? exe = null;
         try
@@ -64,7 +66,7 @@ internal static class WindowsApprovedRestore
                     content = HashExecutable(exe, token);
                 }
                 string identity = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes($"{fileId}:{content}")));
-                var result = new WindowsLease(path, item.Kind, pinned, exe, identity);
+                var result = new WindowsLease(path, item.Kind, pinned, exe, identity, item.Context);
                 pinned = null!;
                 exe = null;
                 return result;
@@ -121,7 +123,7 @@ internal static class WindowsApprovedRestore
         "explorer.exe", "sessionrecovery.preview.exe", "sessionrecovery.exe"
     };
 
-    private static string ValidatePath(string value, ApprovedRestoreKind kind)
+    private static string ValidatePath(string value, ApprovedRestoreKind kind, AppContextData? context)
     {
         var capturedKind = kind == ApprovedRestoreKind.Application
             ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder;
@@ -135,8 +137,13 @@ internal static class WindowsApprovedRestore
         if (!string.Equals(value, Path.GetFullPath(value), StringComparison.OrdinalIgnoreCase) ||
             new DriveInfo(value[..3]).DriveType != DriveType.Fixed)
             throw new IOException("Restore requires a fixed local drive.");
+        bool packagedTerminal = context is { Browser: 0, Resources.Length: > 0 } &&
+            value.StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                @"WindowsApps\Microsoft.WindowsTerminal_"),StringComparison.OrdinalIgnoreCase) &&
+            value.EndsWith(@"__8wekyb3d8bbwe\WindowsTerminal.exe",StringComparison.OrdinalIgnoreCase) &&
+            value.Split('\\').Length == 5;
         if (kind == ApprovedRestoreKind.Application && (!Path.GetExtension(value).Equals(".exe", StringComparison.OrdinalIgnoreCase)
-                || CommandHosts.Contains(Path.GetFileName(value))))
+                || (!packagedTerminal && CommandHosts.Contains(Path.GetFileName(value)))))
             throw new IOException("Restore does not execute scripts or command hosts.");
         return value;
     }
@@ -167,15 +174,27 @@ internal static class WindowsApprovedRestore
     }
 
     private sealed class WindowsLease(string absolutePath, ApprovedRestoreKind kind,
-        List<SafeFileHandle> handles, FileStream? executable, string identity) : ApprovedRestore.ITargetLease
+        List<SafeFileHandle> handles, FileStream? executable, string identity, AppContextData? context) : ApprovedRestore.ITargetLease
     {
         private bool disposed;
         private Process? started;
+        private string[][]? batch;
+        public bool AlreadyOpen
+        {
+            get
+            {
+                if (context == null) return false;
+                batch = context.Arguments(absolutePath);
+                if (batch.Length == 0) return true;
+                return context.Browser == 0 && context.Resources.Length == 0 &&
+                    BrowserProfiles.Running(absolutePath);
+            }
+        }
         public IRequestedWindow? TakeWindow()
         {
             if (started is not { } process) return null;
             started = null;
-            return new RequestedWindow(process, absolutePath);
+            return new RequestedWindow(process, absolutePath, context?.Position);
         }
         public string Identity { get; } = identity;
 
@@ -195,12 +214,15 @@ internal static class WindowsApprovedRestore
                 UseShellExecute = false,
                 ErrorDialog = false
             };
-            // Only fixed Explorer gets one canonical folder argument, never a
-            // switch, run verb, shell expression, or capture-supplied argument.
             if (kind == ApprovedRestoreKind.Folder) request.ArgumentList.Add(absolutePath);
-            var process = Process.Start(request) ?? throw new IOException("Windows did not acknowledge the request.");
-            if (kind == ApprovedRestoreKind.Application) started = process;
-            else process.Dispose();
+            foreach (var group in batch ?? new[] { Array.Empty<string>() })
+            {
+                if (kind == ApprovedRestoreKind.Application) request.ArgumentList.Clear();
+                foreach (string argument in group) request.ArgumentList.Add(argument);
+                var process = Process.Start(request) ?? throw new IOException("Windows did not acknowledge the request.");
+                if (kind == ApprovedRestoreKind.Application && started == null) started = process;
+                else process.Dispose();
+            }
         }
 
         public void Dispose()
@@ -213,9 +235,14 @@ internal static class WindowsApprovedRestore
         }
     }
 
-    private sealed class RequestedWindow(Process process, string expected) : IRequestedWindow
+    private sealed class RequestedWindow(Process process, string expected, WindowBox? saved) : IRequestedWindow
     {
-        public bool HasWindow() => WindowsLocalCapture.HasRequestedWindow(process, expected);
+        public bool HasWindow()
+        {
+            if (!WindowsLocalCapture.HasRequestedWindow(process, expected)) return false;
+            if (saved != null) WindowRecovery.Apply(process,saved);
+            return true;
+        }
         public void Dispose() => process.Dispose();
     }
 
