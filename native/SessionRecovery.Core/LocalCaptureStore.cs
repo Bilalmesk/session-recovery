@@ -80,6 +80,7 @@ public sealed class LocalCaptureStore
 {
     private const string PreviewManualScope = "SessionRecovery.Preview.LocalCapture.v1";
     private const string DesktopTestManualScope = "SessionRecovery.DesktopTest.LocalCapture.v1";
+    private const string DesktopPeriodicScope = "SessionRecovery.DesktopTest.LocalCapture.Periodic.v1";
     private const string PreviewAutomaticScope = "SessionRecovery.Preview.LocalCapture.Automatic.v1";
     private static readonly TimeSpan MaximumEvidenceAge = TimeSpan.FromHours(24);
     internal const int MaxTargets = 128;
@@ -98,7 +99,7 @@ public sealed class LocalCaptureStore
     private readonly Func<byte[], byte[]> seal;
     private readonly Func<byte[], byte[]?> open;
     private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets);
-    private enum WriterIntent { Manual, Automatic }
+    private enum WriterIntent { Manual, Automatic, DesktopPeriodic }
 
     internal readonly record struct AutomaticCaptureProof(Guid CaptureId, string SourceSha256);
     internal enum AutomaticEvidenceStatus { Unavailable, DifferentTargets, ExactTargets }
@@ -185,11 +186,12 @@ public sealed class LocalCaptureStore
         try
         {
             var record = JsonSerializer.Deserialize<Record>(clear, Json);
-            if (record is null || (record.Scope != manualScope && (automaticScope is null || record.Scope != automaticScope)) ||
+            if (record is null || (record.Scope != manualScope && !(manualScope == DesktopTestManualScope && record.Scope == DesktopPeriodicScope) && (automaticScope is null || record.Scope != automaticScope)) ||
                 record.Id != id ||
                 record.CapturedAt == default || record.CapturedAt.Offset != TimeSpan.Zero || !TargetsValid(record.Targets))
                 throw new IOException("This record is not a valid local capture for this data profile.");
-            return (record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
+            return (record.Scope == DesktopPeriodicScope ? WriterIntent.DesktopPeriodic :
+                record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
                 new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest));
         }
         catch (JsonException) { throw new IOException("This protected capture has an unsupported format."); }
@@ -249,6 +251,17 @@ public sealed class LocalCaptureStore
             ? new AutomaticSaveResult.Published(published)
             : new AutomaticSaveResult.CapacityReached();
 
+    internal bool IsDesktopTest => manualScope == DesktopTestManualScope;
+
+    internal CheckpointResult SaveDesktopCheckpoint(IReadOnlyList<LocalCaptureTarget> visible, DateTimeOffset now,
+        CancellationToken token)
+    {
+        if (!IsDesktopTest) return CheckpointResult.Blocked;
+        var record = SaveCore(visible, now, WriterIntent.DesktopPeriodic, token);
+        if (record is null) return CheckpointResult.CapacityReached;
+        return Read(record.Id, record.SourceSha256) is not null ? CheckpointResult.Saved : CheckpointResult.Unknown;
+    }
+
     private LocalCaptureSnapshot? SaveCore(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
         WriterIntent intent, CancellationToken token)
     {
@@ -256,7 +269,8 @@ public sealed class LocalCaptureStore
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
         var items = targets.ToArray();
         if (!TargetsValid(items) || now == default) throw new ArgumentException("Invalid local capture.");
-        var scope = intent == WriterIntent.Manual ? manualScope : automaticScope ??
+        var scope = intent == WriterIntent.Manual ? manualScope :
+            intent == WriterIntent.DesktopPeriodic && IsDesktopTest ? DesktopPeriodicScope : automaticScope ??
             throw new NotSupportedException("Automatic capture is not available in this data profile.");
         var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
@@ -276,7 +290,7 @@ public sealed class LocalCaptureStore
         // Count under the same writer lock as publication. No record is
         // reclaimed and even unavailable/foreign capture-shaped files count.
         const int automaticLimit = MaxCaptures - ManualCaptureReserve;
-        bool full = intent == WriterIntent.Automatic
+        bool full = intent != WriterIntent.Manual
             ? CaptureFiles().Take(automaticLimit).Count() == automaticLimit
             : Names().Length >= MaxCaptures;
         if (full) return null;

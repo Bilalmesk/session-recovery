@@ -129,6 +129,20 @@ public sealed class LocalCaptureService
             store, ReviewedTargets(draft, selection), verify, clock));
     }
 
+    // The user approved exactly this selection for this window lifetime.
+    // Later scans can narrow this set but cannot add another application or folder.
+    public AutomaticCheckpointCoordinator StartReviewedSchedule(LocalCaptureDraft draft,
+        IReadOnlyCollection<int> selection, int minutes)
+    {
+        if (!store.IsDesktopTest || !OperatingSystem.IsWindows()) throw new NotSupportedException();
+        var writer = new DesktopPeriodicWriter(this, store, ReviewedTargets(draft, selection), verify,
+            DesktopConditions.MayCapture, TimeProvider.System);
+        var host = new AutomaticCheckpointCoordinator(TimeProvider.System, checkpointLease, writer);
+        host.SetPolicy(new AutomaticCheckpointPolicy { Enabled = true, Period = TimeSpan.FromMinutes(minutes) });
+        host.SetSession(CheckpointSession.Ready);
+        return host;
+    }
+
     private LocalCaptureTarget[] ReviewedTargets(LocalCaptureDraft draft, IReadOnlyCollection<int> selection)
     {
         ArgumentNullException.ThrowIfNull(draft);
