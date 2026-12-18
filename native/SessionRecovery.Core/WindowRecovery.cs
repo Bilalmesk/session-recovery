@@ -58,6 +58,8 @@ internal static class WindowRecovery
         return GetWindowTextW(window, text, text.Capacity) > 0 ? text.ToString() : "";
     }
 
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window,nint after,int left,int top,int width,int height,uint flags);
+
     internal static void Apply(Process process, WindowBox saved)
     {
         if (!saved.Valid || process.HasExited) return;
@@ -73,7 +75,24 @@ internal static class WindowRecovery
         var place = new Placement { Length = Marshal.SizeOf<Placement>(), Show = box.Maximized ? 3 : 4,
             MinX = -1, MinY = -1, MaxX = -1, MaxY = -1,
             Normal = new Rect { Left = box.X, Top = box.Y, Right = box.X+box.Width, Bottom = box.Y+box.Height } };
-        if (GetWindowThreadProcessId(window, out uint actual) != 0 && actual == pid && !process.HasExited)
-            _ = SetWindowPlacement(window, ref place);
+        // Frameworks can apply initial sizing after the first visible event.
+        // Recheck the original process and handle, then verify the placement read back.
+        for(int attempt=0;attempt<3;attempt++)
+        {
+            Thread.Sleep(120);
+            process.Refresh();
+            if (process.HasExited || process.MainWindowHandle!=window ||
+                GetWindowThreadProcessId(window, out uint actual)==0 || actual!=pid) return;
+            if (Capture(window)==box) return;
+            if (box.Maximized || attempt==0)
+                _=SetWindowPlacement(window,ref place);
+            else
+            {
+                // SetWindowPos takes screen pixels. Adjust for taskbars at left and top.
+                const uint noZOrder=4, noActivate=16, asyncPosition=0x4000;
+                _=SetWindowPos(window,0,box.X+info.Work.Left-left,box.Y+info.Work.Top-top,
+                    box.Width,box.Height,noZOrder|noActivate|asyncPosition);
+            }
+        }
     }
 }

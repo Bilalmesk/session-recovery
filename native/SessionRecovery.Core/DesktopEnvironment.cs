@@ -48,9 +48,11 @@ public static class RestoreSelection
 {
     public static bool Matches(string path,string include,string exclude)
     {
+        var normalized=path.Replace('\\','/');
         bool Test(string pattern) => pattern.Split(';',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
-            .Any(mask=>FileSystemName.MatchesSimpleExpression(mask,path,true) ||
-                FileSystemName.MatchesSimpleExpression(mask,path.AsSpan(path.LastIndexOf('\\')+1),true));
+            .Select(mask=>mask.Replace('\\','/'))
+            .Any(mask=>FileSystemName.MatchesSimpleExpression(mask,normalized,true) ||
+                FileSystemName.MatchesSimpleExpression(mask,normalized.AsSpan(normalized.LastIndexOf('/')+1),true));
         return (string.IsNullOrWhiteSpace(include)||Test(include)) && !Test(exclude);
     }
 }

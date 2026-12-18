@@ -51,6 +51,12 @@ internal static partial class HostedFinishSmoke
         var transform = (TransformPattern)seedWindow.GetCurrentPattern(TransformPattern.Pattern);
         transform.Move(92, 110);
         transform.Resize(468, 243);
+        Until(app, "seed window layout settled", () =>
+        {
+            var box=seedWindow.Current.BoundingRectangle;
+            return Math.Abs(box.Left-92)<=8 && Math.Abs(box.Top-110)<=8 &&
+                Math.Abs(box.Width-468)<=8 && Math.Abs(box.Height-243)<=8;
+        });
         var expectedBounds = seedWindow.Current.BoundingRectangle;
         Require(expectedBounds.Width >= 450, "Synthetic resize failed.");
         Click("LocalCaptureStart");
@@ -155,6 +161,8 @@ internal static partial class HostedFinishSmoke
         NoLaunch();
         Click("LocalCaptureOpenRestore");
         Choose("LocalRestoreChoices");
+        Until(app,"review includes saved placement",()=>Find("LocalRestoreChoices")?.FindAll(TreeScope.Descendants,
+            Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("Window position"))==true);
         void Review()
         {
             Click("LocalRestoreNext");
