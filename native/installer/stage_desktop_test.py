@@ -62,9 +62,9 @@ def load_object(path: Path) -> dict:
 
 
 def allowed(relative: Path) -> bool:
-    # Accept only the fixed WinUI asset and the icon linked by the project.
+    # Accept only the observed WinUI resources and the icon linked by the project.
     # Both files are still sealed by the full inventory and compiler hashes.
-    if relative.as_posix() in {"Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico"}:
+    if relative.as_posix() in {"Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico", "workloads.365.json"}:
         return True
     name = relative.name.casefold()
     if name.startswith("sessionrecovery"):
@@ -82,6 +82,7 @@ def collect(source: Path) -> list[Path]:
     if not source.is_dir():
         raise ValueError("publish must be a direct directory")
     result: list[Path] = []
+    rejected: list[str] = []
     observed = total_bytes = 0
 
     def descend(path: Path, depth: int) -> None:
@@ -111,7 +112,7 @@ def collect(source: Path) -> list[Path]:
             elif item.suffix.casefold() in {".pdb", ".dbg"}:
                 continue
             elif not allowed(relative) or (item.name in REQUIRED and item.parent != source):
-                raise ValueError(f"unapproved payload file: {relative.as_posix()}")
+                rejected.append(relative.as_posix())
             elif info.st_size > MAX_FILE_BYTES or total_bytes + info.st_size > MAX_PAYLOAD_BYTES:
                 raise ValueError("desktop-test payload exceeds the size budget")
             else:
@@ -119,6 +120,8 @@ def collect(source: Path) -> list[Path]:
                 result.append(relative)
 
     descend(source, 0)
+    if rejected:
+        raise ValueError("unapproved payload file: " + ", ".join(sorted(rejected)[:20]))
     for name in REQUIRED:
         if Path(name) not in result or (source / name).stat().st_size == 0:
             raise ValueError(f"missing required desktop-test component: {name}")

@@ -16,7 +16,16 @@ and the older app do not expose the support report.
 The report uses a versioned text format: the loaded Desktop Test build's
 numeric version and, when its matching SDK stamp is available, a short Git
 revision; the Windows build and numeric .NET version; allowlisted CPU
-architecture labels; and your choices for this report. It reads no capture,
+architecture labels; and your choices for this report. The two latest stage lines reflect the in-memory capture and restore controls in the current window. They can describe different trials. They reset with a fresh window. They do not verify Setup, uninstall or the appearance of a restored window.
+
+| Code | Observed stage |
+|---|---|
+| C01 / C02 / C03 | Inspection timed out, inspection failed, or save failed |
+| R01 / R02 | Capture unavailable or target review blocked |
+| R03 / R04 | Request outcome unknown or prior request prevented replay |
+| R05 / R06 | Capture or target changed, or request incomplete |
+
+The report reads no capture,
 history, log, file, title, URL, account name, machine name, key, command line
 or raw error. The app does not upload or save the report. Copy requests
 plain-text clipboard content without Windows clipboard history or roaming;

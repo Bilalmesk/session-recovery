@@ -30,6 +30,19 @@ internal static class DesktopTestSupportContracts
             "no bound outcome is inferred by opening the support screen");
         check(review.TextForCopy(first) == first.Text, "only the exact visible support preview can be copied");
 
+        check(first.Text.Contains("Latest capture stage (this window): not run") &&
+              first.Text.Contains("Latest restore stage (this window): not run"), "fresh stages are unrun");
+        var observed = new DesktopTestSupportReview();
+        var error = observed.Generate(valid, Windows, default, CaptureStage.SaveFailed, RestoreStage.Unknown)!.Text;
+        check(error.Contains("save failed [C03]") && error.Contains("outcome unknown [R03]") &&
+              error.Contains("Visible outcome (your observation): unknown"), "error codes cannot assert visibility");
+        var invalid = observed.Generate(valid, Windows, default, (CaptureStage)60601, (RestoreStage)60602)!.Text;
+        check(!invalid.Contains("6060") && invalid.Contains("Latest restore stage (this window): unknown"),
+              "unknown operation values never enter report text");
+        var recorded = observed.Generate(valid, Windows, default, CaptureStage.Saved, RestoreStage.Recorded)!.Text;
+        check(recorded.Contains("requests recorded, visibility unverified") &&
+              recorded.Contains("Verified restore receipt: unknown"), "requests are not proof of recovery");
+
         var declared = new DesktopTestOperatorNotes(DesktopTestCaptureObservation.SavedShown,
             DesktopTestRestoreObservation.Confirmed, DesktopTestVisibleObservation.SomeOpened);
         var second = review.Generate(valid, Windows, declared)!;

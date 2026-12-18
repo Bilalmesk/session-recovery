@@ -4,6 +4,11 @@ using System.Runtime.InteropServices;
 
 namespace SessionRecovery.Presentation;
 
+// UI-thread state for the latest operation of each kind in this window.
+public enum CaptureStage { NotRun, Inspecting, Empty, Review, Timeout, ScanFailed, Saving, Saved, SaveFailed, Cancelled }
+public enum RestoreStage { NotRun, Reading, ReadFailed, Choosing, ReviewBlocked, Reviewed, Requesting,
+    Recorded, Cancelled, Unknown, PreviouslyRequested, Changed, Failed }
+
 public enum DesktopTestCaptureObservation { Unknown, NotRun, SavedShown, UnavailableShown }
 public enum DesktopTestRestoreObservation { Unknown, NotRun, ReviewOnly, Declined, Confirmed }
 public enum DesktopTestVisibleObservation { Unknown, NotObserved, NothingOpened, SomeOpened, ExpectedOpened }
@@ -36,7 +41,8 @@ public sealed class DesktopTestSupportReview
     private bool _retired;
 
     public DesktopTestSupportPreview? Generate(Assembly loadedApplication,
-        DesktopTestReportRuntime runtime, DesktopTestOperatorNotes notes)
+        DesktopTestReportRuntime runtime, DesktopTestOperatorNotes notes,
+        CaptureStage lastCapture = default, RestoreStage lastRestore = default)
     {
         if (_retired) return null;
         Invalidate();
@@ -72,6 +78,38 @@ public sealed class DesktopTestSupportReview
         string dotnet = runtimeVersion is { Major: > 0 and <= 100, Minor: >= 0 and <= 999, Build: >= 0 and <= 999 }
             ? runtimeVersion.ToString(3) : "unknown";
 
+        string captureStage = lastCapture switch
+        {
+            CaptureStage.NotRun => "not run",
+            CaptureStage.Inspecting => "inspection started",
+            CaptureStage.Empty => "no eligible targets",
+            CaptureStage.Review => "review prepared",
+            CaptureStage.Timeout => "inspection timed out [C01]",
+            CaptureStage.ScanFailed => "inspection failed [C02]",
+            CaptureStage.Saving => "save started",
+            CaptureStage.Saved => "save returned",
+            CaptureStage.SaveFailed => "save failed [C03]",
+            CaptureStage.Cancelled => "review cancelled",
+            _ => "unknown"
+        };
+        string restoreStage = lastRestore switch
+        {
+            RestoreStage.NotRun => "not run",
+            RestoreStage.Reading => "read started",
+            RestoreStage.ReadFailed => "read unavailable [R01]",
+            RestoreStage.Choosing => "selection prepared",
+            RestoreStage.ReviewBlocked => "review blocked [R02]",
+            RestoreStage.Reviewed => "review prepared",
+            RestoreStage.Requesting => "request started",
+            RestoreStage.Recorded => "requests recorded, visibility unverified",
+            RestoreStage.Cancelled => "remaining requests cancelled",
+            RestoreStage.Unknown => "outcome unknown [R03]",
+            RestoreStage.PreviouslyRequested => "prior request blocked replay [R04]",
+            RestoreStage.Changed => "input changed [R05]",
+            RestoreStage.Failed => "request incomplete [R06]",
+            _ => "unknown"
+        };
+
         // All lines come from fixed labels, closed states, bounded integers, or
         // the shortened Source Link revision confirmed on the loaded assembly.
         // This input has no app receipt/attempt carrier or arbitrary user text.
@@ -84,6 +122,10 @@ public sealed class DesktopTestSupportReview
             $"OS architecture: {ArchitectureName(runtime.OsArchitecture)}",
             $"Process architecture: {ArchitectureName(runtime.ProcessArchitecture)}",
             "Support screen: capture history",
+            "Setup and uninstall: not observed by this app",
+            $"Latest capture stage (this window): {captureStage}",
+            $"Latest restore stage (this window): {restoreStage}",
+            "Your trial below may differ from the latest operations.",
             $"Capture (your observation): {capture}",
             $"Restore confirmation (your observation): {restore}",
             $"Visible outcome (your observation): {visible}",

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using SessionRecovery.Core;
+using CaptureProgress = SessionRecovery.Presentation.CaptureStage;
 
 namespace SessionRecovery.Preview;
 
@@ -30,6 +31,7 @@ public sealed partial class StudioCapture : UserControl
     private LocalCaptureDraft? _draft;
     private enum Phase { History, Inspecting, Review, Writing, Restoring }
     private Phase _phase;
+    internal CaptureProgress LastCaptureStage { get; private set; }
     private readonly Func<LocalCaptureService> _openService;
     private readonly Func<CancellationToken, IReadOnlyList<LocalCaptureSummary>> _readHistory;
 
@@ -163,6 +165,7 @@ public sealed partial class StudioCapture : UserControl
     {
         if (!_visiblePage || _phase != Phase.History || _windowToken.IsCancellationRequested) return;
         using var request = StartRequest();
+        LastCaptureStage = CaptureProgress.Inspecting;
         Present(Phase.Inspecting);
         FocusWhenVisible(CancelReview, Phase.Inspecting);
         Status.Text = L("Looking for eligible apps and folders…", "جارٍ البحث عن التطبيقات والمجلدات المؤهلة…");
@@ -174,11 +177,13 @@ public sealed partial class StudioCapture : UserControl
             if (draft.Items.Count == 0)
             {
                 Present(Phase.History);
+                LastCaptureStage = CaptureProgress.Empty;
                 Status.Text = L("No eligible desktop apps or local Explorer folders were found.",
                     "لم يُعثر على تطبيقات سطح مكتب مؤهلة أو مجلدات محلية في مستكشف الملفات.");
                 FocusWhenVisible(CaptureNow, Phase.History);
                 return;
             }
+            LastCaptureStage = CaptureProgress.Review;
             _draft = draft;
             Choices.ItemsSource = draft.Items.Select(item => new CaptureChoiceRow(item.Index, item.Name,
                 (item.Kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد")) +
@@ -192,6 +197,7 @@ public sealed partial class StudioCapture : UserControl
         {
             if (!Current(request)) return;
             Present(Phase.History);
+            LastCaptureStage = CaptureProgress.Timeout;
             Status.Text = L("Windows didn’t finish scanning. Nothing was saved. Try again after it responds.",
                 "لم يُكمل ويندوز الفحص. لم يُحفظ شيء. حاول مجددًا عندما يستجيب.");
             FocusWhenVisible(CaptureNow, Phase.History);
@@ -200,6 +206,7 @@ public sealed partial class StudioCapture : UserControl
         {
             if (!Current(request)) return;
             Present(Phase.History);
+            LastCaptureStage = CaptureProgress.ScanFailed;
             Status.Text = L("Could not inspect this workspace right now. Nothing was saved.",
                 "تعذّر فحص مساحة العمل الآن. لم يُحفظ شيء.");
             FocusWhenVisible(CaptureNow, Phase.History);
@@ -213,6 +220,7 @@ public sealed partial class StudioCapture : UserControl
         int[] selected = Choices.SelectedItems.OfType<CaptureChoiceRow>().Select(row => row.Index).ToArray();
         if (selected.Length == 0) return;
         using var request = StartRequest();
+        LastCaptureStage = CaptureProgress.Saving;
         Present(Phase.Writing);
         Status.Text = L("Protecting and saving this capture…", "جارٍ حماية هذه اللقطة وحفظها…");
         try
@@ -223,6 +231,7 @@ public sealed partial class StudioCapture : UserControl
             Choices.ItemsSource = null;
             Present(Phase.History);
             FocusWhenVisible(CaptureNow, Phase.History);
+            LastCaptureStage = CaptureProgress.Saved;
             int apps = saved.Targets.Count(target => target.Kind == LocalCaptureTargetKind.Application);
             await RefreshHistoryAsync(L("Capture saved · ", "تم حفظ اللقطة · ") + Counts(apps, saved.Targets.Count - apps));
         }
@@ -231,6 +240,7 @@ public sealed partial class StudioCapture : UserControl
         {
             if (!Current(request)) return;
             Present(Phase.Review);
+            LastCaptureStage = CaptureProgress.SaveFailed;
             Status.Text = L("Could not save this selection. An item may have changed, or local storage may be unavailable.",
                 "تعذّر حفظ هذه العناصر. ربما تغيّر أحدها أو أصبح التخزين المحلي غير متاح.");
             FocusWhenVisible(SaveSelection, Phase.Review);
@@ -243,6 +253,7 @@ public sealed partial class StudioCapture : UserControl
     private Task CancelAsync()
     {
         if (_phase is not (Phase.Inspecting or Phase.Review)) return Task.CompletedTask;
+        if (LastCaptureStage != CaptureProgress.SaveFailed) LastCaptureStage = CaptureProgress.Cancelled;
         _request?.Cancel();
         _draft = null;
         Choices.ItemsSource = null;

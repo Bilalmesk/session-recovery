@@ -32,7 +32,7 @@ def fake_apphost(assembly=APP + ".dll", machine=0x8664, subsystem=2):
 
 class DesktopSetup(unittest.TestCase):
     def test_published_resources_are_path_specific(self):
-        for exact in ("Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico"):
+        for exact in ("Microsoft.UI.Xaml/Assets/map.html", "SessionRecovery.ico", "workloads.365.json"):
             self.assertTrue(staging.allowed(Path(exact)))
             self.assertFalse(staging.allowed(Path("other") / exact))
         for unexpected in ("map.html", "Microsoft.UI.Xaml/Assets/custom.html", "SessionRecovery.Other.ico"):

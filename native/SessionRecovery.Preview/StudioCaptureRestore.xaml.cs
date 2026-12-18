@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using SessionRecovery.Core;
 using SessionRecovery.Presentation;
+using RestoreProgress = SessionRecovery.Presentation.RestoreStage;
 
 namespace SessionRecovery.Preview;
 
@@ -33,6 +34,8 @@ public sealed partial class StudioCaptureRestore : UserControl
     private bool _mayOpen;
     private bool _omitted;
 
+    internal RestoreProgress LastRestoreStage { get; private set; }
+
     internal event EventHandler? ReturnToHistory;
 
     public StudioCaptureRestore() => InitializeComponent();
@@ -40,6 +43,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     internal async Task EnterAsync(CultureInfo culture, CaptureDataProfile profile, Guid id, string digest, CancellationToken lifetime)
     {
         Leave();
+        LastRestoreStage = RestoreProgress.Reading;
         _entered = true;
         _culture = culture;
         _lifetime = lifetime;
@@ -60,6 +64,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             _reading = false;
             if (saved is null)
             {
+                LastRestoreStage = RestoreProgress.ReadFailed;
                 RestoreStatus.Text = L("This capture no longer exists. Nothing was opened.", "لم تعد هذه اللقطة موجودة. لم يُفتح أي عنصر.");
                 Present();
                 return;
@@ -67,6 +72,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, Kind(item.Kind), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
+            LastRestoreStage = RestoreProgress.Choosing;
             RestoreChoices.ItemsSource = rows;
             Present();
             RestoreStatus.Text = ChoosingStatus();
@@ -78,6 +84,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             if (!Current(work)) return;
             _reading = false;
             Present();
+            LastRestoreStage = RestoreProgress.ReadFailed;
             RestoreStatus.Text = L("This capture could not be read. Nothing was opened.", "تعذّرت قراءة هذه اللقطة. لم يُفتح أي عنصر.");
         }
         finally { Complete(work); }
@@ -156,12 +163,14 @@ public sealed partial class StudioCaptureRestore : UserControl
             if (reviewed.Review.Plan is not { } plan || reviewed.Prior is not { } prior ||
                 !_consent.Present(revision, plan.ReviewId, plan.Targets.Select(item => item.Index)))
             {
+                LastRestoreStage = RestoreProgress.ReviewBlocked;
                 ReturnToChoices(ReviewFailure(reviewed.Review.Status));
                 return;
             }
             RestoreConsentCheck.IsChecked = false;
             _plan = plan;
             _mayOpen = LocalRestoreConsent.MayOpen(plan.Targets, prior);
+            LastRestoreStage = _mayOpen ? RestoreProgress.Reviewed : RestoreProgress.ReviewBlocked;
             ShowExactItems(plan, prior);
             Present();
             RestoreStatus.Text = _mayOpen
@@ -174,7 +183,11 @@ public sealed partial class StudioCaptureRestore : UserControl
         }
         catch (OperationCanceledException) when (work.IsCancellationRequested) { }
         catch (Exception error) when (IsLocalError(error))
-        { if (Current(work)) ReturnToChoices(ReviewFailure(RestoreReviewStatus.TargetUnavailable)); }
+        {
+            if (!Current(work)) return;
+            LastRestoreStage = RestoreProgress.ReviewBlocked;
+            ReturnToChoices(ReviewFailure(RestoreReviewStatus.TargetUnavailable));
+        }
         finally { Complete(work); }
     }
 
@@ -186,6 +199,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         _stopRequested = false;
         var ticket = plan.Approve(plan.ReviewId);
         Present();
+        LastRestoreStage = RestoreProgress.Requesting;
         RestoreStatus.Text = L("Asking Windows to open the reviewed items…", "جارٍ طلب فتح العناصر التي تمت مراجعتها من ويندوز…");
         FocusWhenVisible(weakStage: LocalRestoreStage.Opening, RestoreBack);
         using var work = StartOperation();
@@ -201,6 +215,15 @@ public sealed partial class StudioCaptureRestore : UserControl
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
             ShowExactItems(plan, completed.Prior, showUnrequested: true);
             Present();
+            LastRestoreStage = completed.Result.Status switch
+            {
+                ApprovedRestoreStatus.RequestsRecorded => RestoreProgress.Recorded,
+                ApprovedRestoreStatus.Cancelled => RestoreProgress.Cancelled,
+                ApprovedRestoreStatus.UnknownOutcome => RestoreProgress.Unknown,
+                ApprovedRestoreStatus.PriorRequest => RestoreProgress.PreviouslyRequested,
+                ApprovedRestoreStatus.CaptureChanged or ApprovedRestoreStatus.TargetChanged => RestoreProgress.Changed,
+                _ => RestoreProgress.Failed
+            };
             RestoreStatus.Text = OpenResult(completed.Result);
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
@@ -208,6 +231,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         {
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
             Present();
+            LastRestoreStage = RestoreProgress.Unknown;
             RestoreStatus.Text = L("The result could not be verified. Check Windows before trying again.",
                 "تعذّر التحقّق من النتيجة. تحقّق من ويندوز قبل المحاولة مجددًا.");
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
