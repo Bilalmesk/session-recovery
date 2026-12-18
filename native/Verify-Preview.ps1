@@ -11,6 +11,9 @@ param(
     [switch]$SelectedSnapshotFile,
     [switch]$ControlledWindowsRestore,
     [switch]$OwnedWindowLayout,
+    [switch]$LocalCapture,
+    # Explicit disposable, standard-user Windows lab only; not called by hosted CI.
+    [switch]$LocalCaptureLaunch,
     [ValidateSet(2000, 10000)]
     [int[]]$StudioRows = @(2000, 10000)
 )
@@ -46,6 +49,60 @@ if ($ControlledWindowsRestore -and ($Mode -ne 'WindowsDesktop' -or $HostedDocIma
     $env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/11/merge' -or
     $env:GITHUB_RUN_ATTEMPT -cne '1' -or $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-preview-ci')) {
     throw 'Real Windows capture/restore lab requires the approved disposable hosted draft runner and no image capture.'
+}
+if ($LocalCapture) {
+    if ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or $HostedDocImages -or
+        $StudioBenchmark -or $StudioCompareOnly -or $SelectedSnapshotFile -or
+        $OwnedWindowLayout -or $ControlledWindowsRestore) {
+        throw 'Native capture proof requires WindowsDesktop without other fixtures.'
+    }
+    if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+        $env:RUNNER_OS -cne 'Windows' -or [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP) -or
+        $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
+        $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REF -cne 'refs/pull/15/merge' -or
+        $env:GITHUB_BASE_REF -cne 'bilalmesk/native-preview-ci' -or
+        $env:GITHUB_HEAD_REF -cne 'bilalmesk/native-recovery-parity' -or
+        $env:SR_NATIVE_CAPTURE_PR -cne '15' -or $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Native capture proof requires exact draft PR #15 on the disposable hosted Windows runner.'
+    }
+}
+if ($LocalCaptureLaunch) {
+    if ($Mode -ne 'WindowsDesktop' -or -not $IsWindows -or -not [Environment]::Is64BitProcess -or
+        $LocalCapture -or $HostedDocImages -or $StudioBenchmark -or $StudioCompareOnly -or
+        $SelectedSnapshotFile -or $OwnedWindowLayout -or $ControlledWindowsRestore) {
+        throw 'Native launch proof requires 64-bit WindowsDesktop without other fixtures.'
+    }
+    if (-not [string]::IsNullOrEmpty($env:GITHUB_ACTIONS) -or
+        -not [string]::IsNullOrEmpty($env:RUNNER_ENVIRONMENT) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_REPOSITORY) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_EVENT_NAME) -or
+        -not [string]::IsNullOrEmpty($env:GITHUB_REF)) {
+        throw 'Native launch proof is not enabled on hosted CI. Use a disposable Windows test VM.'
+    }
+    if ($env:SR_NATIVE_CAPTURE_LAB -cne '1' -or $env:SR_NATIVE_CAPTURE_PR -cne '15' -or
+        $env:SR_NATIVE_CAPTURE_HEAD -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'The launch proof requires explicit lab opt-in and the exact PR #15 revision.'
+    }
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        if ([System.Security.Principal.WindowsPrincipal]::new($identity).IsInRole(
+            [System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The native launch proof requires a non-administrator Windows user. No launch test ran.'
+        }
+    } finally {
+        $identity.Dispose()
+    }
+}
+if ($LocalCapture -or $LocalCaptureLaunch) {
+    $sourceHead = & git -C $PSScriptRoot rev-parse HEAD
+    if ($sourceHead -cne $env:SR_NATIVE_CAPTURE_HEAD) {
+        throw 'Native capture proof is not running the exact approved checkout.'
+    }
+    $changes = @(& git -C $PSScriptRoot status --porcelain --untracked-files=all)
+    if ($changes.Count -ne 0) {
+        throw 'Native capture proof requires a clean checkout.'
+    }
+    Write-Host "Native capture proof source: $sourceHead"
 }
 if ($Mode -ne 'Portable' -and -not $IsWindows) {
     throw 'The WinUI gate requires Windows. No Windows test ran.'
@@ -165,6 +222,12 @@ try {
     }
     if ($OwnedWindowLayout) {
         & $smoke --owned-layout-fixture
+    }
+    if ($LocalCapture) {
+        & $smoke --local-capture-fixture
+    }
+    if ($LocalCaptureLaunch) {
+        & $smoke --local-capture-launch-fixture
     }
     if ($ControlledWindowsRestore) {
         $fixture = Join-Path $PSScriptRoot 'SessionRecovery.Contracts/bin/Release/net10.0/SessionRecovery.Contracts.exe'

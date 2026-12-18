@@ -64,7 +64,7 @@ public sealed partial class TimelineWindow : Window
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         if (_docsImageDirectory is not null || _benchmark)
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
-        Title = Local("Session Recovery · Read-only preview", "استعادة الجلسة · معاينة للقراءة فقط");
+        Title = Local("Session Recovery · Recovery Studio", "استعادة الجلسة · استوديو الاستعادة");
         StudioName.Text = Local("Recovery Studio", "استوديو الاستعادة");
         PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");
         Header.Text = Local("Snapshot timeline", "المخطط الزمني للقطات");
@@ -109,6 +109,7 @@ public sealed partial class TimelineWindow : Window
         Closed += (_, _) =>
         {
             _lifetime.Cancel();
+            LeaveCapture();
             _lifetime.Dispose();
         };
     }
@@ -254,7 +255,12 @@ public sealed partial class TimelineWindow : Window
 
     private async void FocusSearch(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (_insideHome)
+        if (_insideCapture && _capturePage?.IsWriting == true)
+        {
+            args.Handled = true;
+            return;
+        }
+        if (_insideHome || _insideCapture)
         {
             args.Handled = true;
             await OpenStudioAsync(focusSearch: true);
@@ -411,6 +417,11 @@ public sealed partial class TimelineWindow : Window
 
     private async void GoBackShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_insideCapture)
+        {
+            args.Handled = _capturePage?.HandleEscape() == true;
+            return;
+        }
         if (_stage == ReviewStage.Timeline) return;
         args.Handled = true;
         await GoBackAsync();

@@ -102,3 +102,68 @@ References: [Inno Setup overview](https://jrsoftware.org/inno-setup/documentatio
 [non-admin installation](https://jrsoftware.org/inno-setup/documentation/topic_setup_privilegesrequired.htm),
 [AppId / removal registration](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm),
 [modern themes](https://jrsoftware.org/inno-setup/documentation/topic_setup_wizardstyle.htm).
+
+## Legacy-data preservation fixture for the first stable C# installer
+
+This separate check does **not** build or run Setup. Use it only in a private,
+quiescent disposable test VM or a temporary development directory. It seeds
+synthetic v4.0.1-shaped originals, including config with an unknown setting,
+notes and pins, the installation ID, gzip snapshots, a workspace, pause,
+one explicitly unverified restore-history entry with its Undo checkpoint,
+and two files the installer does not own. There are no real targets, accounts,
+profiles or DPAPI keys in the fixture.
+
+From the repository root, pass an existing absolute local scratch directory
+under the disposable account. On Windows the checker requires a normal drive
+letter and [GetDriveTypeW](https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-getdrivetypew)
+must report a fixed drive. Missing/unknown classifications and mapped network,
+removable, UNC, and device paths are refused. Use a private NTFS directory on
+the lab's local fixed disk; drive type alone does not establish NTFS. Keep the
+generated directory in the same absolute location throughout the test. A
+fresh seed never replaces an earlier one.
+
+~~~powershell
+$fixture = python native/installer/legacy_preservation.py seed $localLabScratch
+if ($LASTEXITCODE -ne 0) { throw 'Could not seed legacy fixture' }
+python native/installer/legacy_preservation.py verify $fixture --phase baseline
+if ($LASTEXITCODE -ne 0) { throw 'Legacy fixture baseline failed' }
+~~~
+
+For future Windows release acceptance, first establish the installed v4.0.1
+baseline under the fixture account. Record the exact candidate Setup hash,
+installed version and process or installer evidence for the effective
+legacy-data home used in each phase: the candidate setup and installed app,
+the rollback setup and reinstalled app, and the registered uninstaller. In
+each case independently confirm the operation's actual data scope includes
+this same fixture's `legacy-home`. An environment variable or a technician's
+expected path is not proof. If the effective scope is unknown or incompatible,
+leave that phase unverified. Do not claim lifecycle coverage if a candidate
+really used another data home and simply left these test files untouched.
+
+After each confirmed operation, supply its independently observed absolute
+data-home path:
+
+~~~powershell
+python native/installer/legacy_preservation.py verify $fixture --phase after-upgrade --observed-data-home $observedUpgradeHome
+if ($LASTEXITCODE -ne 0) { throw 'Legacy originals changed or upgrade scope is unverified' }
+~~~
+
+Repeat with `after-rollback` and `after-uninstall` and their separately observed
+paths. The verifier rejects a missing or mismatched path, but cannot check
+where that argument came from. Keep phase data unchanged by the test itself
+and run verification with the participating processes stopped. Use separate
+VM snapshots for different lifecycle paths if needed.
+
+The verifier reads only its fixed files after checking the fixture marker.
+An absent, altered, linked, or unreadable original fails with its synthetic
+relative name and a nonzero exit. It never rewrites a baseline or deletes
+files. It does not enumerate user data or print absolute paths, file
+contents, or IDs while verifying. A phase labels an external observation;
+it does not establish that Setup actually ran or that the candidate can
+open the data. Equal contents do not distinguish the original file from a
+byte-identical replacement. Filesystem identity, ACLs, timestamps, exact
+native NTFS and reparse behavior, DPAPI, and registry/shortcut/task ownership
+are unverified by the portable checks. A Windows lab must separately show
+that the exact candidate was installed and removed, and reopens valid
+protected data in the original account. These path checks assume a private
+lab tree that is not being modified concurrently.

@@ -7,6 +7,7 @@ using SessionRecovery.Core;
 
 // No arguments, home discovery, real captures, or dependence on a user's clock.
 // An exception makes the executable fail in CI; no test framework is needed.
+if (ApprovedRestoreContracts.TryRunFixture(args)) return;
 if (WindowsRestoreLab.Handles(args))
 {
     if (!WindowsRestoreLab.IsHostedBoundary)
@@ -199,6 +200,15 @@ try
     await DryRestoreContracts.RunAsync(root, own, now, Check);
     RestoreReceiptContracts.Run(Check);
     OwnedWindowContracts.Run(Check);
+    await LocalCaptureContracts.RunAsync(root, Check);
+    await AutomaticCheckpointContracts.RunAsync(root, Check);
+    await SnapshotComparisonContracts.RunAsync(root, Check);
+    CaptureFixtureDiagnosticsContracts.Run(Check);
+    FirefoxSessionContracts.Run(Check);
+    ChromiumSessionContracts.Run(Check);
+    BrowserTabReviewContracts.Run(Check);
+    BrowserOwnedPublisherContracts.Run(root, Check);
+    await ApprovedRestoreContracts.RunAsync(root, Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }

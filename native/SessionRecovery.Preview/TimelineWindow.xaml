@@ -31,6 +31,9 @@
                 <NavigationViewItem x:Name="StudioDestination" AutomationProperties.AutomationId="StudioDestination">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE823;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="CaptureDestination" AutomationProperties.AutomationId="CaptureDestination">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A7;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.PaneFooter>
                 <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="8,8,0,8"
@@ -41,6 +44,8 @@
             <NavigationView.Content>
               <Grid Background="{ThemeResource StudioCanvas}">
                 <ContentControl x:Name="HomeHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+                <ContentControl x:Name="CaptureHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
                                 VerticalContentAlignment="Stretch" />
                 <Grid x:Name="StudioHost" RowDefinitions="Auto,*" RowSpacing="12" Padding="18,14">
             <Border Padding="12,9" Background="{ThemeResource StudioSpotlight}" CornerRadius="12"
