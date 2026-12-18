@@ -37,7 +37,9 @@ try {
     $harness = Join-Path $PSScriptRoot 'smoke\SessionRecovery.Preview.Smoke.exe'
     $manifest = Join-Path $PSScriptRoot 'manifest.json'
     Check ((Digest $manifest) -eq $Inventory) 'manifest'
-    $files = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable).files
+    $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
+    $files = $inventoryRecord.files
+    $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
     $app = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test App'
     $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
@@ -77,7 +79,7 @@ try {
             Check ($children.Count -eq 1 -and $children[0].SessionId -eq $loader.SessionId) 'wizard child'
             Stage "$choice wizard"
             $wizardId = $children[0].ProcessId
-            & $harness --desktop-wizard $wizardId $choice
+            & $harness --desktop-wizard $wizardId $choice 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+
         }
         Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'setup exit'
         Stage "$choice installed"
@@ -96,7 +98,73 @@ try {
             } until ([DateTime]::UtcNow -gt $deadline)
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
             $appId = $opened[0].Id
-            & $harness --desktop-home $appId
+            & $harness --desktop-home $appId 2>&1 | Out-Null
+            Stage 'diagnostic preview and explicit copy verified'
+            Stage 'checked capture UI verified and closed'
+        } else {
+            Start-Sleep -Seconds 4
+            Check (@(RunningApps).Count -eq 0) 'unexpected launch'
+            Stage "$choice no running app"
+        }
+        if ($choice -eq 'silent') { Add-Sentinel $data }
+        Check ((Digest $setup) -eq $Expected) 'changed setup'
+        $uninstaller = Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'uninstall exit'
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
+        Check-Retention
+        Stage "$choice removal and retention verified"
+    }
+    Stage 'complete'
+} catch {
+    Stage ("FAIL worker line " + $_.InvocationInfo.ScriptLineNumber + " " + $_.Exception.GetType().Name)
+    exit 1
+}
+) { Stage $_ } }
+        }
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'setup exit'
+        Stage "$choice installed"
+        foreach ($item in $files.GetEnumerator()) {
+            Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'installed digest'
+        }
+        Check-Retention
+        $remove = (Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'uninstaller identity'
+        if ($choice -eq 'checked') {
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            do {
+                $opened = @(RunningApps)
+                if ($opened.Count) { break }
+                Start-Sleep -Milliseconds 300
+            } until ([DateTime]::UtcNow -gt $deadline)
+            Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
+            $appId = $opened[0].Id
+            & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+
+            Stage 'diagnostic preview and explicit copy verified'
+            Stage 'checked capture UI verified and closed'
+        } else {
+            Start-Sleep -Seconds 4
+            Check (@(RunningApps).Count -eq 0) 'unexpected launch'
+            Stage "$choice no running app"
+        }
+        if ($choice -eq 'silent') { Add-Sentinel $data }
+        Check ((Digest $setup) -eq $Expected) 'changed setup'
+        $uninstaller = Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'uninstall exit'
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
+        Check-Retention
+        Stage "$choice removal and retention verified"
+    }
+    Stage 'complete'
+} catch {
+    Stage ("FAIL worker line " + $_.InvocationInfo.ScriptLineNumber + " " + $_.Exception.GetType().Name)
+    exit 1
+}
+) { Stage $_ } }
+            Stage 'diagnostic preview and explicit copy verified'
             Stage 'checked capture UI verified and closed'
         } else {
             Start-Sleep -Seconds 4

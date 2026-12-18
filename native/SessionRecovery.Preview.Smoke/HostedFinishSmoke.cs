@@ -223,6 +223,53 @@ internal static class HostedFinishSmoke
         VerifyExit(exitHandle, 30000, "Setup wizard");
     }
 
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    // No clipboard contents are logged. Only read after explicit Copy in the disposable session.
+    private static void ReviewReport(Process app)
+    {
+        var root = AutomationElement.FromHandle(app.MainWindowHandle);
+        AutomationElement? Find(string id) => root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        void Click(string id)
+        {
+            Until(app, id, () => Find(id) is { Current.IsEnabled: true });
+            var control = Find(id)!;
+            Require(control.Current.ProcessId == app.Id, "Control owner changed.");
+            ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        uint before = GetClipboardSequenceNumber();
+        Click("LocalDesktopSupportReport");
+        Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });
+        Click("LocalDesktopSupportGenerate");
+        Until(app, "report preview", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: true });
+        var text = Find("LocalDesktopSupportPreview")?.Current.Name?.Replace("\r\n", "\n").TrimEnd() ?? "";
+        Require(text.Contains("Build revision: " + Environment.GetEnvironmentVariable("SR_TEST_REVISION")) &&
+            text.Contains("Latest capture stage (this window): not run") &&
+            text.Contains("Latest restore stage (this window): not run") &&
+            text.Contains("Visible outcome (your observation): unknown") &&
+            !text.Contains("://") && !text.Contains('\\') && text.Length < 1000, "Unexpected report fields.");
+        Console.WriteLine("Fields verified");
+        Require(before == GetClipboardSequenceNumber(), "Clipboard changed before Copy.");
+        Click("LocalDesktopSupportCopy");
+        Until(app, "explicit copy", () => GetClipboardSequenceNumber() != before);
+        bool same = false;
+        var reader = new Thread(() =>
+        {
+            try { same = System.Windows.Clipboard.GetText().Replace("\r\n", "\n").TrimEnd() == text; }
+            catch (ExternalException) { }
+        });
+        reader.SetApartmentState(ApartmentState.STA);
+        reader.Start();
+        Require(reader.Join(5000) && same, "Clipboard does not match preview.");
+        var close = root.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton"),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+        if (close is not null && close.Current.ProcessId == app.Id)
+            ((InvokePattern)close.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+
     internal static void VerifyHome(int pid, bool desktop = false)
     {
         if (desktop) RequireDesktopLab();
@@ -248,6 +295,7 @@ internal static class HostedFinishSmoke
                 Find("HomeSampleCount")?.Current.Name.EndsWith(": 4", StringComparison.Ordinal) == true &&
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };
         });
+        if (desktop) ReviewReport(process);
         using var exitHandle = ObserveExit(process);
         Require(process.CloseMainWindow(), "Could not close the installed preview.");
         VerifyExit(exitHandle, 10000, "Installed preview");
