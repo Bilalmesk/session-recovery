@@ -125,6 +125,7 @@ await SelectedFileContracts.RunAsync(Check);
 LocalRestoreConsentContracts.Run(Check);
 await SnapshotComparisonSessionContracts.RunAsync(Check);
 await BrowserTabReviewSessionContracts.RunAsync(Check);
+DesktopTestSupportContracts.Run(Check);
 
 sealed class ScratchCopies : IDisposable
 {

@@ -44,6 +44,7 @@ public sealed partial class StudioCapture : UserControl
         _openService = () => LocalCaptureService.OpenProfile(profile);
         _readHistory = token => LocalCaptureStore.OpenProfile(profile).List(token);
         InitializeComponent();
+        ConfigureDesktopTestReport();
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
         OpenRestore.Content = L("Review a restore", "مراجعة الاستعادة");
@@ -293,7 +294,11 @@ public sealed partial class StudioCapture : UserControl
         History.Visibility = choosing ? Visibility.Collapsed : Visibility.Visible;
         Section.Text = choosing ? L("Scope of this capture", "نطاق هذه اللقطة")
             : L("Local capture history", "سجل اللقطات المحلية");
+        UpdateDesktopTestReport();
     }
+
+    partial void ConfigureDesktopTestReport();
+    partial void UpdateDesktopTestReport();
 
     private void FocusWhenVisible(Control target, Phase phase) =>
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
