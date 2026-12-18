@@ -5,8 +5,21 @@ using SessionRecovery.Core;
 namespace SessionRecovery.Presentation;
 
 public enum SamplePause { None, Active, Expired, Invalid }
+// The checkbox stores no executable, path or arguments. Its index is valid
+// only in this one preview and never becomes a global application rule.
+public sealed class AppReviewChoice
+{
+    internal int Index { get; init; } = -1;
+    public string Caption { get; init; } = "";
+    public string AccessibleName { get; init; } = "";
+    public bool Visible => Index >= 0;
+    public string AutomationId => Visible ? $"SkipReviewApp{Index}" : "";
+    public bool? Skip { get; set; } = false;
+}
+
 public sealed record ReviewRow(string Label, string Kind, string Details)
 {
+    public AppReviewChoice Choice { get; init; } = new();
     public string AccessibleName => $"{Kind}: {Label}. {Details}";
     public override string ToString() => AccessibleName;
 }
@@ -15,6 +28,21 @@ public sealed record ReviewInspection(PreviewStatus Status, string Message, stri
     string Options, IReadOnlyList<ReviewRow> Items)
 {
     public bool Available => Status == PreviewStatus.Available;
+}
+
+// Value-only selection captured when the user advances. Back rehydrates
+// choices without carrying a mutable row or a label into another snapshot.
+public sealed class AppReviewScope
+{
+    private readonly HashSet<int> _skipped;
+    public static AppReviewScope NewPreview { get; } = new(true, []);
+    internal bool Choosing { get; }
+    private AppReviewScope(bool choosing, HashSet<int> skipped) => (Choosing, _skipped) = (choosing, skipped);
+    internal bool Skipped(int index) => _skipped.Contains(index);
+    public AppReviewScope BackToPreview() => new(true, _skipped);
+    public static AppReviewScope Review(IEnumerable<ReviewRow> rows) =>
+        new(false, rows.Where(r => r.Choice.Visible && r.Choice.Skip == true)
+            .Select(r => r.Choice.Index).ToHashSet());
 }
 
 public sealed class ReviewWorkflow
@@ -55,7 +83,7 @@ public sealed class ReviewWorkflow
     }
 
     public async Task<ReviewInspection> InspectAsync(TimelineRow row, bool browsers, bool positions,
-        CancellationToken token)
+        CancellationToken token, AppReviewScope? scope = null)
     {
         var options = new PreviewOptions { RestoreBrowsers = browsers, RestoreWindowPositions = positions };
         // Project only the content whose source hash still matches the selected row.
@@ -70,13 +98,14 @@ public sealed class ReviewWorkflow
                 : L("This snapshot’s contents are not available for review.",
                     "محتوى هذه اللقطة غير متاح للمراجعة."), "", "", []);
 
-        var targets = new ReviewRow[preview.Targets.Count];
-        for (int i = 0; i < targets.Length; i++)
+        var targets = new List<ReviewRow>(preview.Targets.Count);
+        int skipped = 0;
+        foreach (var item in preview.Targets)
         {
             token.ThrowIfCancellationRequested();
-            var item = preview.Targets[i];
-            targets[i] = Describe(item.Kind, item.SourceIndex, item.Label, item.DocumentCount, item.UnsavedWindows,
-                item.FolderCount, item.ProfileCount, item.TabCount, item.Placement is not null);
+            if (OmitApp(scope, item.Kind, item.SourceIndex)) { skipped++; continue; }
+            targets.Add(Describe(item.Kind, item.SourceIndex, item.Label, item.DocumentCount, item.UnsavedWindows,
+                item.FolderCount, item.ProfileCount, item.TabCount, item.Placement is not null, scope));
         }
 
         var trust = preview.RequiresConfirmation
@@ -88,9 +117,9 @@ public sealed class ReviewWorkflow
             $"Browser items: {(browsers ? "included" : "excluded")} · Saved window positions: {(positions ? "included" : "excluded")} · Captured displays: {preview.MonitorCount}",
             $"عناصر المتصفح: {(browsers ? "مشمولة" : "مستبعدة")} · مواضع النوافذ: {(positions ? "مشمولة" : "مستبعدة")} · الشاشات الملتقطة: {preview.MonitorCount}");
 
-        return new(preview.Status, targets.Length == 0
+        return new(preview.Status, targets.Count == 0
             ? L("Nothing matches these review options.", "لا توجد عناصر تطابق خيارات المراجعة.")
-            : L($"{targets.Length} items", $"{targets.Length} من العناصر"), trust, summary, Array.AsReadOnly(targets));
+            : L($"{targets.Count} items", $"{targets.Count} من العناصر"), trust, summary + SkippedSummary(skipped), targets.AsReadOnly());
     }
 
     public string FormatSelectedDate(SelectedSnapshot selected) => selected.CapturedAt is { } at
@@ -98,19 +127,21 @@ public sealed class ReviewWorkflow
         : L("Unknown capture time", "وقت الالتقاط غير معروف");
 
     public ReviewInspection InspectSelected(SelectedSnapshot selected, bool browsers, bool positions,
-        CancellationToken token)
+        CancellationToken token, AppReviewScope? scope = null)
     {
         token.ThrowIfCancellationRequested();
         if (!selected.CanReview)
             return new(PreviewStatus.SourceUnavailable,
                 L("This file is not available for review.", "هذا الملف غير متاح للمراجعة."), "", "", []);
         var rows = new List<ReviewRow>();
+        int skipped = 0;
         foreach (var item in selected.Items)
         {
             token.ThrowIfCancellationRequested();
             if (!browsers && item.Kind == TargetKind.Browser) continue;
+            if (OmitApp(scope, item.Kind, item.SourceIndex)) { skipped++; continue; }
             rows.Add(Describe(item.Kind, item.SourceIndex, item.Label, item.DocumentCount, item.UnsavedWindows,
-                item.FolderCount, item.ProfileCount, item.TabCount, positions && item.HasSavedPosition));
+                item.FolderCount, item.ProfileCount, item.TabCount, positions && item.HasSavedPosition, scope));
         }
         var details = rows.Count == 0 ? L("No items match these choices.", "لا توجد عناصر تطابق هذه الخيارات.")
             : L($"{rows.Count} items", $"{rows.Count} من العناصر");
@@ -122,11 +153,17 @@ public sealed class ReviewWorkflow
         var options = L(
             $"Browser items: {(browsers ? "included" : "excluded")} · Saved window positions: {(positions ? "included" : "excluded")} · Captured displays: {selected.MonitorCount}",
             $"عناصر المتصفح: {(browsers ? "مشمولة" : "مستبعدة")} · مواضع النوافذ: {(positions ? "مشمولة" : "مستبعدة")} · الشاشات الملتقطة: {selected.MonitorCount}");
-        return new(PreviewStatus.Available, details, trust, options, rows.AsReadOnly());
+        return new(PreviewStatus.Available, details, trust, options + SkippedSummary(skipped), rows.AsReadOnly());
     }
 
+    private static bool OmitApp(AppReviewScope? scope, TargetKind kind, int index) =>
+        kind == TargetKind.App && scope is { Choosing: false } && scope.Skipped(index);
+
+    private string SkippedSummary(int count) => count == 0 ? "" :
+        L($" · Apps skipped: {count}", $" · التطبيقات المتخطاة: {count}");
+
     private ReviewRow Describe(TargetKind targetKind, int index, string sourceLabel, int docs, int unsaved,
-        int folders, int profiles, int tabs, bool positioned)
+        int folders, int profiles, int tabs, bool positioned, AppReviewScope? scope)
     {
         string kind = targetKind switch
         {
@@ -149,6 +186,16 @@ public sealed class ReviewWorkflow
                 $"المجلدات: {folders} · علامات التبويب: {tabs}"),
             _ => ""
         };
-        return new(label, kind, details);
+        if (targetKind != TargetKind.App || scope is not { Choosing: true })
+            return new(label, kind, details);
+        var caption = L("Skip this time", "تخطَّ هذه المرة");
+        return new(label, kind, details)
+        {
+            Choice = new AppReviewChoice
+            {
+                Index = index, Skip = scope.Skipped(index), Caption = caption,
+                AccessibleName = $"{caption}: {label} ({index + 1})"
+            }
+        };
     }
 }

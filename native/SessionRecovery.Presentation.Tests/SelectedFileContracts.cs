@@ -44,12 +44,55 @@ internal static class SelectedFileContracts
         check(scoped.Available && scoped.Items.Count == 4 && scoped.Items.All(x => x.Kind != "متصفح") &&
             !string.Join(" ", scoped.Items.Select(x => x.AccessibleName)).Contains("موضع نافذة محفوظ") &&
             scoped.Trust.Contains("لم تُضف"), "Arabic trust copy and per-option scope on opened file");
+        var choices = ar.InspectSelected(selected, true, true, default, AppReviewScope.NewPreview);
+        check(choices.Items[1].Choice.AccessibleName.Contains("تطبيق 2") &&
+            !choices.Items[1].Choice.AccessibleName.Contains("Secret") &&
+            choices.Items[1].Choice.Caption.Contains("تخط"), "Arabic skip label uses only sanitized app text");
+        choices.Items[1].Choice.Skip = true;
+        var filtered = ar.InspectSelected(selected, true, true, default, AppReviewScope.Review(choices.Items));
+        check(filtered.Items.Count == 4 && filtered.Items[0].Label == "Test Editor" &&
+            filtered.Options.Contains("التطبيقات المتخطاة: 1") && filtered.Trust == scoped.Trust,
+            "an opened file honors per-app exclusions without changing trust");
         byte[] after = await File.ReadAllBytesAsync(path);
         check(File.GetLastWriteTimeUtc(path) == timestamp && original.SequenceEqual(after) &&
             Directory.GetFiles(fixture.DirectoryPath).Length == 2 &&
             File.ReadAllText(sibling) == "Neighbor must not enter the review.",
             "selected snapshot and neighbor unchanged; no profile or additional files created");
 
+        await File.WriteAllTextAsync(path, """
+            {"schemaVersion":1,"capturedAt":"2025-10-07T08:15:00Z","stateHash":"fixture",
+            "apps":[{"name":"Editor","exe":"a.exe","documents":["first.txt"]},{"name":"Editor","exe":"b.exe"}]}
+            """);
+        var duplicates = await SnapshotReader.ReadSelectedFileAsync(path);
+        var duplicateChoices = workflow.InspectSelected(duplicates, true, true, default, AppReviewScope.NewPreview);
+        duplicateChoices.Items[0].Choice.Skip = true;
+        var one = workflow.InspectSelected(duplicates, true, true, default, AppReviewScope.Review(duplicateChoices.Items));
+        check(one.Items.Count == 1 && one.Items[0].Details.Contains("Documents: 0"),
+            "equal display names stay independent by source index");
+        duplicateChoices.Items[1].Choice.Skip = true;
+        var none = workflow.InspectSelected(duplicates, true, true, default, AppReviewScope.Review(duplicateChoices.Items));
+        check(none.Available && none.Items.Count == 0 && none.Message.Contains("No items") &&
+            none.Options.Contains("Apps skipped: 2"), "skipping every item gives an honest empty review");
+        byte[] busySource = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 1, capturedAt = "2025-10-07T08:15:00Z", stateHash = "fixture",
+            apps = Enumerable.Range(0, 20).Select(i => new { name = $"Editor {i}", exe = $"app{i}.exe" }),
+            browsers = new[] { new { name = "Browser", profiles = new[] { new
+            {
+                tabs = Enumerable.Range(0, 50).Select(i => new { url = $"https://example.invalid/{i}" })
+            } } } }
+        });
+        await File.WriteAllBytesAsync(path, busySource);
+        var busy = await SnapshotReader.ReadSelectedFileAsync(path);
+        var busyChoices = workflow.InspectSelected(busy, true, true, default, AppReviewScope.NewPreview);
+        foreach (var app in busyChoices.Items.Where(r => r.Choice.Visible && r.Choice.Index % 2 == 0))
+            app.Choice.Skip = true;
+        var subset = workflow.InspectSelected(busy, true, true, default, AppReviewScope.Review(busyChoices.Items));
+        byte[] busyAfter = await File.ReadAllBytesAsync(path);
+        check(subset.Items.Count == 11 && subset.Items[0].Label == "Editor 1" &&
+            subset.Items[^1].Details.Contains("Tabs: 50") && subset.Options.Contains("Apps skipped: 10") &&
+            busySource.SequenceEqual(busyAfter),
+            "twenty apps and fifty tabs: skip ten apps, keep browser and original bytes");
         await File.WriteAllTextAsync(path, "{ corrupt");
         check((await SnapshotReader.ReadSelectedFileAsync(path)).Status == SelectedSnapshotStatus.Damaged &&
             workflow.InspectSelected(selected, false, false, default).Items.Count == 4,

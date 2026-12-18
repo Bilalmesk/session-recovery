@@ -261,7 +261,21 @@ foreach (bool arabic in new[] { false, true })
         Escape();
         Eventually("Escape returns to preview", () =>
             Find("ReviewStatus")?.Current.Name == (arabic ? "7 من العناصر" : "7 items"));
+        TogglePattern? SkipStudio() => Find("SkipReviewApp1")?.GetCurrentPattern(TogglePattern.Pattern) as TogglePattern;
+        Eventually("first app starts included", () => SkipStudio()?.Current.ToggleState == ToggleState.Off);
+        SkipStudio()!.Toggle();
+        Eventually("skip Studio", () => SkipStudio()?.Current.ToggleState == ToggleState.On);
+        Invoke("ReviewNext");
+        Eventually("skipped app and excluded browser leave five items", () =>
+            Find("ReviewStatus")?.Current.Name == (arabic ? "5 من العناصر" : "5 items"));
         Escape();
+        Eventually("Back keeps the one-time skip", () => SkipStudio()?.Current.ToggleState == ToggleState.On);
+        Escape();
+        Eventually("open another preview", () => Find("OpenPreview")?.Current.HasKeyboardFocus == true);
+        Invoke("OpenPreview");
+        Eventually("new preview resets the skip", () => SkipStudio()?.Current.ToggleState == ToggleState.Off);
+        Escape();
+        Console.WriteLine("PASS skip this app, combined browser scope, Back and reset");
         ExpectCount(arabic ? "عرض 500 من 2000" : "Showing 1 of 4");
         Eventually("focus returned to preview button", () => Find("OpenPreview")?.Current.HasKeyboardFocus == true);
         Console.WriteLine("PASS rendered timeline and read-only review, mirror layout, Escape and restored focus");

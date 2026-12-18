@@ -32,6 +32,8 @@ public sealed partial class TimelineWindow : Window
     private Timeline? _timeline;
     private readonly ReviewWorkflow _review;
     private ReviewStage _stage;
+    private AppReviewScope _appScope = AppReviewScope.NewPreview;
+    private IReadOnlyList<ReviewRow> _choosingRows = [];
     private TimelineRow? _reviewRow;
     private CancellationTokenSource? _reviewRequest;
     private enum ReviewStage { Timeline, Preview, Review }
@@ -457,6 +459,13 @@ public sealed partial class TimelineWindow : Window
         _reviewRequest?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _reviewRequest = request;
+        // Only Back within the same review may retain exclusions. A new
+        // timeline selection or a freshly picked file always starts clean.
+        var scope = stage == ReviewStage.Review
+            ? AppReviewScope.Review(_choosingRows)
+            : _stage == ReviewStage.Review ? _appScope.BackToPreview() : AppReviewScope.NewPreview;
+        _appScope = scope;
+        _choosingRows = [];
         _stage = stage;
         ReviewTitle.Text = stage == ReviewStage.Preview
             ? Local("Snapshot preview", "معاينة اللقطة")
@@ -496,8 +505,8 @@ public sealed partial class TimelineWindow : Window
             bool browsers = stage == ReviewStage.Preview || IncludeBrowsers.IsChecked == true;
             bool positions = stage == ReviewStage.Preview || IncludePositions.IsChecked == true;
             var result = selectedFile is null
-                ? await _review.InspectAsync(row!, browsers, positions, request.Token)
-                : await Task.Run(() => _review.InspectSelected(selectedFile, browsers, positions, request.Token), request.Token);
+                ? await _review.InspectAsync(row!, browsers, positions, request.Token, scope)
+                : await Task.Run(() => _review.InspectSelected(selectedFile, browsers, positions, request.Token, scope), request.Token);
             if (request.IsCancellationRequested || _reviewRequest != request) return;
             ReviewStatus.Text = result.Message;
             ReviewTrust.Text = result.Trust;
@@ -505,6 +514,7 @@ public sealed partial class TimelineWindow : Window
             ReviewItems.ItemsSource = result.Items;
             if (stage == ReviewStage.Preview && result.Available)
             {
+                _choosingRows = result.Items;
                 PreviewOptionsPane.Visibility = Visibility.Visible;
                 Next.Visibility = Visibility.Visible;
                 Next.IsEnabled = true;

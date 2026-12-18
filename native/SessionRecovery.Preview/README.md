@@ -94,3 +94,13 @@ interactive desktop fails this gate rather than skipping it. This is not a
 screen-reader, physical display or frame-timing benchmark. Existing snapshot
 read compatibility and in-memory synthetic source replacements are tested;
 installed-data migration and rollback remain outside the preview.
+
+### Skip an app for one review
+
+Open a timeline sample or choose one local snapshot. In **Snapshot preview**,
+check **Skip this time** on any app you want to leave out, then choose
+**Review restore choices**. Your review shows the remaining items and the
+number of apps skipped. This only removes the selected app row, not separate
+workspace, browser or folder entries. Back keeps the checkboxes so you can
+revise the plan. Leaving the preview resets them. No snapshot or setting is
+changed, and this preview cannot launch anything.

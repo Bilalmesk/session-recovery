@@ -219,14 +219,20 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="model:ReviewRow">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
                                       AutomationProperties.Name="{x:Bind AccessibleName}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                         <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <Border Grid.Column="1" VerticalAlignment="Center" Padding="7,3" CornerRadius="6"
+                                    <CheckBox Grid.Column="1" VerticalAlignment="Center"
+                                              Visibility="{x:Bind Choice.Visible}"
+                                              IsChecked="{x:Bind Choice.Skip, Mode=TwoWay}"
+                                              Content="{x:Bind Choice.Caption}"
+                                              AutomationProperties.AutomationId="{x:Bind Choice.AutomationId}"
+                                              AutomationProperties.Name="{x:Bind Choice.AccessibleName}" />
+                                    <Border Grid.Column="2" VerticalAlignment="Center" Padding="7,3" CornerRadius="6"
                                             Background="{ThemeResource StudioPill}">
                                         <TextBlock Text="{x:Bind Kind}" FontSize="12" Foreground="{ThemeResource StudioMint}"
                                                    TextWrapping="Wrap" />

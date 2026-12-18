@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 using SessionRecovery.Core;
+using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
 
@@ -140,6 +141,8 @@ public sealed partial class TimelineWindow
 
     private void ForgetOpenedSnapshot()
     {
+        _choosingRows = [];
+        _appScope = AppReviewScope.NewPreview;
         _openedSnapshot = null;
         _openedFromHome = false;
         PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");

@@ -85,6 +85,27 @@ Check(reviewed.Available && reviewed.Items.Count == 6 && reviewed.Items.All(item
 string spoken = string.Join(" ", preview.Items.Select(item => item.AccessibleName));
 Check(!spoken.Contains("example.invalid") && !spoken.Contains("--synthetic-private-argument"),
     "review accessibility names contain no URL, host or process arguments");
+var choosing = await workflow.InspectAsync(all[0], true, true, default, AppReviewScope.NewPreview);
+Check(choosing.Items.Count(r => r.Choice.Visible) == 2 &&
+    choosing.Items.All(r => r.Choice.Skip == false) &&
+    choosing.Items[0].Choice.AutomationId == "SkipReviewApp1" &&
+    choosing.Items[0].Choice.AccessibleName.Contains("Studio"),
+    "only apps have skip controls; source index survives unsaved-first display order");
+choosing.Items[0].Choice.Skip = true;
+var omitStudio = AppReviewScope.Review(choosing.Items);
+choosing.Items[0].Choice.Skip = false;
+var withoutStudio = await workflow.InspectAsync(all[0], false, false, default, omitStudio);
+Check(withoutStudio.Items.Count == 5 && withoutStudio.Items[0].Label == "Calendar" &&
+    withoutStudio.Items.All(r => !r.Choice.Visible && r.Label != "Studio" && r.Kind != "Browser") &&
+    withoutStudio.Options.Contains("Apps skipped: 1") && withoutStudio.Trust == preview.Trust,
+    "captured exclusions are immutable and combine with browser and position choices");
+var back = await workflow.InspectAsync(all[0], true, true, default, omitStudio.BackToPreview());
+Check(back.Items[0].Choice.Skip == true && back.Items.Skip(1).All(r => r.Choice.Skip == false),
+    "Back restores only the app that was skipped");
+back.Items[0].Choice.Skip = false;
+Check((await workflow.InspectAsync(all[0], true, true, default, AppReviewScope.Review(back.Items))).Items.Count == 7 &&
+    (await workflow.InspectAsync(all[0], true, true, default, AppReviewScope.NewPreview)).Items.All(r => r.Choice.Skip == false),
+    "re-include works and a fresh preview does not inherit skip state");
 var unavailable = await workflow.InspectAsync(all[^1], true, true, default);
 Check(!unavailable.Available && unavailable.Items.Count == 0 &&
     unavailable.Message.Contains("not available"), "damaged capture has no reviewable items");
@@ -112,7 +133,7 @@ using (var fixture = new ScratchCopies())
     Check((await readingCopies.InspectAsync(all[0], true, true, default)).Available,
         "identical bytes remain reviewable after copying a synthetic snapshot");
     File.AppendAllText(copy, '\n'.ToString());
-    var changed = await readingCopies.InspectAsync(all[0], true, true, default);
+    var changed = await readingCopies.InspectAsync(all[0], true, true, default, omitStudio);
     Check(changed.Status == SessionRecovery.Core.PreviewStatus.SourceChanged && changed.Items.Count == 0,
         "source replacement cannot reuse review metadata from the older selection");
     File.Delete(copy);
