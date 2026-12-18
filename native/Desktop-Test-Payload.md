@@ -30,11 +30,10 @@ restorable desktop-test capture. The desktop test has no automatic capture
 writer. It does not change the preview's protected manual and automatic
 record formats.
 
-A future Setup must assign a new per-user AppId and install executables to a
-separate owned app folder, not this data folder, the preview path, or the
-stable MSI path. Setup and its uninstaller must never delete the old app's
-files or data, and should leave both this test data and unrelated files in
-place. Do not run the existing preview Setup as the desktop-test Setup.
+The separate [Desktop Test Setup](installer/DesktopTestSetup.md) source uses a
+new per-user AppId and installs executables to a different folder, not this
+data folder, the preview path, or the stable MSI path. Do not run the
+existing preview Setup as the desktop-test Setup.
 
 ## Windows build and acceptance
 
@@ -52,8 +51,7 @@ A valid output has the distinct desktop-test EXE, matching DLL/deps/runtime
 config, its WinUI resource index and the self-contained Windows App SDK
 and .NET binaries. Reject a payload with the preview executable, sample
 capture files, PowerShell launcher files or another project's installer.
-Check the actual output instead of trusting the project name. This patch
-does not build, package, run or sign a Windows installer.
+Check the actual output instead of trusting the project name. The portable check does not build, package, run or sign a Windows installer.
 
 The published SDK's documented Windows floor is not an installed test.
 Before calling the package ready, verify the exact Setup and payload on
