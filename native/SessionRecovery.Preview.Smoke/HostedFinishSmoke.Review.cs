@@ -196,13 +196,28 @@ internal static partial class HostedFinishSmoke
             finally { foreach (var process in processes) process.Dispose(); }
         });
         using var reopened = Process.GetProcessesByName("SRDesktopFixture").Single();
-        Until(app, "restored position and dimensions", () =>
+        int differences=0;
+        try
         {
-            reopened.Refresh();
-            var box = AutomationElement.FromHandle(reopened.MainWindowHandle).Current.BoundingRectangle;
-            return Math.Abs(box.Left-expectedBounds.Left) <= 8 && Math.Abs(box.Top-expectedBounds.Top) <= 8 &&
-                Math.Abs(box.Width-expectedBounds.Width) <= 8 && Math.Abs(box.Height-expectedBounds.Height) <= 8;
-        });
+            Until(app, "restored position and dimensions", () =>
+            {
+                reopened.Refresh();
+                var box = AutomationElement.FromHandle(reopened.MainWindowHandle).Current.BoundingRectangle;
+                differences=(Math.Abs(box.Left-expectedBounds.Left)<=8?0:1) |
+                    (Math.Abs(box.Top-expectedBounds.Top)<=8?0:2) |
+                    (Math.Abs(box.Width-expectedBounds.Width)<=8?0:4) |
+                    (Math.Abs(box.Height-expectedBounds.Height)<=8?0:8);
+                return differences==0;
+            });
+        }
+        catch(TimeoutException)
+        {
+            // Bounded flags for the synthetic window only. Never log OS or user text.
+            Console.WriteLine($"W02 LayoutMismatch {differences}");
+            if(!reopened.HasExited) reopened.CloseMainWindow();
+            if(!undoFixture.HasExited) undoFixture.CloseMainWindow();
+            throw;
+        }
         Require(string.Equals(reopened.MainModule?.FileName, fixturePath, StringComparison.OrdinalIgnoreCase) &&
             reopened.CloseMainWindow() && reopened.WaitForExit(15000), "Could not close the reopened fixture.");
         Click("LocalRestoreBack");
