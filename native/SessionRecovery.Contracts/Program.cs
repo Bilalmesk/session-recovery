@@ -206,6 +206,7 @@ try
     CaptureFixtureDiagnosticsContracts.Run(Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
+    BrowserTabReviewContracts.Run(Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");

@@ -38,4 +38,4 @@ trusted merely because it is well formed. A future restore still needs an
 independently admitted source and a fresh review of the exact selected
 redacted targets. It must revalidate at the launch boundary and account for
 requests and outcomes separately. No browser or restore integration is enabled
-by this policy.
+by this policy. See the internal [exact protected review contract](Browser-Exact-Review.md).
