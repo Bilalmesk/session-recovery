@@ -367,7 +367,7 @@ begin
 end;
 
 
-; Only the account's explicit opt-in for this exact installation is ours.
+// Only the account's explicit opt-in for this exact installation is ours.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunKey, ValueName, Expected, Actual: String;
