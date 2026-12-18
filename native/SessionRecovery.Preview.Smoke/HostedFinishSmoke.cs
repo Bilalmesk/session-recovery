@@ -74,9 +74,22 @@ internal static class HostedFinishSmoke
         throw new TimeoutException(describe is null ? step : step + ": " + describe());
     }
 
-    internal static void Drive(int pid, bool arabic, bool launch)
+    private static void RequireDesktopLab()
     {
-        HostedInstallScope.RequireHost();
+        using var self = Process.GetCurrentProcess();
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        var principal = new System.Security.Principal.WindowsPrincipal(identity);
+        Require(OperatingSystem.IsWindows() && Environment.UserInteractive && self.SessionId != 0 &&
+            Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP") == "1" &&
+            Environment.UserName.StartsWith("srLab", StringComparison.Ordinal) &&
+            !principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator),
+            "Expected interactive standard lab user.");
+    }
+
+    internal static void Drive(int pid, bool arabic, bool launch, bool desktop = false)
+    {
+        if (desktop) RequireDesktopLab();
+        else HostedInstallScope.RequireHost();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&
@@ -147,11 +160,11 @@ internal static class HostedFinishSmoke
         // parsing the .isl files. These are the runtime captions with the
         // accelerator removed, not the literal messages in Default/Arabic.isl.
         var next = arabic ? "التالي" : "Next";
-        const string preview = "Session Recovery Preview";
+        var preview = desktop ? "Session Recovery Desktop Test" : "Session Recovery Preview";
         var welcome = arabic ? $"مرحبا بكم في معالج تثبيت {preview}" : $"Welcome to the {preview} Setup Wizard";
         Click("welcome", welcome, next);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var destination = Path.Combine(local, "Bilalmesk", "Session Recovery Preview");
+        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Desktop Test App" : "Session Recovery Preview");
         Until(process, "installation directory page", () =>
             FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
                 string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
@@ -160,7 +173,7 @@ internal static class HostedFinishSmoke
         var ready = arabic ? "جاهز للتثبيت" : "Ready to Install";
         Click("ready", ready, arabic ? "تثبيت" : "Install");
         var finish = arabic ? "إنهاء" : "Finish";
-        var choice = arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
+        var choice = desktop ? "Launch Session Recovery Desktop Test" : arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
         var finished = arabic ? $"إنهاء معالج تثبيت {preview}" : $"Completing the {preview} Setup Wizard";
         var preparing = arabic ? "التحضير للتثبيت" : "Preparing to Install";
         var cannotContinue = arabic ? "لا يمكن لبرنامج الإعداد المتابعة. يرجى الضغط على \"إلغاء\" للخروج." :
@@ -203,20 +216,115 @@ internal static class HostedFinishSmoke
             Until(process, "checked launch choice", Checked, Describe);
         }
         Require(Checked() == launch, "Incorrect launch choice.");
-        Require(Process.GetProcessesByName("SessionRecovery.Preview").Length == 0,
+        Require(Process.GetProcessesByName(desktop ? "SessionRecovery.DesktopTest" : "SessionRecovery.Preview").Length == 0,
             "Preview started before Finish.");
         using var exitHandle = ObserveExit(process);
         Click("finished", finished, finish);
         VerifyExit(exitHandle, 30000, "Setup wizard");
     }
 
-    internal static void VerifyHome(int pid)
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    // No clipboard contents are logged. Only read after explicit Copy in the disposable session.
+    private static void ReviewReport(Process app)
     {
-        var directory = HostedInstallScope.Require();
+        var root = AutomationElement.FromHandle(app.MainWindowHandle);
+        AutomationElement? Find(string id) => root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        void Click(string id)
+        {
+            Until(app, id, () => Find(id) is { Current.IsEnabled: true });
+            var control = Find(id)!;
+            Require(control.Current.ProcessId == app.Id, "Control owner changed.");
+            ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+        var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Desktop Test Data", "Preferences", "preferences-0001.srp");
+        Require(!File.Exists(preferences), "Expected fresh settings.");
+        Click("DesktopOrganize");
+        Click("PrimaryButton");
+        Until(app, "protected preference saved", () => File.Exists(preferences) &&
+            new FileInfo(preferences).Length > 0 && Find("DesktopOrganize") is { Current.IsEnabled: true });
+        using var ready = new ManualResetEventSlim();
+        System.Windows.Window? fixture = null;
+        var windowThread = new Thread(() =>
+        {
+            fixture = new System.Windows.Window { Width = 320, Height = 140, Title = "Disposable lab window",
+                Content = "Synthetic capture target" };
+            fixture.ContentRendered += (_, _) => ready.Set();
+            fixture.ShowDialog();
+        }) { IsBackground = true };
+        windowThread.SetApartmentState(ApartmentState.STA);
+        windowThread.Start();
+        Require(ready.Wait(15000) && fixture != null, "Lab target did not render.");
+        var fixtureName = Path.GetFileName(Environment.ProcessPath)!;
+        Click("LocalCaptureStart");
+        SelectionItemPattern? fixtureItem = null;
+        Until(app, "owned fixture row", () =>
+        {
+            var choices = Find("LocalCaptureChoices");
+            if (choices is null) return false;
+            foreach (AutomationElement item in choices.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+            {
+                if (!item.Current.Name.Contains(fixtureName, StringComparison.OrdinalIgnoreCase)) continue;
+                for (var target = item; target is not null && !target.Equals(choices);
+                    target = TreeWalker.ControlViewWalker.GetParent(target))
+                    if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object row))
+                    {
+                        fixtureItem = (SelectionItemPattern)row;
+                        return true;
+                    }
+            }
+            return false;
+        });
+        fixtureItem!.Select();
+        Click("LocalCaptureSave");
+        Until(app, "one application saved", () => Find("LocalCaptureStatus")?.Current.Name
+            .Contains("Capture saved · Apps: 1 · Folders: 0") == true);
+        fixture!.Dispatcher.Invoke(() => fixture!.Close());
+        Require(windowThread.Join(5000), "Lab window still open.");
+        uint before = GetClipboardSequenceNumber();
+        Click("LocalDesktopSupportReport");
+        Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });
+        Click("LocalDesktopSupportGenerate");
+        Until(app, "report preview", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: true });
+        var text = Find("LocalDesktopSupportPreview")?.Current.Name?.Replace("\r\n", "\n").TrimEnd() ?? "";
+        Require(text.Contains("Build revision: " + Environment.GetEnvironmentVariable("SR_TEST_REVISION")) &&
+            text.Contains("Latest capture stage (this window): save returned") &&
+            text.Contains("Latest restore stage (this window): not run") &&
+            text.Contains("Visible outcome (your observation): unknown") &&
+            !text.Contains(fixtureName, StringComparison.OrdinalIgnoreCase) && !text.Contains("Disposable lab window") &&
+            !text.Contains("://") && !text.Contains('\\') && text.Length < 1000, "Unexpected report fields.");
+        Console.WriteLine("Fields verified");
+        Require(before == GetClipboardSequenceNumber(), "Clipboard changed before Copy.");
+        Click("LocalDesktopSupportCopy");
+        Until(app, "explicit copy", () => GetClipboardSequenceNumber() != before);
+        bool same = false;
+        var reader = new Thread(() =>
+        {
+            try { same = System.Windows.Clipboard.GetText().Replace("\r\n", "\n").TrimEnd() == text; }
+            catch (ExternalException) { }
+        });
+        reader.SetApartmentState(ApartmentState.STA);
+        reader.Start();
+        Require(reader.Join(5000) && same, "Clipboard does not match preview.");
+        var close = root.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton"),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+        if (close is not null && close.Current.ProcessId == app.Id)
+            ((InvokePattern)close.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
+
+    internal static void VerifyHome(int pid, bool desktop = false)
+    {
+        if (desktop) RequireDesktopLab();
+        var directory = desktop ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Desktop Test App") : HostedInstallScope.Require();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&
-            string.Equals(process.MainModule?.FileName, Path.Combine(directory, "SessionRecovery.Preview.exe"),
+            string.Equals(process.MainModule?.FileName, Path.Combine(directory, desktop ? "SessionRecovery.DesktopTest.exe" : "SessionRecovery.Preview.exe"),
                 StringComparison.OrdinalIgnoreCase), "Wrong launched image.");
         Until(process, "installed preview Home", () =>
         {
@@ -226,10 +334,14 @@ internal static class HostedFinishSmoke
             Require(window.Current.ProcessId == pid, "Wrong Home window.");
             AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            if (desktop)
+                return Find("LocalCaptureStart") is { Current.IsEnabled: true } &&
+                    Find("LocalDesktopSupportReport") is { Current.IsOffscreen: false };
             return Find("RecoveryHomeTitle") is { Current.IsOffscreen: false } &&
                 Find("HomeSampleCount")?.Current.Name.EndsWith(": 4", StringComparison.Ordinal) == true &&
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };
         });
+        if (desktop) ReviewReport(process);
         using var exitHandle = ObserveExit(process);
         Require(process.CloseMainWindow(), "Could not close the installed preview.");
         VerifyExit(exitHandle, 10000, "Installed preview");

@@ -1,0 +1,85 @@
+name: Standard-user Desktop Test lifecycle
+on:
+  pull_request:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/desktop-lab.yml']
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  preference-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.13.11'
+      - shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python3 -m unittest discover -s native/installer -v
+          ./native/Verify-Preview.ps1 -Mode Portable
+
+  desktop-lab:
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/native-desktop-checks'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require the exact main and PR parents and unchanged tree
+        shell: pwsh
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tree = git rev-parse 'HEAD^{tree}'
+          $parents = git show -s --format=%P HEAD
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or
+              $parents -cne "$env:EXPECTED_BASE $env:EXPECTED_HEAD" -or
+              $tree -cne (git rev-parse "$env:EXPECTED_HEAD^{tree}")) {
+            throw "The merge has changed. Refresh against main and rerun."
+          }
+          "Verified merge $env:GITHUB_SHA tree $tree" >> $env:GITHUB_STEP_SUMMARY
+      - name: Parse the standard-user worker and supervisor before building
+        shell: pwsh
+        run: |
+          foreach ($script in 'DesktopLabWorker.ps1','Invoke-DesktopLab.ps1') {
+            $tokens = $null
+            $errors = $null
+            $path = Resolve-Path "native/installer/$script"
+            $null = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "Invalid lab source in $script at line $($errors[0].Extent.StartLineNumber)" }
+          }
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/sr-desktop-dotnet
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.13.11'
+          architecture: x64
+      - name: Compile once and exercise the same installer as a disposable standard user
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tree = git rev-parse 'HEAD^{tree}'
+          . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
+          ./native/installer/Invoke-DesktopLab.ps1 -Installer $setup -Digest $receipt.SetupSha256 -Inventory $manifest -InventoryHash $inventorySha

@@ -85,11 +85,16 @@ $integrationBuild = $env:GITHUB_JOB -ceq 'integration' -and
      ($env:GITHUB_EVENT_NAME -ceq 'pull_request' -and $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
       $env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and $env:GITHUB_BASE_REF -ceq 'main'))
 
+$labBuild = $env:GITHUB_JOB -ceq 'desktop-lab' -and $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+    $env:GITHUB_HEAD_REF -ceq 'codex/native-desktop-checks' -and $env:GITHUB_BASE_REF -ceq 'main' -and
+    $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
+    $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF"
+
 if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or
     [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64 -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
-    (-not $integrationBuild -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
+    (-not $integrationBuild -and -not $labBuild -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
     $env:GITHUB_JOB -cne 'compile-desktop-test' -or
     $env:GITHUB_WORKFLOW_REF -ine 'Bilalmesk/session-recovery/.github/workflows/native-desktop-test-compile.yml@refs/heads/main'))) {
     throw 'This compile-only check requires the approved Session Recovery GitHub-hosted x64 Windows workflow.'

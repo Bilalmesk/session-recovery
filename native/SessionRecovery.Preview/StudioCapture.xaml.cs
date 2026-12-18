@@ -121,23 +121,30 @@ public sealed partial class StudioCapture : UserControl
         {
             var rows = await Task.Run(() => _readHistory(request.Token), request.Token);
             if (!Current(request)) return;
-            History.ItemsSource = rows.Select(row => row.Status == LocalCaptureStatus.Ready && row.CapturedAt is { } date
+            var displayedRows = rows.Select(row => row.Status == LocalCaptureStatus.Ready && row.CapturedAt is { } date
                 ? new CaptureHistoryRow(date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders),
                     row.Id, row.SourceSha256)
                 : new CaptureHistoryRow(L("Capture unavailable", "اللقطة غير متاحة"),
                     L("Kept on this PC. It may be locked or damaged.", "حُفظت على هذا الكمبيوتر. قد تكون مقفلة أو تالفة.")))
                 .ToArray();
+            History.ItemsSource = displayedRows;
             Status.Text = result ?? (rows.Count == 0
                 ? L("No local captures yet. Choose Capture now to get started.",
                     "لا توجد لقطات محلية بعد. اختر «التقاط الآن» للبدء.")
                 : L("These captures stay on this PC and are protected for your Windows account.",
                     "تبقى هذه اللقطات على هذا الكمبيوتر وهي محمية لحسابك في ويندوز."));
+#if SESSION_RECOVERY_DESKTOP_TEST
+            ShowOrganizedRows(displayedRows);
+#endif
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) when (IsStorageError(ex))
         {
             if (!Current(request)) return;
             History.ItemsSource = null;
+#if SESSION_RECOVERY_DESKTOP_TEST
+            _allRows = [];
+#endif
             Status.Text = result is null
                 ? L("Could not read local capture history. No records were changed.",
                     "تعذرت قراءة سجل اللقطات المحلية. لم يتغيّر أي سجل.")
@@ -158,6 +165,9 @@ public sealed partial class StudioCapture : UserControl
     private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_ready) return;
+#if SESSION_RECOVERY_DESKTOP_TEST
+        UpdateOrganizer();
+#endif
         OpenRestore.IsEnabled = _phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
     }
 
