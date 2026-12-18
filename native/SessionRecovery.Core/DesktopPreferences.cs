@@ -7,9 +7,10 @@ namespace SessionRecovery.Core;
 public sealed record DesktopAnnotation(bool Pinned, string Workspace, string Note);
 public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<string, DesktopAnnotation> Items)
 {
+    public string[] Exclusions { get; init; } = [];
     public static DesktopPreferences Fresh() => new(0, 0, new());
     public static string Key(Guid id, string digest) => $"{id:N}-{digest.ToUpperInvariant()}";
-    public DesktopPreferences Edit(int theme, string? key, DesktopAnnotation? annotation)
+    public DesktopPreferences Edit(int theme, string? key, DesktopAnnotation? annotation, string[]? exclusions = null)
     {
         var items = new Dictionary<string, DesktopAnnotation>(Items);
         if (key is not null && annotation is not null)
@@ -17,7 +18,7 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
             if (annotation == new DesktopAnnotation(false, "", "")) items.Remove(key);
             else items[key] = annotation;
         }
-        var next = new DesktopPreferences(checked(Revision + 1), theme, items);
+        var next = new DesktopPreferences(checked(Revision + 1), theme, items) { Exclusions = (exclusions ?? Exclusions).ToArray() };
         next.Validate();
         return next;
     }
@@ -25,6 +26,10 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
     internal void Validate()
     {
         if (Revision is < 1 or > 4096 || Theme is < 0 or > 2 || Items is null || Items.Count > 256)
+            throw new InvalidDataException();
+        if (Exclusions is null || Exclusions.Length > 64 ||
+            Exclusions.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Exclusions.Length ||
+            Exclusions.Any(x => !Valid(x, 1024) || !ValidRule(x)))
             throw new InvalidDataException();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, item) in Items)
@@ -35,6 +40,27 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
                 (item.Workspace.Length != 0 && !names.Add(item.Workspace)))
                 throw new InvalidDataException();
         }
+    }
+
+    private static bool ValidRule(string rule) =>
+        LocalCapturePath.IsLocalSyntax(rule, LocalCaptureTargetKind.Folder) ||
+        (!rule.Contains('\\') && rule.Length > 4 &&
+            LocalCapturePath.IsLocalSyntax(@"C:\" + rule, LocalCaptureTargetKind.Application));
+
+    internal bool Excludes(LocalCaptureTarget target)
+    {
+        const StringComparison match = StringComparison.OrdinalIgnoreCase;
+        foreach (var rule in Exclusions)
+        {
+            if (rule.Contains('\\'))
+            {
+                if (target.Path.Equals(rule, match) ||
+                    target.Path.StartsWith(rule.EndsWith('\\') ? rule : rule + "\\", match)) return true;
+            }
+            else if (target.Kind == LocalCaptureTargetKind.Application &&
+                target.Path[(target.Path.LastIndexOf('\\') + 1)..].Equals(rule, match)) return true;
+        }
+        return false;
     }
 
     private static bool Valid(string? value, int limit) => value is not null && value.Length <= limit &&

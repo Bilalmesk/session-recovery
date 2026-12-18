@@ -196,6 +196,7 @@ public sealed partial class StudioCapture : UserControl
                 LastCaptureStage = CaptureProgress.Empty;
                 Status.Text = L("No eligible desktop apps or local Explorer folders were found.",
                     "لم يُعثر على تطبيقات سطح مكتب مؤهلة أو مجلدات محلية في مستكشف الملفات.");
+                Status.Text += ExcludedSummary(draft);
                 FocusWhenVisible(CaptureNow, Phase.History);
                 return;
             }
@@ -260,7 +261,7 @@ public sealed partial class StudioCapture : UserControl
             if (!Current(request)) return;
             Present(Phase.Review);
             LastCaptureStage = CaptureProgress.SaveFailed;
-            Status.Text = L("Could not save this selection. An item may have changed, or local storage may be unavailable.",
+            Status.Text = L("Could not save this selection. Check exclusions, item availability and local storage.",
                 "تعذّر حفظ هذه العناصر. ربما تغيّر أحدها أو أصبح التخزين المحلي غير متاح.");
             FocusWhenVisible(SaveSelection, Phase.Review);
         }
@@ -287,12 +288,16 @@ public sealed partial class StudioCapture : UserControl
         UpdateReviewStatus();
     }
 
+    private string ExcludedSummary(LocalCaptureDraft? draft) =>
+        draft is { Excluded: > 0 } ? L($" Excluded by settings: {draft.Excluded}", $" تم استثناء {draft.Excluded} حسب الإعدادات") : "";
+
     private void UpdateReviewStatus()
     {
         int count = Choices.SelectedItems.Count;
         SaveSelection.IsEnabled = count != 0;
         Status.Text = (count == 0 ? L("Choose the items to save.", "اختر العناصر التي تريد حفظها.")
             : L($"Selected: {count.ToString(_culture)}", $"العناصر المحددة: {count.ToString(_culture)}")) +
+            ExcludedSummary(_draft) +
             (_draft?.Limited == true ? L(" Some eligible items may be missing.", " قد لا تظهر بعض العناصر المؤهلة.") : "");
     }
 

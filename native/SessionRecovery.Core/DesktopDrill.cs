@@ -2,6 +2,8 @@ namespace SessionRecovery.Core;
 
 public sealed record DesktopDrill(int Checked, int Available, int? Added, int? Removed)
 {
+    public int ExcludedNow { get; init; }
+
     public static DesktopDrill Evaluate(LocalCaptureStore store, Guid id, string digest,
         Guid? olderId, string? olderDigest, CancellationToken token)
     {
@@ -13,7 +15,10 @@ public sealed record DesktopDrill(int Checked, int Available, int? Added, int? R
             if (olderDigest is null || olderId.Value == id) throw new IOException("Invalid comparison.");
             older = store.Read(olderId.Value, olderDigest) ?? throw new IOException("Missing prior capture.");
         }
-        return Probe(current.Targets, older?.Targets, LocalCapturePath.VerifyLocalTarget, token);
+        var report = Probe(current.Targets, older?.Targets, LocalCapturePath.VerifyLocalTarget, token);
+        if (!store.IsDesktopTest) return report;
+        var rules = DesktopPreferenceStore.ForCurrentUser().Read();
+        return report with { ExcludedNow = current.Targets.Count(rules.Excludes) };
     }
 
     internal static DesktopDrill Probe(IReadOnlyList<LocalCaptureTarget> selected,

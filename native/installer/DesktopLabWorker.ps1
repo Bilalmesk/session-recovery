@@ -103,6 +103,9 @@ try {
             Check ($LASTEXITCODE -eq 0) 'installed UI test exit'
             $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
             $checks[$preferences] = Digest $preferences
+            $currentPrefs = Join-Path $data 'Preferences\preferences-0002.srp'
+            $checks[$currentPrefs] = Digest $currentPrefs
+            Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
             Check ($records.Count -eq 2) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
@@ -112,6 +115,8 @@ try {
             }
             Stage 'fresh settings, manual capture and three-minute checkpoint saved'
             Stage 'schedule opt-in, pause, resume and stop verified'
+            Stage 'current availability and privacy drill without launch'
+            Stage 'restore cancelled without launch, confirmed exact target, observed one new fixture window'
             Stage 'diagnostic preview and explicit copy verified'
             Stage 'checked capture UI verified and closed'
         } else {

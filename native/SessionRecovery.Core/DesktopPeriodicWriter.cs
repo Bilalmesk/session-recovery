@@ -55,7 +55,7 @@ internal sealed class DesktopPeriodicWriter(LocalCaptureService service, LocalCa
         { return CheckpointResult.Blocked; }
         var selected = ActiveSelection(approved, draft.Targets);
         if (selected.Length == 0) return CheckpointResult.Unchanged;
-        if (!selected.All(verify) || !allowed()) return CheckpointResult.Blocked;
+        if (!service.AllowedByCurrentRules(selected) || !selected.All(verify) || !allowed()) return CheckpointResult.Blocked;
         token.ThrowIfCancellationRequested();
         return store.SaveDesktopCheckpoint(selected, clock.GetUtcNow(), token);
     }
