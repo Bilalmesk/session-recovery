@@ -163,6 +163,10 @@ internal static partial class HostedFinishSmoke
         Choose("LocalRestoreChoices");
         Until(app,"review includes saved placement",()=>Find("LocalRestoreChoices")?.FindAll(TreeScope.Descendants,
             Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("Window position"))==true);
+        string reviewedWindow = Find("LocalRestoreChoices")!.FindAll(TreeScope.Descendants,Condition.TrueCondition)
+            .Cast<AutomationElement>().Select(node=>node.Current.Name).First(name=>name.Contains("Window position"));
+        bool savedSize=reviewedWindow.Contains(FormattableString.Invariant($"{(int)expectedBounds.Width}×{(int)expectedBounds.Height}"));
+        bool savedOrigin=reviewedWindow.Contains(FormattableString.Invariant($"({(int)expectedBounds.Left},{(int)expectedBounds.Top})"));
         void Review()
         {
             Click("LocalRestoreNext");
@@ -214,6 +218,12 @@ internal static partial class HostedFinishSmoke
         {
             // Bounded flags for the synthetic window only. Never log OS or user text.
             Console.WriteLine($"W02 LayoutMismatch {differences}");
+            Console.WriteLine($"W02 CapturedShape {(savedSize?1:0)+(savedOrigin?2:0)}");
+            var observedStatus=Find("LocalRestoreStatus")?.Current.Name??"";
+            int code=Enumerable.Range(1,15).FirstOrDefault(i=>observedStatus.Contains(FormattableString.Invariant($"[L{i:D2}]")));
+            Console.WriteLine($"W02 PlacementStatus {code}");
+            var finalBox=AutomationElement.FromHandle(reopened.MainWindowHandle).Current.BoundingRectangle;
+            Console.WriteLine($"W02 DefaultSize {(Math.Abs(finalBox.Width-320)<9 && Math.Abs(finalBox.Height-140)<9?1:0)}");
             if(!reopened.HasExited) reopened.CloseMainWindow();
             if(!undoFixture.HasExited) undoFixture.CloseMainWindow();
             throw;

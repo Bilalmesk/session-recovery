@@ -20,6 +20,7 @@ public sealed record ApprovedRestoreResult(ApprovedRestoreStatus Status, int Ack
     int? UncertainIndex = null)
 {
     public int AlreadyOpen { get; init; }
+    public int LayoutStatus { get; init; }
 }
 
 /// <summary>Manual launch only for the Preview's own protected local-capture store.</summary>

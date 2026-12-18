@@ -5,6 +5,7 @@ namespace SessionRecovery.Core;
 internal interface IRequestedWindow : IDisposable
 {
     bool HasWindow();
+    int LayoutStatus => 0;
 }
 
 // This observation belongs only to the completed request. No identifiers or titles escape.
@@ -49,6 +50,7 @@ public sealed partial class ApprovedRestorePlan
                     await Task.Delay(150, token).ConfigureAwait(false);
                 }
                 while (elapsed.Elapsed < TimeSpan.FromSeconds(6));
+                result=result with { LayoutStatus=windows.Max(window=>window.LayoutStatus) };
                 return new(result, apps, windows.Count == apps ? count : null)
                 {
                     SeenIndices=indices.Where((_,i)=>seen[i]).ToArray(),

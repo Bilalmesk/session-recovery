@@ -237,10 +237,11 @@ internal static class WindowsApprovedRestore
 
     private sealed class RequestedWindow(Process process, string expected, WindowBox? saved) : IRequestedWindow
     {
+        public int LayoutStatus { get; private set; }
         public bool HasWindow()
         {
             if (!WindowsLocalCapture.HasRequestedWindow(process, expected)) return false;
-            if (saved != null) WindowRecovery.Apply(process,saved);
+            if (saved != null) LayoutStatus=WindowRecovery.Apply(process,saved);
             return true;
         }
         public void Dispose() => process.Dispose();

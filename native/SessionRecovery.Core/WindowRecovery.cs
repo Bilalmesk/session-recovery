@@ -71,17 +71,17 @@ internal static class WindowRecovery
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window,nint after,int left,int top,int width,int height,uint flags);
 
-    internal static void Apply(Process process, WindowBox saved)
+    internal static int Apply(Process process, WindowBox saved)
     {
-        if (!saved.Valid || process.HasExited) return;
+        if (!saved.Valid || process.HasExited) return 2;
         nint window = process.MainWindowHandle;
-        if (window == 0 || GetWindowThreadProcessId(window, out uint pid) == 0 || pid != (uint)process.Id) return;
+        if (window == 0 || GetWindowThreadProcessId(window, out uint pid) == 0 || pid != (uint)process.Id) return 3;
         var r = new Rect { Left = saved.X, Top = saved.Y, Right = saved.X + saved.Width, Bottom = saved.Y + saved.Height };
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfoW(MonitorFromRect(ref r, 2), ref info)) return;
+        if (!GetMonitorInfoW(MonitorFromRect(ref r, 2), ref info)) return 4;
         int left = info.Display.Left, top = info.Display.Top;
         int w = info.Work.Right - info.Work.Left, h = info.Work.Bottom - info.Work.Top;
-        if (w < 100 || h < 100) return;
+        if (w < 100 || h < 100) return 5;
         var box = saved.Fit(left, top, left+w, top+h);
         var place = new Placement { Length = Marshal.SizeOf<Placement>(), Show = box.Maximized ? 3 : 4,
             MinX = -1, MinY = -1, MaxX = -1, MaxY = -1,
@@ -90,22 +90,37 @@ internal static class WindowRecovery
         // Use screen coordinates for a normal window and workspace coordinates for maximize.
         int x=box.X+info.Work.Left-left, y=box.Y+info.Work.Top-top;
         const uint noZOrder=4, noActivate=16, asyncPosition=0x4000;
+        int status=6;
         for(int attempt=0;attempt<6;attempt++)
         {
-            Thread.Sleep(attempt==0?250:160);
+            Thread.Sleep(attempt==0?300:180);
             process.Refresh();
             if (process.HasExited || process.MainWindowHandle!=window ||
-                GetWindowThreadProcessId(window,out uint actual)==0 || actual!=pid) return;
+                GetWindowThreadProcessId(window,out uint actual)==0 || actual!=pid) return 7;
             if (box.Maximized)
             {
-                if (Capture(window)==box) return;
-                _=SetWindowPlacement(window,ref place);
+                if (Capture(window)==box) return 1;
+                status=SetWindowPlacement(window,ref place)?8:9;
                 continue;
             }
-            if(attempt>0 && GetWindowRect(window,out var readback) &&
-                readback.Left==x && readback.Top==y && readback.Right-x==box.Width && readback.Bottom-y==box.Height)
-                return;
-            _=SetWindowPos(window,0,x,y,box.Width,box.Height,noZOrder|noActivate|asyncPosition);
+            if (GetWindowRect(window,out var bounds) && bounds.Left==x && bounds.Top==y &&
+                bounds.Right-x==box.Width && bounds.Bottom-y==box.Height) return box==saved?1:10;
+            if (attempt==5) break;
+            if (attempt==0)
+            {
+                status=SetWindowPos(window,0,x,y,box.Width,box.Height,noZOrder|noActivate|asyncPosition)?11:12;
+                continue;
+            }
+            // Some windows ignore queued positioning requests at startup. Bound
+            // the synchronous call and never look up a replacement window by name.
+            var move=Task.Run(() =>
+            {
+                if (GetWindowThreadProcessId(window,out uint owner)==0 || owner!=pid || process.HasExited) return false;
+                return SetWindowPos(window,0,x,y,box.Width,box.Height,noZOrder|noActivate);
+            });
+            if(!move.Wait(750)) return 13;
+            status=move.Result?14:15;
         }
+        return status;
     }
 }

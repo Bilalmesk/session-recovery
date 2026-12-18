@@ -11,7 +11,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
     internal string[] Lines => Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries);
     [JsonIgnore] public string Summary => string.Join(" · ",new[] {
         Unsaved ? "Possible unsaved work" : null,
-        Position == null ? null : Position.Maximized ? "Maximized" : "Window position",
+        Position == null ? null : Position.Maximized ? "Maximized" : FormattableString.Invariant($"Window position ({Position.X},{Position.Y}) {Position.Width}×{Position.Height}"),
         Browser switch { 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
         Resources.Length == 0 ? null : $"{Lines.Length} {(Browser == 0 ? "local items" : "web pages")}",
         Seconds > 0 ? $"Estimated resume at {Seconds}s" : null }.OfType<string>());

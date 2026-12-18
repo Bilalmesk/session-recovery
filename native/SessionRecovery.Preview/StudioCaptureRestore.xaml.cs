@@ -267,6 +267,10 @@ public sealed partial class StudioCaptureRestore : UserControl
                     $"Windows acknowledged {completed.Result.AcknowledgedRequests} requests. App windows observed: {count}/{total}. Files and folders unverified.",
                     $"أكّد ويندوز استلام {completed.Result.AcknowledgedRequests} من الطلبات. نوافذ التطبيقات المرصودة: {count}/{total}. لم يتم التحقق من الملفات والمجلدات.");
             }
+            if (completed.Result.LayoutStatus>0)
+                RestoreStatus.Text+=completed.Result.LayoutStatus==1 ? L(" Layout verified [L01]"," تم التحقق من التخطيط [L01]") :
+                    completed.Result.LayoutStatus==10 ? L(" Layout fitted to display [L10]"," تم ضبط التخطيط [L10]") :
+                    FormattableString.Invariant($" Layout unverified [L{completed.Result.LayoutStatus:D2}]");
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
         catch (Exception error) when (IsLocalError(error) || error is OperationCanceledException)
