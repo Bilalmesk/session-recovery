@@ -35,6 +35,7 @@ public sealed partial class StudioCapture
         Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
+        Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
     }
 
@@ -50,7 +51,8 @@ public sealed partial class StudioCapture
                 if (choice == 2 && MayReviewDesktopReport && !_editing && _desktopSupportDialog is null)
                     CaptureClicked(this, null!);
                 if (choice == 3) TogglePause();
-                if (choice == 5 && _preferences?.Protection.Changes == true) _ = SaveBackgroundAsync();
+                if (choice == 5 && _preferences?.Protection.HibernateGuard == true) _ = HibernateAsync(false);
+                if (choice == 6) _ = HibernateAsync(true);
             }, () => _preferences?.Protection.Paused(DateTimeOffset.UtcNow) == true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _tray = null; }
@@ -242,6 +244,7 @@ public sealed partial class StudioCapture
             panel.Children.Add(ReportText(L("Smart and Captured read supported regular browser session files for running browsers. Queries and fragments are removed. Native delegates to the browser and cannot use site rules. Saved file and tab lists can be stale.",
                 "تُقرأ الجلسات العادية للمتصفحات قيد التشغيل. قد تكون بيانات الملفات والصفحات قديمة.")));
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
+            var guard = Option("HibernateGuard", L("Save and pin a checkpoint before hibernating", "حفظ نقطة قبل الإسبات وتثبيتها"),policy.HibernateGuard);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
             var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
             keep.SelectedIndex = Array.IndexOf(Limits, policy.Keep);
@@ -257,6 +260,7 @@ public sealed partial class StudioCapture
             {
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
+                HibernateGuard = guard.IsChecked == true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),

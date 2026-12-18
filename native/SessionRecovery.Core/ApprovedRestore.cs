@@ -204,6 +204,7 @@ public sealed partial class ApprovedRestorePlan
     private readonly ApprovedRestore engine;
     private Approval? approved;
     internal Guid SnapshotId { get; }
+    public Guid SnapshotIdForReview => SnapshotId;
     internal string SourceSha256 { get; }
     internal IReadOnlyList<Binding> Bindings { get; }
     public string ReviewId { get; }

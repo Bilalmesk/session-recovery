@@ -32,6 +32,25 @@ public sealed class LocalCaptureDraft
         Limited = limited;
     }
 
+    public string[] PrivacySuggestions()
+    {
+        string[] terms=["password","vault","authenticator","keepass","bitwarden","bank","paypal","wallet","mail","outlook","proton","whatsapp","telegram","signal","discord","slack","health","medical","facebook","instagram"];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in Targets)
+        {
+            if (target.Kind != LocalCaptureTargetKind.Application) continue;
+            var app=BrowserProfiles.Leaf(target.Path);
+            if (terms.Any(t=>app.Contains(t,StringComparison.OrdinalIgnoreCase))) names.Add(app);
+            if (target.Context is {Browser:>0} details)
+                foreach (var line in details.Lines)
+                {
+                    string host=new Uri(line.Split('\t')[1]).IdnHost;
+                    if (terms.Any(t=>host.Contains(t,StringComparison.OrdinalIgnoreCase))) names.Add(host);
+                }
+        }
+        return names.Take(60).ToArray();
+    }
+
     private static string Label(LocalCaptureTarget target, int index)
     {
         var leaf = target.Path.Length == 3 ? target.Path : target.Path[(target.Path.LastIndexOf('\\') + 1)..];

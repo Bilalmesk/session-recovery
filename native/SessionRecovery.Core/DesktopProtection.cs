@@ -8,6 +8,7 @@ public sealed record DesktopProtection
     public int Browser { get; init; }
     public string[] BlockedSites { get; init; } = [];
     public bool Enabled { get; init; }
+    public bool HibernateGuard { get; init; }
     public bool Changes { get; init; } = true;
     public bool Tray { get; init; }
     public bool OfferLatest { get; init; } = true;
@@ -88,7 +89,7 @@ public sealed partial class LocalCaptureStore
             records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture());
     }
 
-    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token)
+    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false)
     {
         var store = OpenProfile(CaptureDataProfile.DesktopTest);
         using var held = store.CreateCheckpointWriteLease().TryAcquire(token);
@@ -97,13 +98,26 @@ public sealed partial class LocalCaptureStore
         var prefs = settings.Read();
         var policy = prefs.Protection;
         var now = DateTimeOffset.UtcNow;
-        if ((safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
+        if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
             return CheckpointResult.Blocked;
         var service = LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest);
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);
         if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
         if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture())
             return CheckpointResult.Blocked;
+        if (hibernate)
+        {
+            var checkpoint = store.Save(current.Targets,now,token);
+            if (store.Read(checkpoint.Id,checkpoint.SourceSha256) == null) return CheckpointResult.Unknown;
+            string key = DesktopPreferences.Key(checkpoint.Id,checkpoint.SourceSha256);
+            var next = prefs.Edit(prefs.Theme,key,new DesktopAnnotation(true,"","Hibernate checkpoint"));
+            var automatic = new[]{key}.Concat(prefs.SleepKeys).Distinct().ToArray();
+            foreach (var previous in automatic.Skip(3))
+                if (next.Items.GetValueOrDefault(previous) == new DesktopAnnotation(true,"","Hibernate checkpoint"))
+                    next.Items.Remove(previous);
+            settings.Write(next with {SleepKeys=automatic.Take(3).ToArray()});
+            return CheckpointResult.Saved;
+        }
         if (safety)
         {
             var saved = store.Save(current.Targets, now, token);

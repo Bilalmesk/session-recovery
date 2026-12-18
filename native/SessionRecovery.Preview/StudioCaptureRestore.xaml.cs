@@ -220,6 +220,17 @@ public sealed partial class StudioCaptureRestore : UserControl
                 var evidence = observe
                     ? await plan.ExecuteAndObserveAsync(ticket, work.Token).ConfigureAwait(false)
                     : new WindowObservation(plan.Execute(ticket, work.Token), 0, null);
+                if (observe)
+                {
+                    string? undo = null;
+                    try
+                    {
+                        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+                        if (prefs.Protection.BeforeRestore) undo = prefs.UndoKey;
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { }
+                    LocalCaptureStore.SaveOutcome(plan.SnapshotIdForReview,evidence,undo);
+                }
                 return (evidence.Result, Prior: plan.ReadPriorOutcomes(), evidence.Applications, evidence.Observed);
             });
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;

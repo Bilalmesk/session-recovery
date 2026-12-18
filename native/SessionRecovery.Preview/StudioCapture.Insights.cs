@@ -1,0 +1,132 @@
+#if SESSION_RECOVERY_DESKTOP_TEST
+using System.Diagnostics;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using SessionRecovery.Core;
+
+namespace SessionRecovery.Preview;
+
+public sealed partial class StudioCapture
+{
+    private async Task HibernateAsync(bool requested)
+    {
+        if (_protecting || !MayReviewDesktopReport || _editing || _desktopSupportDialog != null ||
+            XamlRoot is not { } root) return;
+        if (_preferences?.Protection.HibernateGuard != true)
+        {
+            if (requested) Status.Text = L("Enable hibernate checkpoints in Protection first.", "فعّل نقاط الإسبات في الحماية أولًا.");
+            return;
+        }
+        _protecting = true;
+        try
+        {
+            if (requested)
+            {
+                var dialog = new ContentDialog { XamlRoot=root,Title=L("Hibernate this computer?","إسبات هذا الكمبيوتر؟"),
+                    Content=ReportText(L("Save your work first. Studio will save the eligible workspace, verify it, then request hibernation. An empty or failed capture cancels the request.",
+                        "احفظ عملك أولاً. سيطلب التطبيق الإسبات فقط بعد حفظ لقطة والتحقق منها.")),
+                    PrimaryButtonText=L("Save and hibernate","حفظ وإسبات"),CloseButtonText=L("Cancel","إلغاء"),
+                    DefaultButton=ContentDialogButton.Close };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport) return;
+            }
+            var result = await Task.Run(()=>LocalCaptureStore.ProtectWorkspaceAsync(false,_windowToken,true));
+            if (result != CheckpointResult.Saved) throw new IOException();
+            if (!MayReviewDesktopReport) return;
+            await RefreshHistoryAsync(L("Hibernate checkpoint verified.","تم التحقق من نقطة الإسبات."));
+            if (!requested || !MayReviewDesktopReport) return;
+            using var command = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"))
+                { UseShellExecute=false, CreateNoWindow=true, Arguments="/h" }) ?? throw new IOException();
+            await command.WaitForExitAsync(_windowToken);
+            if (command.ExitCode != 0) throw new IOException();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { if (MayReviewDesktopReport) Status.Text = L("Hibernate checkpoint or sleep request unavailable [H01]", "فشل الحفظ أو الإسبات [H01]"); }
+        finally { _protecting=false; }
+    }
+
+    private async void InsightsClicked(object sender,RoutedEventArgs args)
+    {
+        if (_editing || !MayReviewDesktopReport || XamlRoot is not { } root) return;
+        _editing=true;
+        try
+        {
+            var store = LocalCaptureStore.OpenProfile(_profile);
+            var report = await Task.Run(()=>store.Overview(_windowToken),_windowToken);
+            if (!MayReviewDesktopReport) return;
+            var panel = new StackPanel {Spacing=9};
+            void Line(string text) => panel.Children.Add(ReportText(text));
+            var grade = report.Score switch { >=90=>"Excellent", >=75=>"Good", >=55=>"Fair", >=30=>"Poor", _=>"Critical" };
+            Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100"));
+            foreach (var issue in report.Findings) Line("• "+issue);
+            Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
+            Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
+            var newest = _allRows.FirstOrDefault(row=>row.CanRestore);
+            if (newest?.Digest is { } digest)
+            {
+                var check = await Task.Run(()=>DesktopDrill.Evaluate(store,newest.Id,digest,null,null,_windowToken),_windowToken);
+                Line($"Newest readable capture · {check.Available}/{check.Checked} targets available · {check.ExcludedNow} now excluded · no launches");
+            }
+            var scan = new Button {Content=L("Scan for privacy suggestions","فحص اقتراحات الخصوصية")};
+            panel.Children.Add(scan);
+            var suggestions = new StackPanel { Spacing=4 };
+            panel.Children.Add(suggestions);
+            scan.Click += async (_,_) =>
+            {
+                scan.IsEnabled=false;
+                try
+                {
+                    var draft = await LocalCaptureService.OpenProfile(_profile).DiscoverAsync(_windowToken);
+                    var candidates = draft.PrivacySuggestions();
+                    suggestions.Children.Add(ReportText($"{candidates.Length} possible exclusions. Select only those you want to exclude."));
+                    foreach (var rule in candidates)
+                        suggestions.Children.Add(new CheckBox {Content=rule,IsChecked=false});
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { suggestions.Children.Add(ReportText("Privacy scan unavailable [P01]")); }
+            };
+            Line(L("Restore history","سجل الاستعادة"));
+            string? undo=null;
+            var dialog = new ContentDialog { XamlRoot=root, Title=L("Diagnostics","التشخيص"),
+                Content=new ScrollViewer {Content=panel,MaxHeight=430}, CloseButtonText=L("Close","إغلاق"),
+                PrimaryButtonText=L("Apply exclusions","تطبيق الاستثناءات"),DefaultButton=ContentDialogButton.Close };
+            foreach (var outcome in report.History)
+            {
+                string observed = outcome.Visible is int seen ? $"{seen}/{outcome.Applications}" : "unknown";
+                Line($"{outcome.Time.ToLocalTime():g} · {outcome.Status} · Requested {outcome.Requested} · Windows seen {observed} · Already open {outcome.AlreadyOpen}");
+                if (outcome.Undo is not { } key || !_allRows.Any(r=>RowKey(r)==key)) continue;
+                var button=new Button {Content=L("Review this undo checkpoint","مراجعة نقطة التراجع")};
+                button.Click+=(_,_)=>{undo=key;dialog.Hide();};
+                panel.Children.Add(button);
+            }
+            if (report.History.Length==0) Line(L("No recorded restores yet.","لا استعادة مسجلة بعد."));
+            Line(L("System events · 30 days","أحداث النظام · ٣٠ يومًا"));
+            if (report.BeforeRestart is { } before) Line($"Last readable capture before the restart event · {before.ToLocalTime():g}");
+            if (report.Events == null) Line("Event log unavailable [D02]");
+            else foreach (var change in report.Events) Line($"{change.Time.ToLocalTime():g} · {change.Meaning} · {change.Code}");
+            Line($"Session Recovery · {typeof(StudioCapture).Assembly.GetName().Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+            Line("Local profile. No automatic sharing. A window observation does not verify unsaved work.");
+            var result=await dialog.ShowAsync();
+            if (!MayReviewDesktopReport) return;
+            if (undo != null && _allRows.FirstOrDefault(r=>RowKey(r)==undo) is {Digest:{ } hash} row)
+            {
+                Present(Phase.Restoring);
+                await RestoreSurface.EnterAsync(_culture,_profile,row.Id,hash,_windowToken);
+            }
+            else if (result == ContentDialogResult.Primary && _preferences is { } prefs)
+            {
+                var selected=suggestions.Children.OfType<CheckBox>().Where(c=>c.IsChecked==true).Select(c=>(string)c.Content).ToArray();
+                if (selected.Length==0) return;
+                var next=prefs.Edit(prefs.Theme,null,null,prefs.Exclusions.Union(selected.Where(s=>s.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)),StringComparer.OrdinalIgnoreCase).ToArray());
+                next=next with {Protection=prefs.Protection with {BlockedSites=prefs.Protection.BlockedSites.Union(
+                    selected.Where(s=>!s.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)),StringComparer.OrdinalIgnoreCase).ToArray()}};
+                using var lease=store.CreateCheckpointWriteLease().TryAcquire() ?? throw new IOException();
+                DesktopPreferenceStore.ForCurrentUser().Write(next);
+                _preferences=next;
+                Status.Text=L("Exclusions saved.","تم حفظ الاستثناءات.");
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        { if (MayReviewDesktopReport) Status.Text=L("Diagnostics unavailable [D03]","التشخيص غير متاح [D03]"); }
+        finally { _editing=false; }
+    }
+}
+#endif
