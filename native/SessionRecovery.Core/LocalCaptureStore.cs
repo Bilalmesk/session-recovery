@@ -7,6 +7,7 @@ namespace SessionRecovery.Core;
 public enum LocalCaptureTargetKind { Application, Folder }
 public sealed record LocalCaptureTarget(LocalCaptureTargetKind Kind, string Path)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppContextData? Context { get; init; }
     // Record diagnostics must not inadvertently print user paths.
     public override string ToString() => Kind.ToString();
@@ -99,7 +100,8 @@ public sealed partial class LocalCaptureStore
     private readonly string? automaticScope;
     private readonly Func<byte[], byte[]> seal;
     private readonly Func<byte[], byte[]?> open;
-    private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets, bool Imported = false);
+    private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Imported = false);
     private enum WriterIntent { Manual, Automatic, DesktopPeriodic }
 
     internal readonly record struct AutomaticCaptureProof(Guid CaptureId, string SourceSha256);
