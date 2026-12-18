@@ -149,6 +149,23 @@ internal static class BrowserTabReviewSessionContracts
         finally { fixture.BeforeRead = null; closing.Release.Set(); }
         check(!await onClose.WaitAsync(TestLimit) && session.View.Phase == BrowserTabPanelPhase.Closed &&
             !session.View.ReadInFlight, "disposed view cannot republish or retain pending read results");
+
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+        {
+            using var disk = new ScratchCopies();
+            using var publisher = fixture.OpenScratchPublisher(disk.DirectoryPath);
+            var saved = publisher.Publish(
+                """[{"Window":2,"Tab":5,"Pinned":false,"Url":"https://publisher.test/Synthetic"}]"""u8,
+                new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.Zero));
+            check(saved.Status == BrowserCapturePublicationStatus.Published && saved.Receipt is not null,
+                "an exact, protected, app-owned synthetic producer supplies a process-local receipt");
+            var owned = saved.Receipt!;
+            using var panel = new BrowserTabReviewSession(publisher.OpenReview(owned)!);
+            check(panel.SetAdmittedSource(owned.Source) && await panel.LoadAsync() &&
+                await panel.ReviewAsync([panel.View.Rows.Single()]) && panel.View.Phase == BrowserTabPanelPhase.Reviewed &&
+                panel.TryGetExactLocation(panel.View.Rows.Single(), out var take) && take == "https://publisher.test/Synthetic",
+                "owned publisher receipt reaches the existing selection-generation review via exact protected readback");
+        }
     }
 
     private sealed class ReadPause : IDisposable
@@ -191,22 +208,29 @@ internal static class BrowserTabReviewSessionContracts
                 Scope = purpose, CaptureId = capture, SourceScopeId = scope, CapturedAt = at.ToString("O"),
                 Tabs = tabs.Select(x => new { x.Window, x.Tab, x.Pinned, x.Url }).ToArray()
             });
-            var frame = new byte[24 + 28 + plain.Length + 32];
-            try
-            {
-                "SRSE\r\n\u001a\n"u8.CopyTo(frame);
-                BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(8), 2);
-                BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(10), 24);
-                BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(12), 1);
-                BinaryPrimitives.WriteUInt64LittleEndian(frame.AsSpan(16), (ulong)plain.Length + 28);
-                RandomNumberGenerator.Fill(frame.AsSpan(24, 12));
-                crypto.Encrypt(frame.AsSpan(24, 12), plain, frame.AsSpan(52, plain.Length), frame.AsSpan(36, 16));
-                SHA256.HashData(frame.AsSpan(0, frame.Length - 32), frame.AsSpan(frame.Length - 32));
-            }
+            byte[] frame;
+            try { frame = SealFixture(plain); }
             finally { CryptographicOperations.ZeroMemory(plain); }
             BrowserTabSource source = new(capture, scope, at, Convert.ToHexStringLower(SHA256.HashData(frame)));
             current[source] = original[source] = frame;
             return source;
+        }
+
+        internal BrowserCapturePublisher OpenScratchPublisher(string directory) =>
+            BrowserCapturePublisher.ForContracts(directory, SealFixture, Open);
+
+        private byte[] SealFixture(byte[] plain)
+        {
+            var frame = new byte[24 + 28 + plain.Length + 32];
+            "SRSE\r\n\u001a\n"u8.CopyTo(frame);
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(8), 2);
+            BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(10), 24);
+            BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(12), 1);
+            BinaryPrimitives.WriteUInt64LittleEndian(frame.AsSpan(16), (ulong)plain.Length + 28);
+            RandomNumberGenerator.Fill(frame.AsSpan(24, 12));
+            crypto.Encrypt(frame.AsSpan(24, 12), plain, frame.AsSpan(52, plain.Length), frame.AsSpan(36, 16));
+            SHA256.HashData(frame.AsSpan(0, frame.Length - 32), frame.AsSpan(frame.Length - 32));
+            return frame;
         }
 
         internal void Replace(BrowserTabSource a, BrowserTabSource b) => current[a] = original[b];

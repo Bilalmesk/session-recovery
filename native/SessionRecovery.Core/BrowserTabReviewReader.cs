@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using static SessionRecovery.Core.BrowserTabCaptureFormat;
 
 namespace SessionRecovery.Core;
 
@@ -41,47 +41,44 @@ internal sealed class BrowserTabSelection(BrowserTabChoice[] choices)
 /// <summary>Read-only exact review of caller-admitted protected browser data; no discovery, writes or host wiring.</summary>
 internal sealed class BrowserTabReviewReader
 {
-    private const string ProtectedPurpose = "SessionRecovery.Preview.BrowserTabs.v1";
-    private const int MaxBytes = 2 * 1024 * 1024;
-    private const int MaxTabs = 256;
     private const int MaxSelected = 32;
 
     private sealed record ProtectedRecord(string Scope, Guid CaptureId, Guid SourceScopeId,
-        JsonElement CapturedAt, ProtectedTab?[]? Tabs);
-    private sealed record ProtectedTab(int Window, int Tab, bool Pinned, string? Url);
+        JsonElement CapturedAt, ProtectedBrowserTab?[]? Tabs);
     private readonly record struct ReadResult(BrowserTabReviewStatus Status, BrowserTabChoice[]? Choices = null);
-
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        AllowDuplicateProperties = false,
-        RespectRequiredConstructorParameters = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        MaxDepth = 8
-    };
 
     private readonly object issuer = new();
     private readonly Func<BrowserTabSource, CancellationToken, ReadOnlyMemory<byte>?> read;
     private readonly Func<ReadOnlyMemory<byte>, byte[]?> unprotect;
+    private readonly Func<BrowserTabSource, bool>? ownsAtHandoff;
 
-    internal BrowserTabReviewReader(Func<BrowserTabSource, CancellationToken, ReadOnlyMemory<byte>?> readAdmitted)
-        : this(readAdmitted, frame => SnapshotEnvelopeV2.Open(frame, out var clear) == EnvelopeStatus.Opened ? clear : null)
+    internal BrowserTabReviewReader(Func<BrowserTabSource, CancellationToken, ReadOnlyMemory<byte>?> readAdmitted,
+        Func<BrowserTabSource, bool>? ownsAtHandoff = null)
+        : this(readAdmitted, frame => SnapshotEnvelopeV2.Open(frame, out var clear) == EnvelopeStatus.Opened ? clear : null,
+            ownsAtHandoff)
     { }
 
     private BrowserTabReviewReader(Func<BrowserTabSource, CancellationToken, ReadOnlyMemory<byte>?> readAdmitted,
-        Func<ReadOnlyMemory<byte>, byte[]?> openOwnedBuffer) =>
-        (read, unprotect) = (readAdmitted ?? throw new ArgumentNullException(nameof(readAdmitted)), openOwnedBuffer);
+        Func<ReadOnlyMemory<byte>, byte[]?> openOwnedBuffer, Func<BrowserTabSource, bool>? ownsAtHandoff) =>
+        (read, unprotect, this.ownsAtHandoff) = (readAdmitted ?? throw new ArgumentNullException(nameof(readAdmitted)),
+            openOwnedBuffer, ownsAtHandoff);
 
     internal static BrowserTabReviewReader ForContracts(
         Func<BrowserTabSource, CancellationToken, ReadOnlyMemory<byte>?> readAdmitted,
-        Func<ReadOnlyMemory<byte>, byte[]?> openOwnedBuffer) => new(readAdmitted, openOwnedBuffer);
+        Func<ReadOnlyMemory<byte>, byte[]?> openOwnedBuffer, Func<BrowserTabSource, bool>? ownsAtHandoff = null) =>
+        new(readAdmitted, openOwnedBuffer, ownsAtHandoff);
 
     internal BrowserTabPreviewResult Preview(BrowserTabSource source, CancellationToken token = default)
     {
         var current = ReadExact(source, token);
-        token.ThrowIfCancellationRequested();
-        return current.Choices is { } choices
+        BrowserTabPreviewResult observed = current.Choices is { } choices
             ? new(BrowserTabReviewStatus.Available, new(issuer, source, choices))
             : new(current.Status);
+        token.ThrowIfCancellationRequested();
+        // Use live ownership at the result handoff, not at the earlier byte
+        // read. Protected opening and parsing must never hold the owner lock.
+        return observed.Preview is not null && ownsAtHandoff?.Invoke(source) == false
+            ? new(BrowserTabReviewStatus.Unavailable) : observed;
     }
 
     internal BrowserTabSelectionResult RevalidateSelection(BrowserTabPreview? prior,
@@ -118,9 +115,10 @@ internal sealed class BrowserTabReviewReader
             if (!SameChoice(prior.Choices[i], rows[i])) return new(BrowserTabReviewStatus.SourceChanged);
         }
 
-        var result = indexes.Select(index => rows[index]).ToArray();
+        var result = new BrowserTabSelection(indexes.Select(index => rows[index]).ToArray());
         token.ThrowIfCancellationRequested();
-        return new(BrowserTabReviewStatus.Available, new(result));
+        return ownsAtHandoff?.Invoke(prior.Source) == false ? new(BrowserTabReviewStatus.Unavailable) :
+            new(BrowserTabReviewStatus.Available, result);
     }
 
     private ReadResult ReadExact(BrowserTabSource source, CancellationToken token)
@@ -157,20 +155,8 @@ internal sealed class BrowserTabReviewReader
             var record = JsonSerializer.Deserialize<ProtectedRecord>(clear, Json);
             if (record is null || record.Scope != ProtectedPurpose || record.CaptureId != source.CaptureId ||
                 record.SourceScopeId != source.SourceScopeId || !SameExplicitUtc(record.CapturedAt, source.CapturedAtUtc) ||
-                record.Tabs is not { Length: <= MaxTabs } tabs)
+                ProjectRetained(record.Tabs, token) is not { } rows)
                 return unavailable;
-
-            var rows = new BrowserTabChoice[tabs.Length];
-            var coordinates = new HashSet<(int Window, int Tab)>();
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                if (tabs[i] is not { Window: >= 1 and <= 128, Tab: >= 1 and <= 4096, Url: { } location } tab ||
-                    !coordinates.Add((tab.Window, tab.Tab)) || !BrowserSessionUrl.TryProject(location, out var projected) ||
-                    !string.Equals(location, projected, StringComparison.Ordinal))
-                    return unavailable; // Do not repair, redact again, or offer a partial record.
-                rows[i] = new(tab.Window, tab.Tab, tab.Pinned, projected);
-            }
 
             token.ThrowIfCancellationRequested();
             return new(BrowserTabReviewStatus.Available, rows);
@@ -199,7 +185,4 @@ internal sealed class BrowserTabReviewReader
         return input.TryGetDateTimeOffset(out var actual) && actual.Offset == TimeSpan.Zero && actual == expected;
     }
 
-    private static bool SameChoice(BrowserTabChoice a, BrowserTabChoice b) =>
-        a.Window == b.Window && a.Tab == b.Tab && a.Pinned == b.Pinned &&
-        string.Equals(a.ExactUrlForReview(), b.ExactUrlForReview(), StringComparison.Ordinal);
 }
