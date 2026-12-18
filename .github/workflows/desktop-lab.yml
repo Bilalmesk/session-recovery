@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy')
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -83,3 +83,26 @@ jobs:
           $tree = git rev-parse 'HEAD^{tree}'
           . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
           ./native/installer/Invoke-DesktopLab.ps1 -Installer $setup -Digest $receipt.SetupSha256 -Inventory $manifest -InventoryHash $inventorySha
+          # A bounded, copyable report about the synthetic job only. No harness or user text.
+          if ($receipt.OutputAssemblyVersion -notmatch '^\d+(\.\d+){2,3}$' -or
+              $receipt.SetupSha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Unexpected receipt metadata." }
+          @(
+            '### Session Recovery | hosted desktop test'
+            '~~~text'
+            "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
+            "Windows x64 build $([Environment]::OSVersion.Version.Build)"
+            "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+            '01 Standard user, clean install, payload hashes matched'
+            '02 Silent install and unchecked Finish, no launch observed'
+            '03 Checked Finish, one installed application launch'
+            '04 App exclusion removed the fixture from review, clearing it restored eligibility'
+            '05 Manual save and three-minute save observed, pause, resume and stop controls exercised'
+            '06 Availability drill and restore cancellation, no launch observed'
+            '07 Confirmed restore, one new disposable window observed'
+            '08 Report generated without clipboard change, explicit copy matched preview'
+            '09 Uninstall removed application and registration, data hashes unchanged'
+            'Error code NONE'
+            'Not run | Windows 10, restart, power loss, owner recovery'
+            'No installer retained'
+            '~~~'
+          ) >> $env:GITHUB_STEP_SUMMARY

@@ -80,3 +80,23 @@ successful build or synthetic control as their recovery result.
 Platform references:
 [Windows App SDK supported systems](https://learn.microsoft.com/windows/apps/windows-app-sdk/support),
 [.NET on Windows](https://learn.microsoft.com/dotnet/core/install/windows).
+
+## Capture exclusions and disposable restore checks
+
+Under Settings or Edit capture, enter an executable filename or a full local
+folder path on each line. Names match the entire executable filename across
+folders. A folder rule covers that folder and its descendants. Matching
+ignores case and uses the observed path. Wildcards, network locations and
+relative folders are unsupported. The protected settings support 64 rules.
+A review shows the number of matches omitted. Captures already saved are
+unchanged. Removing a rule makes matching items eligible again, including
+items still covered by an active schedule. Stop that schedule first to revoke
+its selection. Unreadable settings block a new capture.
+
+The installed Windows lab uses an isolated, disposable process with an empty
+window. It checks the exclusion, removes it, captures the fixture manually
+and on a timer, closes it, cancels a restore review and then confirms a
+second review. The harness checks the path and observes a new window
+independently. The application report describes only the request recorded
+by Studio. This check does not exercise a reboot, browser recovery or loss
+of power.

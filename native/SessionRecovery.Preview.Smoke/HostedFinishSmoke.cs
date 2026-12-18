@@ -227,6 +227,20 @@ internal static class HostedFinishSmoke
     private static extern uint GetClipboardSequenceNumber();
 
     // No clipboard contents are logged. Only read after explicit Copy in the disposable session.
+    internal static void RunDesktopFixture()
+    {
+        RequireDesktopLab();
+        var thread = new Thread(() =>
+        {
+            var window = new System.Windows.Window { Width = 320, Height = 140, Title = "Disposable lab window",
+                Content = "Synthetic capture target" };
+            window.ShowDialog();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
     private static void ReviewReport(Process app)
     {
         var root = AutomationElement.FromHandle(app.MainWindowHandle);
@@ -242,23 +256,36 @@ internal static class HostedFinishSmoke
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Bilalmesk", "Session Recovery Desktop Test Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
-        Click("DesktopOrganize");
+        const string fixtureName = "SRDesktopFixture.exe";
+        var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
+        void ChangeRule(string expected, string next)
+        {
+            Click("DesktopOrganize");
+            Until(app, "capture exclusions field", () => Find("DesktopExclusions") is { Current.IsEnabled: true });
+            var editor = (ValuePattern)Find("DesktopExclusions")!.GetCurrentPattern(ValuePattern.Pattern);
+            Require(editor.Current.Value == expected, "Exclusion readback mismatch.");
+            editor.SetValue(next);
+            Until(app, "exclusion edit", () => editor.Current.Value == next);
+        }
+        ChangeRule("", fixtureName);
         Click("PrimaryButton");
         Until(app, "protected preference saved", () => File.Exists(preferences) &&
             new FileInfo(preferences).Length > 0 && Find("DesktopOrganize") is { Current.IsEnabled: true });
-        using var ready = new ManualResetEventSlim();
-        System.Windows.Window? fixture = null;
-        var windowThread = new Thread(() =>
+        using var fixture = Process.Start(new ProcessStartInfo(fixturePath) { UseShellExecute = false })
+            ?? throw new InvalidOperationException("Failed to open the fixture.");
+        Until(app, "disposable window", () =>
         {
-            fixture = new System.Windows.Window { Width = 320, Height = 140, Title = "Disposable lab window",
-                Content = "Synthetic capture target" };
-            fixture.ContentRendered += (_, _) => ready.Set();
-            fixture.ShowDialog();
-        }) { IsBackground = true };
-        windowThread.SetApartmentState(ApartmentState.STA);
-        windowThread.Start();
-        Require(ready.Wait(15000) && fixture != null, "Lab target did not render.");
-        var fixtureName = Path.GetFileName(Environment.ProcessPath)!;
+            fixture.Refresh();
+            return fixture.MainWindowHandle != 0 && fixture.MainWindowTitle == "Disposable lab window";
+        });
+        Click("LocalCaptureStart");
+        Until(app, "excluded matching fixture", () => Find("LocalCaptureStatus")?.Current.Name
+            .Contains("Excluded by settings: 1") == true);
+        if (Find("LocalCaptureCancel") is { Current.IsOffscreen: false }) Click("LocalCaptureCancel");
+        ChangeRule(fixtureName, "");
+        Click("PrimaryButton");
+        Until(app, "new preference revision", () => File.Exists(preferences.Replace("0001.srp", "0002.srp")) &&
+            Find("DesktopOrganize") is { Current.IsEnabled: true });
         Click("LocalCaptureStart");
         SelectionItemPattern? fixtureItem = null;
         Until(app, "owned fixture row", () =>
@@ -303,8 +330,71 @@ internal static class HostedFinishSmoke
         Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
-        fixture!.Dispatcher.Invoke(() => fixture!.Close());
-        Require(windowThread.Join(5000), "Lab window still open.");
+        int original = fixture.Id;
+        Require(fixture.CloseMainWindow() && fixture.WaitForExit(15000), "Lab window still open.");
+        void Choose(string listId)
+        {
+            SelectionItemPattern? row = null;
+            Until(app, "select synthetic row", () =>
+            {
+                if (Find(listId) is not { } list) return false;
+                foreach (AutomationElement item in list.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                {
+                    if (!item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern)) continue;
+                    row = (SelectionItemPattern)pattern;
+                    return true;
+                }
+                return false;
+            });
+            row!.Select();
+        }
+        void NoLaunch()
+        {
+            Require(Process.GetProcessesByName("SRDesktopFixture").Length == 0, "Unexpected fixture launch.");
+        }
+        Choose("LocalCaptureHistory");
+        Click("DesktopDrill");
+        Until(app, "no-launch comparison", () => Find("LocalCaptureStatus")?.Current.Name.Contains(
+            "Available now: 1/1. No launches. Excluded by current settings: 0.") == true);
+        NoLaunch();
+        Click("LocalCaptureOpenRestore");
+        Choose("LocalRestoreChoices");
+        void Review()
+        {
+            Click("LocalRestoreNext");
+            Until(app, "reviewed exact fixture", () => Find("LocalRestoreExactItems")?.FindFirst(
+                TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, fixturePath,
+                    PropertyConditionFlags.IgnoreCase)) != null && Find("LocalRestoreConsentCheck") is { Current.IsEnabled: true });
+            Require(Find("LocalRestoreOpen") is { Current.IsEnabled: false }, "Missing consent gate.");
+            NoLaunch();
+        }
+        Review();
+        Click("LocalRestoreBack");
+        Until(app, "cancelled", () => Find("LocalRestoreStatus")?.Current.Name.Contains("Review cancelled") == true);
+        NoLaunch();
+        Review();
+        var acknowledge = (TogglePattern)Find("LocalRestoreConsentCheck")!.GetCurrentPattern(TogglePattern.Pattern);
+        Require(acknowledge.Current.ToggleState == ToggleState.Off, "Consent must start off.");
+        acknowledge.Toggle();
+        Until(app, "explicit consent", () => Find("LocalRestoreOpen") is { Current.IsEnabled: true });
+        NoLaunch();
+        Click("LocalRestoreOpen");
+        Until(app, "request recorded", () => Find("LocalRestoreStatus")?.Current.Name.Contains("Windows acknowledged 1 requests.") == true);
+        Until(app, "reopened owned window", () =>
+        {
+            var processes = Process.GetProcessesByName("SRDesktopFixture");
+            try
+            {
+                return processes.Length == 1 && processes[0].Id != original &&
+                    string.Equals(processes[0].MainModule?.FileName, fixturePath, StringComparison.OrdinalIgnoreCase) &&
+                    processes[0].MainWindowHandle != 0 && processes[0].MainWindowTitle == "Disposable lab window";
+            }
+            finally { foreach (var process in processes) process.Dispose(); }
+        });
+        using var reopened = Process.GetProcessesByName("SRDesktopFixture").Single();
+        Require(string.Equals(reopened.MainModule?.FileName, fixturePath, StringComparison.OrdinalIgnoreCase) &&
+            reopened.CloseMainWindow() && reopened.WaitForExit(15000), "Could not close the reopened fixture.");
+        Click("LocalRestoreBack");
         uint before = GetClipboardSequenceNumber();
         Click("LocalDesktopSupportReport");
         Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });
@@ -313,7 +403,7 @@ internal static class HostedFinishSmoke
         var text = Find("LocalDesktopSupportPreview")?.Current.Name?.Replace("\r\n", "\n").TrimEnd() ?? "";
         Require(text.Contains("Build revision: " + Environment.GetEnvironmentVariable("SR_TEST_REVISION")) &&
             text.Contains("Latest capture stage (this window): save returned") &&
-            text.Contains("Latest restore stage (this window): not run") &&
+            text.Contains("Latest restore stage (this window): requests recorded, visibility unverified") &&
             text.Contains("Visible outcome (your observation): unknown") &&
             !text.Contains(fixtureName, StringComparison.OrdinalIgnoreCase) && !text.Contains("Disposable lab window") &&
             !text.Contains("://") && !text.Contains('\\') && text.Length < 1000, "Unexpected report fields.");

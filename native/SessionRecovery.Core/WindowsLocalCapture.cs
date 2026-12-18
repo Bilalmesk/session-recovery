@@ -16,10 +16,12 @@ public sealed class LocalCaptureDraft
     internal IReadOnlyList<LocalCaptureTarget> Targets { get; }
     internal LocalCaptureService Owner { get; }
     public IReadOnlyList<LocalCaptureChoice> Items { get; }
+    public int Excluded { get; }
     public bool Limited { get; }
 
-    internal LocalCaptureDraft(LocalCaptureService owner, IEnumerable<LocalCaptureTarget> targets, bool limited)
+    internal LocalCaptureDraft(LocalCaptureService owner, IEnumerable<LocalCaptureTarget> targets, bool limited, int excluded = 0)
     {
+        Excluded = excluded;
         Owner = owner;
         Targets = Array.AsReadOnly(targets.ToArray());
         Items = Array.AsReadOnly(Targets.Select((entry, index) => new LocalCaptureChoice(index, entry.Kind,
@@ -48,6 +50,7 @@ public sealed class LocalCaptureService
     private readonly Func<CancellationToken, (IReadOnlyList<LocalCaptureTarget> Targets, bool Limited)> discover;
     private readonly Func<LocalCaptureTarget, bool> verify;
     private readonly ICheckpointWriteLease checkpointLease;
+    private readonly Func<DesktopPreferences>? preferences;
     private int discovering;
 
     public static LocalCaptureService OpenPreviewProfile() => OpenProfile(CaptureDataProfile.Preview);
@@ -55,13 +58,15 @@ public sealed class LocalCaptureService
     public static LocalCaptureService OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new(LocalCaptureStore.OpenProfile(profile), WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget);
+        return new(LocalCaptureStore.OpenProfile(profile), WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
+            profile == CaptureDataProfile.DesktopTest ? DesktopPreferenceStore.ForCurrentUser().Read : null);
     }
 
     internal LocalCaptureService(LocalCaptureStore store,
         Func<CancellationToken, (IReadOnlyList<LocalCaptureTarget> Targets, bool Limited)> discover,
-        Func<LocalCaptureTarget, bool> verify)
+        Func<LocalCaptureTarget, bool> verify, Func<DesktopPreferences>? preferences = null)
     {
+        this.preferences = preferences;
         (this.store, this.discover, this.verify) = (store, discover, verify);
         checkpointLease = store.CreateCheckpointWriteLease();
     }
@@ -81,11 +86,19 @@ public sealed class LocalCaptureService
                 {
                     var (targets, limited) = discover(token);
                     token.ThrowIfCancellationRequested();
+                    var rules = preferences?.Invoke();
+                    int excluded = 0;
                     var filtered = targets.Where(x => LocalCapturePath.IsLocalSyntax(x.Path, x.Kind))
-                        .DistinctBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Take(LocalCaptureStore.MaxTargets + 1)
+                        .DistinctBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
+                        .Where(x =>
+                        {
+                            if (rules?.Excludes(x) != true) return true;
+                            excluded++;
+                            return false;
+                        }).Take(LocalCaptureStore.MaxTargets + 1)
                         .ToArray();
                     completion.TrySetResult(new LocalCaptureDraft(this, filtered.Take(LocalCaptureStore.MaxTargets),
-                        limited || filtered.Length > LocalCaptureStore.MaxTargets));
+                        limited || filtered.Length > LocalCaptureStore.MaxTargets, excluded));
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 { completion.TrySetCanceled(token); }
@@ -112,10 +125,21 @@ public sealed class LocalCaptureService
         return Task.Run(() =>
         {
             using var held = checkpointLease.TryAcquire(token) ?? throw new LocalCaptureBusyException();
-            if (!StillAvailable(selected, verify, token))
+            if (!AllowedByCurrentRules(selected) || !StillAvailable(selected, verify, token))
                 throw new IOException("A reviewed target is no longer a supported local location.");
             return store.Save(selected, DateTimeOffset.UtcNow, token);
         }, token);
+    }
+
+    // Manual and scheduled callers hold the same cross-process lease as preference writes.
+    internal bool AllowedByCurrentRules(LocalCaptureTarget[] selected)
+    {
+        try
+        {
+            var rules = preferences?.Invoke();
+            return rules is null || !selected.Any(rules.Excludes);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
     // A composition primitive for a future approved host, not an opt-in or a

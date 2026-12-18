@@ -5,6 +5,12 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Automation;
 
+if (args.Length == 0 && Path.GetFileName(Environment.ProcessPath) == "SRDesktopFixture.exe")
+{
+    HostedFinishSmoke.RunDesktopFixture();
+    return;
+}
+
 if (LocalCaptureLaunchSmoke.IsFixtureExecutable)
 {
     LocalCaptureLaunchSmoke.OpenOwnedWindow(args);
@@ -20,7 +26,7 @@ if (args is ["--desktop-wizard", var setupId, "checked" or "unchecked"])
 if (args is ["--desktop-home", var desktopId])
 {
     try { HostedFinishSmoke.VerifyHome(int.Parse(desktopId), desktop: true); }
-    catch (Exception ex) { Console.WriteLine($"W02 {ex.GetType().Name} {new StackTrace(ex, true).GetFrame(0)?.GetFileLineNumber()}"); Environment.ExitCode = 1; }
+    catch (Exception ex) { Console.WriteLine($"W02 {ex.GetType().Name} {new StackTrace(ex, true).GetFrames().FirstOrDefault(frame => frame.GetMethod()?.Name == "ReviewReport")?.GetFileLineNumber() ?? 0}"); Environment.ExitCode = 1; }
     return;
 }
 

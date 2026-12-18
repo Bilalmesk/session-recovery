@@ -80,6 +80,39 @@ internal static class CaptureDataProfileContracts
         check(previewStore.List().Any(row => row.Id == checkpoint.Id && row.Status == LocalCaptureStatus.Unavailable),
             "a desktop checkpoint cannot be opened in another channel");
 
+        var privateArea = new LocalCaptureTarget(LocalCaptureTargetKind.Folder, @"D:\Private");
+        var rules = DesktopPreferences.Fresh();
+        var scoped = new LocalCaptureService(testStore, _ => (new[] { targets[0], privateArea, other }, false),
+            _ => true, () => rules);
+        var early = scoped.DiscoverAsync().GetAwaiter().GetResult();
+        rules = rules.Edit(0, null, null, ["owned.EXE", @"D:\private"]);
+        var filtered = scoped.DiscoverAsync().GetAwaiter().GetResult();
+        check(filtered.Excluded == 2 && filtered.Items.Count == 1 && filtered.Items[0].Index == 0 &&
+            filtered.Items[0].Name == "Other.exe", "app and directory exclusions take effect before review");
+        check(rules.Excludes(new(LocalCaptureTargetKind.Application, @"d:\Private\sub\other.exe")) &&
+            !rules.Excludes(new(LocalCaptureTargetKind.Folder, @"D:\Private2")) &&
+            !rules.Excludes(new(LocalCaptureTargetKind.Application, @"C:\NotOwned.exe")),
+            "directory rules follow component boundaries and names match the whole executable");
+        bool stale = false;
+        try { _ = scoped.SaveAsync(early, [0]).GetAwaiter().GetResult(); }
+        catch (IOException) { stale = true; }
+        check(stale, "an exclusion added after review prevents manual publication");
+        var periodic = new DesktopPeriodicWriter(scoped, testStore, targets, _ => true, () => true, TimeProvider.System);
+        check(periodic.WriteAsync(CheckpointReason.Periodic, default).AsTask().GetAwaiter().GetResult() ==
+            CheckpointResult.Unchanged && testStore.List().Count(row => row.Status == LocalCaptureStatus.Ready) == 2,
+            "a newly excluded item cannot be written by an existing schedule");
+        var prefs = new DesktopPreferenceStore(Path.Combine(desktopRoot, "Preferences"),
+            bytes => bytes.ToArray(), bytes => bytes.ToArray());
+        prefs.Write(rules);
+        check(prefs.Read().Edit(1, null, null).Excludes(targets[0]), "unrelated changes preserve saved exclusions");
+        foreach (var invalid in new[] { "*.exe", @"\\server\share", @"D:\folder\..\else", "missing", "A.exe\nB.exe" })
+        {
+            bool rejected = false;
+            try { _ = rules.Edit(1, null, null, [invalid]); }
+            catch (InvalidDataException) { rejected = true; }
+            check(rejected, "reject ambiguous or unsafe rules");
+        }
+
         foreach (var count in new[] { 1, 2, 3, 150 })
             check(!DesktopTestEntry.AcceptsArguments(count),
                 "an explicit argument cannot silently enter the private desktop test");

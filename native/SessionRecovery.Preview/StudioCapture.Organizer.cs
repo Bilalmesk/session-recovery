@@ -27,6 +27,7 @@ public sealed partial class StudioCapture
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _drill = new Button { Content = L("Check", "تحقّق"), IsEnabled = false };
         AutomationProperties.SetName(_drill, L("Check targets and compare without opening", "التحقق والمقارنة دون فتح"));
+        AutomationProperties.SetAutomationId(_drill, "DesktopDrill");
         _drill.Click += RunDrill;
         Grid.SetColumn(_drill, 3);
         tools.Children.Add(_drill);
@@ -98,12 +99,13 @@ public sealed partial class StudioCapture
             if (!Current(request) || !ReferenceEquals(row, History.SelectedItem) || !MayReviewDesktopReport) return;
             Status.Text = L($"Available now: {result.Available}/{result.Checked}. No launches.",
                 $"المتاح الآن: {result.Available}/{result.Checked}. لم يُفتح أي عنصر.") +
+                L($" Excluded by current settings: {result.ExcludedNow}.", $" مستبعد حاليًا: {result.ExcludedNow}.") +
                 (result.Added is int added && result.Removed is int removed
                     ? L($" Compared with the previous readable capture: {added} added, {removed} removed.",
                         $" بالمقارنة مع اللقطة المقروءة السابقة: {added} أُضيفت، {removed} أُزيلت.") : "");
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-        catch (Exception ex) when (IsStorageError(ex))
+        catch (Exception ex) when (IsStorageError(ex) || ex is InvalidDataException)
         {
             if (Current(request) && ReferenceEquals(row, History.SelectedItem))
                 Status.Text = L("Could not verify the selected captures. [D01]", "تعذّر التحقق من اللقطات المحددة. [D01]");
@@ -143,6 +145,17 @@ public sealed partial class StudioCapture
             panel.Children.Add(pin);
         }
         panel.Children.Add(theme);
+        var exclusions = new TextBox
+        {
+            Header = L("Capture exclusions", "استثناءات الالتقاط"),
+            PlaceholderText = L("One app.exe or full folder path per line", "اسم تطبيق بصيغة exe أو مسار مجلد كامل في كل سطر"),
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 78, MaxHeight = 150,
+            Text = string.Join("\r", prefs.Exclusions)
+        };
+        AutomationProperties.SetAutomationId(exclusions, "DesktopExclusions");
+        panel.Children.Add(exclusions);
+        panel.Children.Add(ReportText(L("Hide matching app names and everything under listed folders from future manual and periodic captures. Use up to 64 lines. Existing history stays unchanged.",
+            "استبعد أسماء التطبيقات المطابقة وكل ما بداخل المجلدات المحددة من عمليات الالتقاط اليدوية والدورية القادمة. الحد الأقصى 64 سطرًا. لن يتغير السجل الحالي.")));
         panel.Children.Add(ReportText(L("Saved for this Windows account only. Earlier protected revisions are retained.",
             "تُحفظ لهذا الحساب فقط مع الاحتفاظ بالإصدارات السابقة المحمية.")));
         var dialog = new ContentDialog { XamlRoot = root, Title = _organize?.Content,
@@ -155,8 +168,14 @@ public sealed partial class StudioCapture
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport ||
                 !ReferenceEquals(_preferences, prefs) || key != RowKey(History.SelectedItem as CaptureHistoryRow)) return;
             var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
-            var updated = prefs.Edit(theme.SelectedIndex, key, entry);
-            DesktopPreferenceStore.ForCurrentUser().Write(updated);
+            var rules = exclusions.Text.Replace('\r', '\n').Split('\n',
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Length > 3 && line.EndsWith('\\') ? line[..^1] : line)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var updated = prefs.Edit(theme.SelectedIndex, key, entry, rules);
+            using (var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+                ?? throw new IOException())
+                DesktopPreferenceStore.ForCurrentUser().Write(updated);
             _preferences = updated;
             RequestedTheme = (ElementTheme)updated.Theme;
             ApplyHistoryFilter();
@@ -164,7 +183,7 @@ public sealed partial class StudioCapture
         }
         catch (InvalidDataException)
         {
-            Status.Text = L("Check the text and use a unique workspace name. [S02]", "تحقق من النص واستخدم اسمًا فريدًا. [S02]");
+            Status.Text = L("Check the exclusion rules and use a unique workspace name. [S02]", "تحقق من الاستثناءات واستخدم اسمًا فريدًا. [S02]");
         }
         catch (Exception ex) when (IsStorageError(ex) || ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
