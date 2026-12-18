@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows.Automation;
 
@@ -25,16 +26,27 @@ internal static class LocalCaptureSmoke
     internal static void OpenFixtureWindow()
     {
         if (!OnDisposableRunner()) throw new InvalidOperationException("This fixture requires disposable hosted Windows.");
+        CaptureFixtureDiagnostics.Stage(Console.WriteLine, CaptureFixtureDiagnostics.ChildStage.Entry);
         var thread = new Thread(() =>
         {
+            CaptureFixtureDiagnostics.Stage(Console.WriteLine, CaptureFixtureDiagnostics.ChildStage.Sta);
             var application = new System.Windows.Application();
-            application.Run(new System.Windows.Window
+            var window = new System.Windows.Window
             {
                 Title = "SNAPSHOT-TEST-CAPTION-NOT-CAPTURED",
                 Width = 420,
                 Height = 160,
                 Content = "A dedicated Session Recovery capture fixture."
-            });
+            };
+            window.SourceInitialized += (_, _) => CaptureFixtureDiagnostics.Stage(Console.WriteLine,
+                CaptureFixtureDiagnostics.ChildStage.SourceInitialized);
+            window.ContentRendered += OnFirstRender;
+            void OnFirstRender(object? sender, EventArgs args)
+            {
+                window.ContentRendered -= OnFirstRender;
+                CaptureFixtureDiagnostics.Stage(Console.WriteLine, CaptureFixtureDiagnostics.ChildStage.ContentRendered);
+            }
+            application.Run(window);
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -56,7 +68,12 @@ internal static class LocalCaptureSmoke
         using var fixture = Start(harness, AppContext.BaseDirectory, "--local-capture-owned-window");
         try
         {
-            Wait(fixture, "sole owned fixture window", () => Window(fixture) != 0);
+            try { Wait(fixture, "sole owned fixture window", () => Window(fixture) != 0); }
+            catch (TimeoutException)
+            {
+                CaptureFixtureDiagnostics.Report(() => SampleOwnedFixtureWindows(fixture), Console.WriteLine);
+                throw;
+            }
             string folder = Path.Combine(profile, "Local Captures");
             DriveApp(appExe, directory, Path.GetFileName(harness), folder, before: 0, arabic: false);
             DriveApp(appExe, directory, Path.GetFileName(harness), folder, before: 1, arabic: true);
@@ -234,6 +251,35 @@ internal static class LocalCaptureSmoke
         }
         throw new TimeoutException("Capture smoke: " + phase);
     }
+
+    // Only this smoke process's freshly launched fixture, after the unchanged
+    // readiness check fails. Do not query titles, paths, UIA, or other windows.
+    private static CaptureFixtureDiagnostics.Counts? SampleOwnedFixtureWindows(Process fixture)
+    {
+        const uint GwOwner = 4;
+        fixture.Refresh();
+        if (fixture.HasExited) return null;
+        var counts = CaptureFixtureDiagnostics.Observe((uint)fixture.Id,
+            fixture.Threads.Cast<ProcessThread>().Select(thread => (uint)thread.Id),
+            (thread, visit) => _ = EnumThreadWindows(thread, (window, _) => visit(window), 0),
+            window =>
+            {
+                uint thread = GetWindowThreadProcessId(window, out uint process);
+                return (process, thread);
+            },
+            IsWindowVisible, window => GetWindow(window, GwOwner) == 0);
+        return fixture.HasExited ? null : counts;
+    }
+
+    private delegate bool VisitThreadWindow(nint window, nint parameter);
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint thread, VisitThreadWindow callback, nint parameter);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
 
     private static void Close(Process process)
     {

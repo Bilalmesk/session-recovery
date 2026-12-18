@@ -5,4 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../SessionRecovery.Preview.Smoke/CaptureFixtureDiagnostics.cs" Link="CaptureFixtureDiagnostics.cs" />
+  </ItemGroup>
 </Project>
