@@ -7,7 +7,7 @@ namespace SessionRecovery.Presentation;
 // UI-thread state for the latest operation of each kind in this window.
 public enum CaptureStage { NotRun, Inspecting, Empty, Review, Timeout, ScanFailed, Saving, Saved, SaveFailed, Cancelled }
 public enum RestoreStage { NotRun, Reading, ReadFailed, Choosing, ReviewBlocked, Reviewed, Requesting,
-    Recorded, Cancelled, Unknown, PreviouslyRequested, Changed, Failed }
+    Recorded, Cancelled, Unknown, PreviouslyRequested, Changed, Failed, AllAppWindows, SomeAppWindows, NoAppWindows }
 
 public enum DesktopTestCaptureObservation { Unknown, NotRun, SavedShown, UnavailableShown }
 public enum DesktopTestRestoreObservation { Unknown, NotRun, ReviewOnly, Declined, Confirmed }
@@ -101,6 +101,9 @@ public sealed class DesktopTestSupportReview
             RestoreStage.ReviewBlocked => "review blocked [R02]",
             RestoreStage.Reviewed => "review prepared",
             RestoreStage.Requesting => "request started",
+            RestoreStage.AllAppWindows => "requests recorded, window seen for each direct app",
+            RestoreStage.SomeAppWindows => "requests recorded, some direct app windows seen [R07]",
+            RestoreStage.NoAppWindows => "requests recorded, no direct app windows seen [R08]",
             RestoreStage.Recorded => "requests recorded, visibility unverified",
             RestoreStage.Cancelled => "remaining requests cancelled",
             RestoreStage.Unknown => "outcome unknown [R03]",

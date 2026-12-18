@@ -170,6 +170,13 @@ internal static class WindowsApprovedRestore
         List<SafeFileHandle> handles, FileStream? executable, string identity) : ApprovedRestore.ITargetLease
     {
         private bool disposed;
+        private Process? started;
+        public IRequestedWindow? TakeWindow()
+        {
+            if (started is not { } process) return null;
+            started = null;
+            return new RequestedWindow(process, absolutePath);
+        }
         public string Identity { get; } = identity;
 
         public void Request()
@@ -191,16 +198,25 @@ internal static class WindowsApprovedRestore
             // Only fixed Explorer gets one canonical folder argument, never a
             // switch, run verb, shell expression, or capture-supplied argument.
             if (kind == ApprovedRestoreKind.Folder) request.ArgumentList.Add(absolutePath);
-            using var process = Process.Start(request) ?? throw new IOException("Windows did not acknowledge the request.");
+            var process = Process.Start(request) ?? throw new IOException("Windows did not acknowledge the request.");
+            if (kind == ApprovedRestoreKind.Application) started = process;
+            else process.Dispose();
         }
 
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
+            started?.Dispose();
             executable?.Dispose();
             foreach (var handle in handles) handle.Dispose();
         }
+    }
+
+    private sealed class RequestedWindow(Process process, string expected) : IRequestedWindow
+    {
+        public bool HasWindow() => WindowsLocalCapture.HasRequestedWindow(process, expected);
+        public void Dispose() => process.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)]

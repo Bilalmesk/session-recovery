@@ -14,10 +14,18 @@ internal static class ApprovedRestoreContracts
         Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
         Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") == "Bilalmesk/session-recovery";
 
-    private sealed class Lease(string identity, Action request) : ApprovedRestore.ITargetLease
+    private sealed class TestWindow(Func<bool> read) : IRequestedWindow
+    {
+        internal bool Released { get; private set; }
+        public bool HasWindow() => read();
+        public void Dispose() => Released = true;
+    }
+
+    private sealed class Lease(string identity, Action request, Func<IRequestedWindow?>? observe = null) : ApprovedRestore.ITargetLease
     {
         public string Identity { get; } = identity;
         public void Request() => request();
+        public IRequestedWindow? TakeWindow() => observe?.Invoke();
         public void Dispose() { }
     }
 
@@ -28,6 +36,7 @@ internal static class ApprovedRestoreContracts
         internal List<int> Requests { get; } = [];
         internal ApprovedRestore.Capture? Capture { get; set; }
         internal Func<ApprovedRestoreTarget, string> Identity { get; set; } = t => Sha(t.Path);
+        internal Func<IRequestedWindow?>? ObserveWindow { get; init; }
         internal Action<int>? OnRequest { get; set; }
         internal Action? OnRead { get; set; }
         internal Mock() => Capture = new(Id, Fingerprint, [
@@ -38,7 +47,7 @@ internal static class ApprovedRestoreContracts
         {
             OnRead?.Invoke();
             return Capture is { } current && current.Id == id && digest == current.SourceSha256 ? current : null;
-        }, (target, _) => new Lease(Identity(target), () => { Requests.Add(target.Index); OnRequest?.Invoke(target.Index); }), root);
+        }, (target, _) => new Lease(Identity(target), () => { Requests.Add(target.Index); OnRequest?.Invoke(target.Index); }, ObserveWindow), root);
         internal ApprovedRestorePlan Plan(string root, params int[] picks) =>
             Engine(root).Review(Id, Fingerprint, picks).Plan ?? throw new InvalidOperationException("Missing synthetic plan.");
     }
@@ -46,6 +55,29 @@ internal static class ApprovedRestoreContracts
     internal static async Task RunAsync(string root, Action<bool, string> check)
     {
         string Receipts(string name) => Path.Combine(root, "restore-requests-" + name);
+        int polls = 0;
+        var appearance = new TestWindow(() => ++polls == 2);
+        var sample = new Mock { ObserveWindow = () => appearance };
+        var mixed = sample.Plan(Receipts("window-mixed"), 0, 1);
+        var once = mixed.Approve(mixed.ReviewId);
+        var evidence = await mixed.ExecuteAndObserveAsync(once, default);
+        check(evidence is { Applications: 1, Observed: 1, Result.AcknowledgedRequests: 2 } &&
+            appearance.Released && sample.Requests.SequenceEqual([0, 1]),
+            "a delayed window counts once and folder requests never count as observed apps");
+        check((await mixed.ExecuteAndObserveAsync(once, default)).Result.Status == ApprovedRestoreStatus.AlreadyUsed &&
+            sample.Requests.Count == 2, "observing a window cannot reuse approval");
+        var brokenWindow = new TestWindow(() => throw new IOException("disposable probe"));
+        var unavailable = new Mock { ObserveWindow = () => brokenWindow }.Plan(Receipts("window-unavailable"), 2);
+        var unknown = await unavailable.ExecuteAndObserveAsync(unavailable.Approve(unavailable.ReviewId), default);
+        check(unknown is { Observed: null, Result.Status: ApprovedRestoreStatus.RequestsRecorded } &&
+            brokenWindow.Released && unavailable.ReadPriorOutcomes()[2] == PriorRestoreOutcome.RequestAcknowledged,
+            "observation failure preserves request evidence and releases ownership");
+        using var stopProbe = new CancellationTokenSource();
+        var stopped = new TestWindow(() => { stopProbe.Cancel(); return false; });
+        var stopping = new Mock { ObserveWindow = () => stopped }.Plan(Receipts("window-stop"), 0);
+        var interrupted = await stopping.ExecuteAndObserveAsync(stopping.Approve(stopping.ReviewId), stopProbe.Token);
+        check(interrupted is { Observed: null, Result.AcknowledgedRequests: 1 } && stopped.Released,
+            "cancellation of observation cannot undo a launch or create a retry");
         var test = new Mock();
         var normalJournal = Receipts("normal");
         var engine = test.Engine(normalJournal);

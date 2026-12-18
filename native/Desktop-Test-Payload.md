@@ -97,6 +97,13 @@ The installed Windows lab uses an isolated, disposable process with an empty
 window. It checks the exclusion, removes it, captures the fixture manually
 and on a timer, closes it, cancels a restore review and then confirms a
 second review. The harness checks the path and observes a new window
-independently. The application report describes only the request recorded
-by Studio. This check does not exercise a reboot, browser recovery or loss
+independently. Studio also watches the direct app processes it started for up to six
+seconds after the last acknowledged request. It checks the process, account,
+session, executable path and visible uncloaked main window without reading
+the window title. Each app can count once. A splash window can count, and a
+slow launch or handoff to a different process can go unobserved. The report
+shows only whether every direct app, some apps (R07) or no apps (R08) had
+a window during that check. No conclusion about document contents, folders
+or lasting availability follows. Cancelling observation leaves the original
+acknowledgement intact. No automatic retry follows. This check does not exercise a reboot, browser recovery or loss
 of power.

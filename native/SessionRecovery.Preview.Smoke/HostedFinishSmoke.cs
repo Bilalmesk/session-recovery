@@ -379,7 +379,7 @@ internal static class HostedFinishSmoke
         Until(app, "explicit consent", () => Find("LocalRestoreOpen") is { Current.IsEnabled: true });
         NoLaunch();
         Click("LocalRestoreOpen");
-        Until(app, "request recorded", () => Find("LocalRestoreStatus")?.Current.Name.Contains("Windows acknowledged 1 requests.") == true);
+        Until(app, "request recorded", () => Find("LocalRestoreStatus")?.Current.Name.Contains("Windows acknowledged 1 requests. App windows observed: 1/1.") == true);
         Until(app, "reopened owned window", () =>
         {
             var processes = Process.GetProcessesByName("SRDesktopFixture");
@@ -403,7 +403,7 @@ internal static class HostedFinishSmoke
         var text = Find("LocalDesktopSupportPreview")?.Current.Name?.Replace("\r\n", "\n").TrimEnd() ?? "";
         Require(text.Contains("Build revision: " + Environment.GetEnvironmentVariable("SR_TEST_REVISION")) &&
             text.Contains("Latest capture stage (this window): save returned") &&
-            text.Contains("Latest restore stage (this window): requests recorded, visibility unverified") &&
+            text.Contains("Latest restore stage (this window): requests recorded, window seen for each direct app") &&
             text.Contains("Visible outcome (your observation): unknown") &&
             !text.Contains(fixtureName, StringComparison.OrdinalIgnoreCase) && !text.Contains("Disposable lab window") &&
             !text.Contains("://") && !text.Contains('\\') && text.Length < 1000, "Unexpected report fields.");
