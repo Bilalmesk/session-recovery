@@ -39,6 +39,7 @@ public sealed partial class StudioCapture
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
         Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
+        Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
     }
 
     internal void ConnectProtection(Window window)
@@ -52,6 +53,13 @@ public sealed partial class StudioCapture
                 if (choice == 4 && !IsWriting && !_editing && !_protecting && _phase == Phase.History) window.Close();
                 if (choice == 2 && MayReviewDesktopReport && !_editing && _desktopSupportDialog is null)
                     CaptureClicked(this, null!);
+                if (choice == 7 && MayReviewDesktopReport && !_editing && _view != null && _filter != null)
+                {
+                    _filter.Text="";
+                    _view.SelectedIndex=2;
+                    _view.Focus(FocusState.Programmatic);
+                }
+                if (choice == 8 && MayReviewDesktopReport && !_editing) UndoClicked(this,null!);
                 if (choice == 3) TogglePause();
                 if (choice == 5 && _preferences?.Protection.HibernateGuard == true) _ = HibernateAsync(false);
                 if (choice == 6) _ = HibernateAsync(true);

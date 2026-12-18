@@ -105,6 +105,10 @@ internal static partial class HostedFinishSmoke
         Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
+        Click("DesktopCompare");
+        Click("DesktopCompareApply");
+        Until(app,"compare matching workspace",()=>Find("DesktopComparisonSummary")?.Current.Name=="+ 0   − 0");
+        Click("CloseButton");
         Click("DesktopProtection");
         void Enable(string id)
         {
@@ -197,6 +201,10 @@ internal static partial class HostedFinishSmoke
         Until(app, "undo checkpoint read back", () => Find("DesktopUndo") is { Current.IsEnabled: true } &&
             Directory.GetFiles(records, "capture-*.srse").Length == 3);
         Require(undoFixture.CloseMainWindow() && undoFixture.WaitForExit(15000), "Failed to close safety fixture.");
+        Click("DesktopInsights");
+        Until(app,"local outcome",()=>root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty,"DesktopObservedReceipt"))?.Current.Name.Contains("Windows seen 1/1")==true);
+        Click("CloseButton");
         uint before = GetClipboardSequenceNumber();
         Click("LocalDesktopSupportReport");
         Until(app, "report entry", () => Find("LocalDesktopSupportCopy") is { Current.IsEnabled: false });

@@ -95,6 +95,9 @@ public sealed partial class StudioCapture
             foreach (var issue in report.Findings) Line("• "+issue);
             Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
+            bool quarantine=false;
+            var cleanup=new Button { Content=L("Review quarantine…","مراجعة العزل…") };
+            if (report.Unreadable+report.Partials>0) panel.Children.Add(cleanup);
             var newest = _allRows.FirstOrDefault(row=>row.CanRestore);
             if (newest?.Digest is { } digest)
             {
@@ -123,10 +126,13 @@ public sealed partial class StudioCapture
             var dialog = new ContentDialog { XamlRoot=root, Title=L("Diagnostics","التشخيص"),
                 Content=new ScrollViewer {Content=panel,MaxHeight=430}, CloseButtonText=L("Close","إغلاق"),
                 PrimaryButtonText=L("Apply exclusions","تطبيق الاستثناءات"),DefaultButton=ContentDialogButton.Close };
+            cleanup.Click+=(_,_)=>{quarantine=true;dialog.Hide();};
             foreach (var outcome in report.History)
             {
                 string observed = outcome.Visible is int seen ? $"{seen}/{outcome.Applications}" : "unknown";
-                Line($"{outcome.Time.ToLocalTime():g} · {outcome.Status} · Requested {outcome.Requested} · Windows seen {observed} · Already open {outcome.AlreadyOpen}");
+                var receipt=ReportText($"{outcome.Time.ToLocalTime():g} · {outcome.Status} · Requested {outcome.Requested} · Windows seen {observed} · Already open {outcome.AlreadyOpen}");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(receipt,"DesktopObservedReceipt");
+                panel.Children.Add(receipt);
                 if (outcome.Undo is not { } key || !_allRows.Any(r=>RowKey(r)==key)) continue;
                 var button=new Button {Content=L("Review this undo checkpoint","مراجعة نقطة التراجع")};
                 button.Click+=(_,_)=>{undo=key;dialog.Hide();};
@@ -141,7 +147,18 @@ public sealed partial class StudioCapture
             Line("Local profile. No automatic sharing. A window observation does not verify unsaved work.");
             var result=await dialog.ShowAsync();
             if (!MayReviewDesktopReport) return;
-            if (undo != null && _allRows.FirstOrDefault(r=>RowKey(r)==undo) is {Digest:{ } hash} row)
+            if (quarantine)
+            {
+                var confirm=new ContentDialog {Title=L("Quarantine old files?","عزل الملفات القديمة؟"),XamlRoot=root,
+                    Content=ReportText("Move unreadable captures and interrupted capture writes older than one day to Quarantine inside this profile. No files are deleted. Accessible captures stay in history."),
+                    PrimaryButtonText=L("Quarantine","عزل"),CloseButtonText=L("Cancel","إلغاء"),DefaultButton=ContentDialogButton.Close};
+                if (await confirm.ShowAsync()==ContentDialogResult.Primary && MayReviewDesktopReport)
+                {
+                    var count=await Task.Run(()=>store.QuarantineUnavailable(_windowToken),_windowToken);
+                    await RefreshHistoryAsync($"Quarantined {count} files.");
+                }
+            }
+            else if (undo != null && _allRows.FirstOrDefault(r=>RowKey(r)==undo) is {Digest:{ } hash} row)
             {
                 Present(Phase.Restoring);
                 await RestoreSurface.EnterAsync(_culture,_profile,row.Id,hash,_windowToken);

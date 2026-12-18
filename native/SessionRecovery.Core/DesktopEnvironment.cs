@@ -50,7 +50,7 @@ public static class RestoreSelection
     {
         bool Test(string pattern) => pattern.Split(';',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
             .Any(mask=>FileSystemName.MatchesSimpleExpression(mask,path,true) ||
-                FileSystemName.MatchesSimpleExpression(mask,path[(path.LastIndexOf('\\')+1)..],true));
+                FileSystemName.MatchesSimpleExpression(mask,path.AsSpan(path.LastIndexOf('\\')+1),true));
         return (string.IsNullOrWhiteSpace(include)||Test(include)) && !Test(exclude);
     }
 }

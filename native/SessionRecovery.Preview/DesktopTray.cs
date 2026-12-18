@@ -139,14 +139,16 @@ internal sealed class DesktopTray : IDisposable
             AppendMenuW(menu, 0, 1, "Open Studio");
             AppendMenuW(menu, 0, 2, "Review a capture…");
             AppendMenuW(menu, 0, 3, paused() ? "Resume protection" : "Pause protection");
+            AppendMenuW(menu, 0, 7, "Workspaces…");
+            AppendMenuW(menu, 0, 8, "Review last undo…");
             AppendMenuW(menu, 0, 6, "Hibernate with checkpoint…");
             AppendMenuW(menu, 0, 4, "Quit");
             SetForegroundWindow(icon.Window);
             choice = TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, icon.Window, 0);
         }
         finally { DestroyMenu(menu); }
-        if (choice is 1 or 2 or 6) Show();
-        if (choice is 2 or 3 or 4 or 6) invoke((int)choice);
+        if (choice is 1 or 2 or 6 or 7 or 8) Show();
+        if (choice is 2 or 3 or 4 or 6 or 7 or 8) invoke((int)choice);
     }
 
     private nint Handle(nint hwnd, uint msg, nuint wp, nint lp, nuint id, nuint context)

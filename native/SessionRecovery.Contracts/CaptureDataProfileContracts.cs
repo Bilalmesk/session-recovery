@@ -169,13 +169,17 @@ internal static class CaptureDataProfileContracts
             WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
             "VLC uses the matching local file and saved time, never an unrelated recent item");
 
+        var changed=snapshot with {Targets=[detailed with {Context=tabs with {Resources="0\thttps://example.org/two"}}]};
+        var comparison=DesktopComparison.Compare(snapshot,changed);
+        check(comparison.Added.Length==0 && comparison.Removed.SequenceEqual(["Tab · https://example.org/page"]),
+            "compare tabs by address while ignoring changes to group numbering");
         var exchange = new LocalCaptureStore.Exchange(1,
-            [new LocalCaptureStore.ExchangeEntry(now,[detailed],new DesktopAnnotation(true,"Saved project","Project note"))],
+            [new LocalCaptureStore.ExchangeEntry(now,[detailed],new DesktopAnnotation(true,"Saved project","Project note"),original)],
             ["private.exe"],["private.test"]);
         var password = Guid.NewGuid().ToString("N");
         var encrypted = LocalCaptureStore.Encode(exchange,password);
         var decoded = LocalCaptureStore.Decode(encrypted,password);
-        check(decoded.Count == 1 && decoded.Transfer.Entries.Single().Targets.Single() == detailed &&
+        check(decoded.Count == 1 && decoded.Transfer.Entries.Single().EnvironmentInfo==original && decoded.Transfer.Entries.Single().Targets.Single() == detailed &&
             decoded.Transfer.Entries.Single().Note?.Pinned == true && decoded.Rules == 2 &&
             !System.Text.Encoding.UTF8.GetString(encrypted).Contains("Project note"),
             "password-protected kit round trip restores context, notes, pins and exclusions");
