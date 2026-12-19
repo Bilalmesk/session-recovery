@@ -8,6 +8,14 @@ var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
 bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
+bool installed=channel=="installed";
+if(installed)
+{
+    if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
+        !System.Text.RegularExpressions.Regex.IsMatch(Environment.UserName,"^srLab[0-9a-f]{8}$")) return 11;
+    manual=true;
+    channel="chromium-native";
+}
 if(manual) channel=channel[..^7];
 bool brave=channel=="brave";
 var connector=Path.GetFullPath("connector");
@@ -39,6 +47,13 @@ var image=manual && brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY"
 var profile=Path.Combine(root,relative);
 Directory.CreateDirectory(profile);
 var examples = new[]{"https://example.org/one","https://example.org/two"};
+using var listener=installed ? new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0) : null;
+if(installed)
+{
+    listener.Server.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,0));
+    var address="http://"+listener.Server.LocalEndPoint+"/"+Guid.NewGuid().ToString("N");
+    examples=[address+"/one",address+"/two"];
+}
 using var playwright = await Playwright.CreateAsync();
 if(manual && !brave)
 {
@@ -57,22 +72,30 @@ async Task<IBrowserContext> Start(string folder)
         Args=brave && !manual?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
         Channel=channel is "chrome" or "msedge"?channel:null
     });
-    await browser.RouteAsync("https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
+    await browser.RouteAsync(installed ? "http://"+listener.Server.LocalEndPoint+"/**" : "https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
 }
 var started=DateTime.UtcNow;
 string saved="";
+byte[] geckoFixture=null;
 await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    if(manual)
+    if(manual) await before.Pages[1].Mouse.ClickAsync(100,100);
+    if(installed)
+    {
+        File.WriteAllText("ready","");
+        for(int i=0;i<270 && !File.Exists("stop");i++) await Task.Delay(1000);
+        if(!File.Exists("stop") || !before.Pages.Select(p=>p.Url).SequenceEqual(examples)) return 12;
+    }
+    else if(manual)
     {
         await Task.Delay(2000);
-        saved=await Task.Run(()=>NativeBrowserTabs.Read(image,[],true,default,Console.WriteLine));
+        saved=BrowserProfiles.Automatic(image,[],true,default,Console.WriteLine);
         Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
         if(saved.Split('\n').Length!=2) return 9;
-        if(await Task.Run(()=>NativeBrowserTabs.Read(image,["example.org"],true,default))!="") return 10;
+        if(BrowserProfiles.Automatic(image,["example.org"],true,default)!="") return 10;
         Console.WriteLine("Observed two open tabs and exclusion with no connector.");
     }
     else if(brave)
@@ -101,9 +124,49 @@ await using(var before=await Start(profile))
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
-        if(saved.Split('\n').Length==2) break;
+        if(saved.Split('\n').Length==2)
+        {
+            if(firefox) geckoFixture=File.ReadAllBytes(BrowserProfiles.Sessions(image,root).First(File.Exists));
+            break;
+        }
     }
     Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live browser capture.":"Live file unavailable. Checking persistence after normal exit.");
+}
+if(installed)
+{
+    for(int i=0;i<40 && BrowserProfiles.Running(image);i++) await Task.Delay(250);
+    if(BrowserProfiles.Running(image)) return 13;
+    // Playwright fulfilled the initial pages. Only a new browser can reach the listener now.
+    listener.Server.Listen(8);
+    File.WriteAllText("closed","");
+    var expected=examples.Select(url=>"GET "+new Uri(url).AbsolutePath+" HTTP/1.1").ToHashSet();
+    using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(48));
+    try
+    {
+        while(expected.Count>0)
+        {
+            using var client=await listener.Server.AcceptAsync(deadline.Token);
+            using var stream=new System.Net.Sockets.NetworkStream(client);
+            using var read=new StreamReader(stream);
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            limit.CancelAfter(2000);
+            try
+            {
+                var request=await read.ReadLineAsync(limit.Token);
+                if(request==null) continue;
+                for(int i=0;i<64 && !string.IsNullOrEmpty(await read.ReadLineAsync(limit.Token));i++) { }
+                var response=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                await stream.WriteAsync(response,limit.Token);
+                expected.Remove(request);
+            }
+            catch(OperationCanceledException) when(!deadline.IsCancellationRequested) { }
+            catch(IOException) { }
+        }
+    }
+    catch(OperationCanceledException) { return (BrowserProfiles.Running(image)?20:30)+expected.Count; }
+    if(!BrowserProfiles.Running(image)) return 17;
+    File.WriteAllText("observed","");
+    return 0;
 }
 if(saved.Split('\n').Length!=2)
 {
@@ -129,6 +192,19 @@ if(saved.Split('\n').Length!=2)
         return 1;
     }
     Console.WriteLine("Observed two persisted tabs after normal exit.");
+}
+if(firefox)
+{
+    geckoFixture??=File.ReadAllBytes(BrowserProfiles.Sessions(image,root,started).First(File.Exists));
+    foreach(var family in new[]{"Waterfox","LibreWolf"})
+    {
+        var folder=Directory.CreateDirectory(Path.Combine(root,family,"Profiles","test.default","sessionstore-backups"));
+        File.WriteAllBytes(Path.Combine(folder.FullName,"recovery.jsonlz4"),geckoFixture);
+        var variant=Path.Combine(root,family.ToLowerInvariant()+".exe");
+        var replay=BrowserProfiles.Collect(variant,[],true,BrowserProfiles.Sessions(variant,root),BrowserProfiles.ReadBounded);
+        if(replay!=saved || !BrowserProfiles.Gecko(variant)) return 15;
+    }
+    Console.WriteLine("Waterfox and LibreWolf layouts parsed the Firefox sample.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
 if(brave || manual)

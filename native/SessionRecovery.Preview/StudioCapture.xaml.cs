@@ -157,6 +157,19 @@ public sealed partial class StudioCapture : UserControl
                     "تبقى هذه اللقطات على هذا الكمبيوتر وهي محمية لحسابك في ويندوز."));
 #if SESSION_RECOVERY_DESKTOP_TEST
             _latestSummary=rows.FirstOrDefault(x=>x.SourceSha256!=null);
+            var history=rows.Where(x=>x.SourceSha256!=null).Take(12).Select(x=>x.Tabs).Reverse().ToArray();
+            TabTrend.Visibility=history.Length>1?Visibility.Visible:Visibility.Collapsed;
+            if(history.Length>1)
+            {
+                var points=new Microsoft.UI.Xaml.Media.PointCollection();
+                double peak=Math.Max(1,history.Max());
+                for(int i=0;i<history.Length;i++)
+                    points.Add(new Windows.Foundation.Point(2+60.0*i/(history.Length-1),22-20*history[i]/peak));
+                TabTrend.Points=points;
+                string summary=L("Saved tabs, oldest to newest","التبويبات المحفوظة من الأقدم إلى الأحدث")+" · "+string.Join(" → ",history);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TabTrend,summary);
+                ToolTipService.SetToolTip(TabTrend,summary);
+            }
             ShowOrganizedRows(displayedRows);
             ApplyProtection();
 #endif

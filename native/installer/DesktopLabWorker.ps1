@@ -40,10 +40,10 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 3 App'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 4 App'
     $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A5321DD9-8F5E-44CB-8260-43D875EFCD93}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{E64F2209-3A72-45BF-BC01-2B79E36DA901}_is1'
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Native',$null)
     }
@@ -103,6 +103,11 @@ try {
             } until ([DateTime]::UtcNow -gt $deadline)
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
             $appId = $opened[0].Id
+            $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
+            $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+            Check (Test-Path -LiteralPath $env:SR_TEST_BROWSER) 'Chromium test browser'
+            $env:GITHUB_ACTIONS='true'
+            $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
             & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
             Check ($LASTEXITCODE -eq 0) 'installed UI test exit'
             $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
@@ -112,13 +117,14 @@ try {
             Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
             Check ((StartupValue) -ieq ('"' + $exe + '"')) 'startup path'
-            foreach ($rev in 3,4,5) {
+            foreach ($rev in 3,4,5,6,7) {
                 $version = Join-Path $data "Preferences\preferences-000$rev.srp"
                 $checks[$version] = Digest $version
             }
             Stage 'startup opt-in and reviewed safety checkpoint verified'
             Stage 'automatic protection created another verified snapshot after three minutes'
-            Check ($records.Count -eq 4) 'saved capture and checkpoint count'
+            Stage 'installed automatic Chromium capture and confirmed restore observed both live addresses without extension'
+            Check ($records.Count -eq 5) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
                 Check ($saved.Length -gt 8 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'

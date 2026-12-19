@@ -76,6 +76,18 @@ jobs:
         with:
           python-version: '3.13.11'
           architecture: x64
+      - name: Publish isolated browser test harness for the standard account
+        shell: pwsh
+        run: |
+          $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
+          if(Test-Path -LiteralPath $destination) { throw 'Unexpected fixture directory' }
+          $fixture=Join-Path $env:RUNNER_TEMP 'BrowserSource'
+          git worktree add --detach $fixture $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare isolated source' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish (Join-Path $fixture 'checks/browser') -c Release -o $destination
+          $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $destination 'browsers'
+          & (Join-Path $destination 'playwright.ps1') install chromium --no-shell
       - name: Compile once and exercise the same installer as a disposable standard user
         shell: pwsh
         run: |

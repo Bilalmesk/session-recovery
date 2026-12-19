@@ -261,6 +261,7 @@ public sealed partial class StudioCapture
             var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
             var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
+            AutomationProperties.SetAutomationId(interval,"ProtectionInterval");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
             panel.Children.Add(interval);
             var pause = ProtectionChoice(L("Pause automatic protection", "إيقاف تلقائي مؤقت"),
@@ -276,7 +277,7 @@ public sealed partial class StudioCapture
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
-            panel.Children.Insert(3,ReportText("Smart saves regular web tabs. Select the browser during capture. Private, extension and internal pages are excluded. Open the pages in a regular window and allow the browser to save its session before capturing."));
+            panel.Children.Insert(3,ReportText("Automatic protection reads regular tabs in Smart and Captured modes. Without a connector, visible browser tabs may switch briefly. Studio tries to return to your original tab. Keep the window unminimized. Hidden schemes default to HTTPS. Choose None to skip browsers."));
             var connector=new StackPanel {Spacing=6};
             connector.Children.Add(ReportText("Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
             var code=new TextBox {PlaceholderText="Extension ID",MaxLength=32};
