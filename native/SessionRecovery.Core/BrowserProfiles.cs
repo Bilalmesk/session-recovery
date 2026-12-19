@@ -59,14 +59,14 @@ internal static class BrowserProfiles
         return data;
     }
 
-    private static IEnumerable<string> Sessions(string image)
+    internal static IEnumerable<string> Sessions(string image,string? profileBase=null)
     {
         string leaf = Leaf(image);
         bool firefox = leaf == "firefox.exe", opera = leaf.StartsWith("opera",StringComparison.Ordinal);
         string relative = Roots[leaf];
         if (leaf == "chrome.exe" && image.Contains(@"\Chromium\",StringComparison.OrdinalIgnoreCase)) relative = Roots["chromium.exe"];
         if (opera && image.Contains("Opera GX",StringComparison.OrdinalIgnoreCase)) relative = Roots["opera_gx.exe"];
-        var root = Path.Combine(Environment.GetFolderPath(firefox || opera ? Environment.SpecialFolder.ApplicationData :
+        var root = Path.Combine(profileBase ?? Environment.GetFolderPath(firefox || opera ? Environment.SpecialFolder.ApplicationData :
             Environment.SpecialFolder.LocalApplicationData),relative);
         LocalCapturePath.CheckOrdinaryPath(root,false);
         var profiles = opera ? new[]{root,Path.Combine(root,"Default")} : Directory.EnumerateDirectories(root).Take(256)
@@ -74,6 +74,8 @@ internal static class BrowserProfiles
                 Path.GetFileName(path).StartsWith("Profile ",StringComparison.Ordinal)).Take(12).ToArray();
         foreach (var profile in profiles)
         {
+            if(!Directory.Exists(profile)) continue;
+            LocalCapturePath.CheckOrdinaryPath(profile,false);
             if (firefox)
             {
                 yield return Path.Combine(profile,"sessionstore-backups","recovery.jsonlz4");

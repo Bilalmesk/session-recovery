@@ -163,6 +163,7 @@ internal static class ChromiumSessionContracts
     private static void Verify(BrowserSessionReadResult value, BrowserSessionReadStatus status, string label,
         Action<bool, string> check) => check(value.Status == status && value.Tabs.Count == 0, label);
 
+    internal static byte[] BrowserFixture() => File(Window(1),Marker(),Open(1,1,0,0,"https://reader.test/item?discard=1"));
     private static byte[] File(params byte[][] commands) => FileWithVersion(3, commands);
     private static byte[] FileWithVersion(int version, params byte[][] commands) =>
         [.. "SNSS"u8, .. Ints(version), .. commands.SelectMany(x => x)];

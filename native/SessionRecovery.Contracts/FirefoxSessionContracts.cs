@@ -169,7 +169,7 @@ internal static class FirefoxSessionContracts
                 {"entries":[{"url":"https://example.test%40different.test/"}]},
                 {"entries":[{"url":"https://example.test\\/https://different.test/"}]},
                 {"entries":[{"url":"https:////host.test/"}]},
-                {"entries":[{"url":"https://host.test/a\u0000b"}]},
+                {"entries":[{"url":"https://host.test/a^@b"}]},
                 {"entries":[{"url":"file:///C:/NotRead.txt"}]},
                 {"entries":[{"url":"javascript:never()"}]},
                 {"entries":[{"url":"moz-extension://fake-id/options.html"}]},
@@ -213,6 +213,9 @@ internal static class FirefoxSessionContracts
     private static void VerifyStatus(BrowserSessionReadResult result, BrowserSessionReadStatus expected, string label,
         Action<bool, string> check) => check(result.Status == expected && result.Tabs.Count == 0, label);
 
+    internal static byte[] BrowserFixture() => Pack("""
+        {"version":["sessionrestore",1],"windows":[{"tabs":[{"entries":[{"url":"https://reader.test/item?discard=1"}]}]}]}
+        """u8.ToArray());
     private static byte[] Pack(byte[] payload)
     {
         var block = new List<byte> { (byte)(Math.Min(payload.Length, 15) << 4) };

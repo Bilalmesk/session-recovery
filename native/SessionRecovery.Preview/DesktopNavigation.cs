@@ -130,7 +130,7 @@ public sealed partial class StudioCapture
         PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Dashboard","لوحة التحكم")};
         var latest=_latestSummary;
         PageStats.Text=latest==null?"No snapshots yet · Capture now to get started":
-            $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs";
+            $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs" + (latest.Browsers>0 && latest.Tabs==0?" · Browser session only":"");
         Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
         UpdateClock();
     }
