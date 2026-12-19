@@ -115,11 +115,12 @@ internal static partial class HostedFinishSmoke
         Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
+        Until(app,"visible reviewed checkpoint",()=>Find("DesktopStats")?.Current.Name.StartsWith("2 snapshots")==true);
         Click("DesktopCompare");
         Click("DesktopCompareApply");
         Until(app,"compare matching workspace",()=>Find("DesktopComparisonSummary")?.Current.Name=="+ 0   − 0");
         Click("CloseButton");
-        Require(Find("LocalCaptureOpenRestore") is {Current.IsEnabled:true},"Restore disabled after save.");
+        Until(app,"restore enabled after save",()=>Find("LocalCaptureOpenRestore") is {Current.IsEnabled:true});
         Click("AutoControl");
         void Enable(string id)
         {
