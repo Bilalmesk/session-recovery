@@ -145,8 +145,8 @@ if(installed)
     {
         while(expected.Count>0)
         {
-            using var client=await listener.AcceptTcpClientAsync(deadline.Token);
-            using var stream=client.GetStream();
+            using var client=await listener.Server.AcceptAsync(deadline.Token);
+            using var stream=new System.Net.Sockets.NetworkStream(client);
             using var read=new StreamReader(stream);
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             limit.CancelAfter(2000);
