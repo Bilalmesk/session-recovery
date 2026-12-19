@@ -91,7 +91,7 @@ jobs:
             '~~~text'
             "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
             "Windows x64 build $([Environment]::OSVersion.Version.Build)"
-            "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+            "Test Setup SHA-256 $($receipt.SetupSha256)"
             '01 Standard user, clean install, payload hashes matched'
             '02 Silent install and unchecked Finish, no launch observed'
             '03 Checked Finish, one installed application launch'
@@ -104,6 +104,66 @@ jobs:
             '10 Sign-in registration opt-in and removal verified, safety checkpoint reviewed without launch'
             'Error code NONE'
             'Not run | Windows 10, restart, power loss, owner recovery'
-            'No installer retained'
+            'Test download requires the separate encrypted transfer step'
             '~~~'
           ) >> $env:GITHUB_STEP_SUMMARY
+
+          "TEST_VERSION=$($receipt.OutputAssemblyVersion)" >> $env:GITHUB_ENV
+          "TEST_SETUP=$setup" >> $env:GITHUB_ENV
+          "TEST_DIGEST=$($receipt.SetupSha256)" >> $env:GITHUB_ENV
+      - name: Seal only the exact tested executable and owner documentation
+        if: github.head_ref == 'codex/native-protection' && github.event.pull_request.base.sha == '7e4be536e32ce00a4060dc3149458217a586d9d9'
+        shell: pwsh
+        env:
+          TRANSFER_KEY: ${{ secrets.SR_HANDOFF_7E4BE536_20261219 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:TRANSFER_KEY -cnotmatch '^[0-9A-F]{48}$') { throw 'Missing one-time handoff key.' }
+          $base = '7e4be536e32ce00a4060dc3149458217a586d9d9'
+          $changes = @(git diff --name-only $base HEAD)
+          if ($changes.Count -ne 1 -or $changes[0] -cne '.github/workflows/desktop-lab.yml') { throw 'Source differs from the reviewed build.' }
+          $dir = Join-Path $env:RUNNER_TEMP 'owner-transfer'
+          $verify = Join-Path $env:RUNNER_TEMP 'verify-transfer'
+          $archive = Join-Path $env:RUNNER_TEMP 'Session-Recovery-Windows-x64.zip'
+          $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if (Test-Path -LiteralPath $archive) { throw 'Unexpected previous archive.' }
+          New-Item -ItemType Directory -Path $dir,$verify | Out-Null
+          Copy-Item -LiteralPath $env:TEST_SETUP -Destination (Join-Path $dir 'Setup.exe')
+          Copy-Item -LiteralPath 'native/Windows10-Acceptance.md','native/Desktop-Test-Support-Report.md' -Destination $dir
+          if ((Get-FileHash -LiteralPath (Join-Path $dir 'Setup.exe')).Hash -ine $env:TEST_DIGEST) { throw 'Transfer hash mismatch.' }
+          "$env:TEST_DIGEST  Setup.exe" | Set-Content -Encoding ascii -LiteralPath (Join-Path $dir 'Setup.exe.sha256')
+          @(
+            'Session Recovery | hosted synthetic test'
+            "Version $env:TEST_VERSION | revision $($env:GITHUB_SHA.Substring(0,12)) | Windows x64 $([Environment]::OSVersion.Version.Build)"
+            "Installer SHA-256 $env:TEST_DIGEST"
+            '01 Clean standard user install and binary inventory matched'
+            '02 Silent and unchecked Finish with no launch'
+            '03 Checked Finish with one launch'
+            '04 Exclusion, fresh capture, three-minute checkpoint and pause controls verified'
+            '05 Compared matching captures and cancelled review with no launch'
+            '06 Confirmed fixture reopened with observed window bounds'
+            '07 Local history, diagnostic preview and explicit copy verified'
+            '08 Safety checkpoint review, uninstall and data retention verified'
+            'Error code NONE'
+            'Not run | owner recovery, Windows 10, live browser and media sessions, power events'
+          ) | Set-Content -LiteralPath (Join-Path $dir 'Hosted-test.txt') -Encoding utf8
+          Push-Location $dir
+          try {
+            & $seven a -tzip -mem=AES256 -mx=0 "-p$env:TRANSFER_KEY" $archive Setup.exe Setup.exe.sha256 Windows10-Acceptance.md Desktop-Test-Support-Report.md Hosted-test.txt | Out-Null
+            & $seven x "-p$env:TRANSFER_KEY" "-o$verify" $archive | Out-Null
+            if ((Get-FileHash -LiteralPath (Join-Path $verify 'Setup.exe')).Hash -ine $env:TEST_DIGEST) { throw 'Extracted file mismatch.' }
+            $listing = & $seven l -slt $archive
+            if (@($listing | Where-Object { $_ -eq 'Encrypted = +' }).Count -ne 5 -or
+                @($listing | Where-Object { $_ -eq 'Encrypted = -' }).Count -ne 0) { throw 'Archive encryption check failed.' }
+            Write-Host "Verified encrypted owner transfer. Setup SHA256=$env:TEST_DIGEST"
+          } finally { Pop-Location }
+      - name: Retain encrypted owner transfer for three days
+        if: github.head_ref == 'codex/native-protection' && github.event.pull_request.base.sha == '7e4be536e32ce00a4060dc3149458217a586d9d9'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Session-Recovery-encrypted-handoff
+          path: ${{ runner.temp }}/Session-Recovery-Windows-x64.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
