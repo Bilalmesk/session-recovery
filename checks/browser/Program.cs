@@ -19,23 +19,29 @@ await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    for(int i=0;i<25;i++)
+    for(int i=0;i<10;i++)
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
-        if(saved.Split('\n').Length==2) break;
-    }
+        Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live Chromium capture.":"Live file unavailable. Checking persistence after normal exit.");
+}
+if(saved.Split('\n').Length!=2)
+{
+    saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
     if(saved.Split('\n').Length!=2)
     {
         foreach(var path in BrowserProfiles.Sessions(image,root))
         {
             var bytes=BrowserProfiles.ReadBounded(path,ChromiumSessionReader.MaxFileBytes);
-            Console.WriteLine($"Browser fixture result {ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService).Status}");
+            var result=ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService);
+            Console.WriteLine($"Browser fixture result {result.Status} tabs={result.Tabs.Count}");
+            var commands=new List<byte>();
+            for(int i=8;i+2<bytes.Length;i+=BitConverter.ToUInt16(bytes,i)+2) commands.Add(bytes[i+2]);
+            Console.WriteLine("SNSS command types: "+string.Join(",",commands.Distinct()));
         }
-        Console.WriteLine("Browser fixture capture failed [B01]");
         return 1;
     }
-    Console.WriteLine("Observed two tabs during live Chromium capture.");
+    Console.WriteLine("Observed two persisted tabs after normal exit.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
 var request = BrowserProfiles.Requests(image,snapshot).Single();
