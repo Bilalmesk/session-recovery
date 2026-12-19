@@ -15,7 +15,7 @@ HERE = Path(__file__).absolute().parent
 STAGER = HERE / "stage_desktop_test.py"
 APP = "SessionRecovery.DesktopTest"
 REVISION = "ab" * 20
-INNO_APP_ID = "9720BDA7-2073-40E8-92B4-46472123BD6D"
+INNO_APP_ID = "72B28D93-CD16-4AED-8D9D-E77C504797D0"
 RUNTIME_TARGET = ".NETCoreApp,Version=v10.0/win-x64"
 LIBRARY = APP + "/1.0.0"
 
@@ -54,6 +54,7 @@ class DesktopSetup(unittest.TestCase):
             "libraries": {LIBRARY: {"type": "project"}},
         }
         self.put(APP + ".exe", fake_apphost())
+        self.put("SessionRecovery.Protection.exe", fake_apphost())
         self.put(APP + ".dll", b"synthetic assembly")
         self.put(APP + ".deps.json", json.dumps(self.deps).encode())
         self.put(APP + ".runtimeconfig.json", b'{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.0"}]}}')
@@ -180,6 +181,10 @@ class DesktopSetup(unittest.TestCase):
         self.put("uninstall-notes.txt", b"release notes")
         self.record()
 
+    def test_rejects_substituted_protection_host(self):
+        self.put("SessionRecovery.Protection.exe", fake_apphost("other.dll"))
+        self.assert_refused(self.run_stage("inventory"), "protection apphost")
+
     def test_rejects_substituted_apphost_and_managed_identity(self):
         for candidate in (fake_apphost(machine=0x14c), fake_apphost(subsystem=3),
                           fake_apphost("SessionRecovery.Preview.dll"), b"not PE"):
@@ -229,7 +234,7 @@ class DesktopSetup(unittest.TestCase):
         for contract in (
             "AppId={#DesktopTestAppId}", '#define DesktopTestInstallId "' + INNO_APP_ID + '"',
             '#define DesktopTestAppId "{{" + DesktopTestInstallId + "}"',
-            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.0"',
+            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.1"',
             "PrivilegesRequired=lowest", "UsePreviousAppDir=no", "CloseApplications=no",
             "RestartApplications=no", "UninstallFilesDir={app}", "UninstallLogMode=new",
             "SetupMutex=SessionRecovery.DesktopTest.Setup",
@@ -243,12 +248,12 @@ class DesktopSetup(unittest.TestCase):
         ):
             self.assertIn(contract, source)
         for forbidden in ("[UninstallDelete]", "[InstallDelete]", "[Registry]", "[UninstallRun]",
-                          "[Tasks]", "Session Recovery Studio Data",
+                          "[Tasks]", "Session Recovery Studio 5.1 Data",
                           "SessionRecovery.Preview.exe", "RunOnce", "DelTree("):
             self.assertNotIn(forbidden, source)
         icons = source.split("\n[Icons]\n", 1)[1].split("\n[", 1)[0].strip()
-        self.assertEqual(icons, r'Name: "{userprograms}\Session Recovery Studio 5"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut')
-        self.assertIn("Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.lnk');", source)
+        self.assertEqual(icons, r'Name: "{userprograms}\Session Recovery Studio 5.1"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut')
+        self.assertIn("Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.1.lnk');", source)
         body = source.split("\n[Run]\n", 1)[1].split("\n[", 1)[0]
         entries = [line for line in body.splitlines() if line and not line.startswith(";")]
         self.assertEqual(len(entries), 1)

@@ -18,7 +18,8 @@ APP = "SessionRecovery.DesktopTest"
 EXE = APP + ".exe"
 DEPS = APP + ".deps.json"
 RUNTIME = APP + ".runtimeconfig.json"
-REQUIRED = (EXE, APP + ".dll", DEPS, RUNTIME, "coreclr.dll", "hostfxr.dll",
+PROTECTION = "SessionRecovery.Protection.exe"
+REQUIRED = (EXE, PROTECTION, APP + ".dll", DEPS, RUNTIME, "coreclr.dll", "hostfxr.dll",
             "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 # Some WinUI publishers name the main PRI after the assembly.
 RESOURCE_INDEX = {"resources.pri", APP + ".pri"}
@@ -146,6 +147,8 @@ def check_identity(source: Path) -> None:
             or (APP + ".dll\0").encode("ascii") not in host
             or b"SessionRecovery.Preview.dll\0" in host):
         raise ValueError("wrong Windows x64 desktop-test apphost identity")
+    if read_bounded(source / PROTECTION, MAX_APPHOST_BYTES) != host:
+        raise ValueError("unexpected protection apphost")
     deps = load_object(source / DEPS)
     try:
         target = deps["runtimeTarget"]["name"]

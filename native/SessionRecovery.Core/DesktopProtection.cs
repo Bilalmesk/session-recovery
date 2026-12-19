@@ -4,6 +4,8 @@ public sealed record DesktopProtection
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DesktopTuning? Tuning { get; init; }
+    public bool ProtectAfterExit { get; init; }
+    public bool AutomaticUpdates { get; init; }
     public bool CloseToTray { get; init; }
     public string BackupFolder { get; init; } = "";
     public bool Layout { get; init; } = true;

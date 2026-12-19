@@ -40,12 +40,12 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.0'
-    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio Data'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1'
+    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1 Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9720BDA7-2073-40E8-92B4-46472123BD6D}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{72B28D93-CD16-4AED-8D9D-E77C504797D0}_is1'
     function StartupValue {
-        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio',$null)
+        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio51',$null)
     }
     $checks = @{}
     function Add-Sentinel([string]$Folder) {
@@ -59,8 +59,9 @@ try {
         foreach ($path in $checks.Keys) { Check ((Digest $path) -eq $checks[$path]) 'retention' }
     }
     Add-Sentinel (Join-Path $local 'SessionRecovery')
+    Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio Data')
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data')
-    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.lnk'
+    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.1.lnk'
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Preview Data')
     function RunningApps {
         Get-Process -Name SessionRecovery.DesktopTest -ErrorAction SilentlyContinue
@@ -125,6 +126,23 @@ try {
             $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
             & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
             Check ($LASTEXITCODE -eq 0) 'installed UI test exit'
+            Check (@(RunningApps).Count -eq 0) 'Studio must be closed'
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            $recordDir=Join-Path $data 'Local Captures'
+            $workerPath=Join-Path $app 'SessionRecovery.Protection.exe'
+            $monitors=@(Get-Process -Name SessionRecovery.Protection -ErrorAction SilentlyContinue | Where-Object Path -EQ $workerPath)
+            Check ($monitors.Count -eq 1) 'one installed protection worker'
+            Stage 'Studio exited and separate protection worker observed'
+            while ($timer.Elapsed.TotalSeconds -lt 110 -and @(Get-ChildItem -LiteralPath $recordDir -Filter 'capture-*.srse').Count -eq 5) {
+                Check (@(RunningApps).Count -eq 0 -and -not $monitors[0].HasExited) 'background ownership'
+                Start-Sleep -Seconds 1
+            }
+            Check ($timer.Elapsed.TotalSeconds -ge 50 -and @(RunningApps).Count -eq 0) 'closed Studio interval'
+            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio51.StopProtection')
+            [void]$stop.Set()
+            $stop.Dispose()
+            Check ($monitors[0].WaitForExit(15000)) 'worker exit'
+            Stage 'timed protected snapshot with Studio closed and worker stopped'
             $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
             $checks[$preferences] = Digest $preferences
             $currentPrefs = Join-Path $data 'Preferences\preferences-0002.srp'
@@ -132,14 +150,14 @@ try {
             Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
             Check ((StartupValue) -ieq ('"' + $exe + '"')) 'startup path'
-            foreach ($rev in 3,4,5,6,7) {
+            foreach ($rev in 3,4,5,6,7,8) {
                 $version = Join-Path $data "Preferences\preferences-000$rev.srp"
                 $checks[$version] = Digest $version
             }
             Stage 'startup opt-in and reviewed safety checkpoint verified'
             Stage 'automatic protection created another verified snapshot after three minutes'
             Stage ("installed automatic " + $env:SR_LAB_BROWSER + " capture and confirmed restore observed both live addresses without extension")
-            Check ($records.Count -eq 5) 'saved capture and checkpoint count'
+            Check ($records.Count -eq 6) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
                 Check ($saved.Length -gt 8 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'

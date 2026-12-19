@@ -23,6 +23,13 @@ public partial class App : Application
 
 #if SESSION_RECOVERY_DESKTOP_TEST
     private Microsoft.Windows.AppLifecycle.AppInstance? _instance;
+    private async void RunProtection()
+    {
+        try { await ProtectionHost.RunAsync(); }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { }
+        finally { Exit(); }
+    }
+
     private async void RunConnector(string origin)
     {
         try { await Task.Run(()=>LiveTabs.RunAsync(origin)); }
@@ -33,7 +40,7 @@ public partial class App : Application
     {
         try
         {
-            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.DesktopTest");
+            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.Studio51");
             if (!_instance.IsCurrent)
             {
                 RedirectStudio(_instance);
@@ -72,6 +79,11 @@ public partial class App : Application
     {
 #if SESSION_RECOVERY_DESKTOP_TEST
         var invocation=Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (ProtectionHost.IsWorker)
+        {
+            if (invocation.Length==0) RunProtection(); else Exit();
+            return;
+        }
         if(LiveTabs.IsConnector(invocation))
         {
             RunConnector(invocation[0]);
@@ -87,6 +99,7 @@ public partial class App : Application
         }
 #if SESSION_RECOVERY_DESKTOP_TEST
         if (DesktopTestBuild.Active && !ClaimStudio()) return;
+        ProtectionHost.Stop();
 #endif
         // The preview keeps its existing synthetic behaviors.
         SyntheticStartupDiagnostics.Mark("making timeline window");

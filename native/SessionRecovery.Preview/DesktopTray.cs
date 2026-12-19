@@ -8,7 +8,7 @@ namespace SessionRecovery.Preview;
 internal sealed class DesktopTray : IDisposable
 {
     private const string AutoKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AutoValue = "Bilalmesk.SessionRecovery.Studio";
+    private const string AutoValue = "Bilalmesk.SessionRecovery.Studio51";
     private static string Command => "\"" + Environment.ProcessPath + "\"";
     internal static bool AtSignIn()
     {
@@ -19,7 +19,7 @@ internal sealed class DesktopTray : IDisposable
     internal static void SetSignIn(bool enabled)
     {
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.0", "SessionRecovery.DesktopTest.exe");
+            "Bilalmesk", "Session Recovery Studio 5.1", "SessionRecovery.DesktopTest.exe");
         if (!string.Equals(installed, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
             Command.Length > 260) throw new IOException();
         using var key = Registry.CurrentUser.CreateSubKey(AutoKey);
@@ -103,6 +103,17 @@ internal sealed class DesktopTray : IDisposable
     private const uint Callback = 0x8351;
     private readonly Procedure callback;
     private readonly Window owner;
+    internal bool MonitorOnly { get; init; }
+    internal void Notice(string message)
+    {
+        if(!Active || disposed) return;
+        var notice=icon;
+        notice.Flags=16;
+        notice.InfoFlags=1;
+        notice.Title="Session Recovery Studio";
+        notice.Info=message;
+        Shell_NotifyIconW(1,ref notice);
+    }
     private readonly Action<int> invoke;
     private readonly Func<bool> paused;
     private readonly uint recreated;
@@ -157,6 +168,7 @@ internal sealed class DesktopTray : IDisposable
     private void Show()
     {
         if (disposed) return;
+        if(MonitorOnly) { invoke(1); return; }
         hidden = false;
         owner.AppWindow.Show();
         owner.Activate();
@@ -172,12 +184,12 @@ internal sealed class DesktopTray : IDisposable
         try
         {
             AppendMenuW(menu, 0, 1, "Open Studio");
-            AppendMenuW(menu, 0, 2, "Review a capture…");
+            if(!MonitorOnly) AppendMenuW(menu, 0, 2, "Review a capture…");
             AppendMenuW(menu, 0, 3, paused() ? "Resume protection" : "Pause protection");
-            AppendMenuW(menu, 0, 7, "Workspaces…");
-            AppendMenuW(menu, 0, 8, "Review last undo…");
-            AppendMenuW(menu, 0, 6, "Hibernate with checkpoint…");
-            AppendMenuW(menu, 0, 4, "Quit");
+            if(!MonitorOnly) AppendMenuW(menu, 0, 7, "Workspaces…");
+            if(!MonitorOnly) AppendMenuW(menu, 0, 8, "Review last undo…");
+            if(!MonitorOnly) AppendMenuW(menu, 0, 6, "Hibernate with checkpoint…");
+            AppendMenuW(menu, 0, 4, MonitorOnly?"Stop background protection":"Quit");
             SetForegroundWindow(icon.Window);
             choice = TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, icon.Window, 0);
         }

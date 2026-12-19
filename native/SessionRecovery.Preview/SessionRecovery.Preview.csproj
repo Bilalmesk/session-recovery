@@ -17,7 +17,7 @@
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
   <PropertyGroup Condition="'$(SessionRecoveryDesktopTest)' == 'true'">
-    <Version>5.0.0</Version>
+    <Version>5.1.0</Version>
     <AssemblyName>SessionRecovery.DesktopTest</AssemblyName>
     <RootNamespace>SessionRecovery.Preview</RootNamespace>
     <AssemblyTitle>Session Recovery Studio</AssemblyTitle>
@@ -31,4 +31,7 @@
     <Content Include="../Brand/SessionRecovery.ico" Link="SessionRecovery.ico"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="PublishProtectionHost" AfterTargets="Publish" Condition="'$(SessionRecoveryDesktopTest)' == 'true'">
+    <Copy SourceFiles="$(PublishDir)SessionRecovery.DesktopTest.exe" DestinationFiles="$(PublishDir)SessionRecovery.Protection.exe" />
+  </Target>
 </Project>

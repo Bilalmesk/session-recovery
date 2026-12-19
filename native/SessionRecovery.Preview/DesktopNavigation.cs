@@ -97,7 +97,7 @@ public sealed partial class StudioCapture
         try
         {
             var body=new StackPanel {Spacing=14};
-            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nCheck for updates only when requested. This contacts GitHub and shares no captures or settings."));
+            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdate checks contact GitHub without sharing captures or settings. Configure automatic downloads in Automatic protection."));
             body.Children.Add(new HyperlinkButton { Content="View public releases on GitHub", NavigateUri=new Uri("https://github.com/Bilalmesk/session-recovery/releases") });
             AddUpdateControls(body);
             var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),Content=body,
@@ -255,7 +255,7 @@ public sealed partial class StudioCapture
             policy.Paused(now)?"Automatic protection paused":
             _next==DateTimeOffset.MaxValue?"Starting protection…":
             left<=TimeSpan.Zero?"Automatic snapshot due · waiting for available workspace":
-            $"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2} · Keep Studio open or in the tray";
+            $"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2} · "+(policy.ProtectAfterExit?"Protection continues after closing Studio":"Keep Studio open or in the tray");
     }
 }
 #endif
