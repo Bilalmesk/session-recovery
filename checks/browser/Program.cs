@@ -14,7 +14,7 @@ if(installed)
     if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
         !System.Text.RegularExpressions.Regex.IsMatch(Environment.UserName,"^srLab[0-9a-f]{8}$")) return 11;
     manual=true;
-    channel="chrome-native";
+    channel="chromium-native";
 }
 if(manual) channel=channel[..^7];
 bool brave=channel=="brave";

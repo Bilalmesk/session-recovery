@@ -103,8 +103,9 @@ try {
             } until ([DateTime]::UtcNow -gt $deadline)
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
             $appId = $opened[0].Id
-            $env:SR_TEST_BROWSER=Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
-            Check (Test-Path -LiteralPath $env:SR_TEST_BROWSER) 'preinstalled browser'
+            $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
+            $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+            Check (Test-Path -LiteralPath $env:SR_TEST_BROWSER) 'Chromium test browser'
             $env:GITHUB_ACTIONS='true'
             $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
             & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
@@ -122,7 +123,7 @@ try {
             }
             Stage 'startup opt-in and reviewed safety checkpoint verified'
             Stage 'automatic protection created another verified snapshot after three minutes'
-            Stage 'installed automatic Chrome capture and confirmed restore observed both live addresses without extension'
+            Stage 'installed automatic Chromium capture and confirmed restore observed both live addresses without extension'
             Check ($records.Count -eq 5) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
