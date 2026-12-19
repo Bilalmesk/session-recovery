@@ -25,8 +25,9 @@ internal static partial class HostedFinishSmoke
         }
         void Click(string id)
         {
-            Until(app, id, () => Find(id) is { Current.IsEnabled: true });
-            var control = Find(id)!;
+            AutomationElement? found=null;
+            Until(app, id, () => (found=Find(id)) is { Current.IsEnabled: true });
+            var control = found!;
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
@@ -347,6 +348,8 @@ internal static partial class HostedFinishSmoke
         ((SelectionItemPattern)firstMinute.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         if(((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Current.ExpandCollapseState==ExpandCollapseState.Expanded)
             ((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse();
+        Until(app,"interval dropdown closed",()=>
+            ((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Current.ExpandCollapseState==ExpandCollapseState.Collapsed);
         Click("PrimaryButton");
         timer.Restart();
         while(timer.Elapsed.TotalSeconds<235 && Directory.GetFiles(records,"capture-*.srse").Length==4)
@@ -370,7 +373,7 @@ internal static partial class HostedFinishSmoke
             if(Find("LocalRestoreChoices") is not { } list) return false;
             foreach(AutomationElement item in list.FindAll(TreeScope.Descendants,Condition.TrueCondition))
             {
-                if(!item.Current.Name.Contains("chrome.exe",StringComparison.OrdinalIgnoreCase)) continue;
+                if(!item.Current.Name.Equals(Environment.GetEnvironmentVariable("SR_TEST_BROWSER"),StringComparison.OrdinalIgnoreCase)) continue;
                 for(var node=item;node!=null && !node.Equals(list);node=TreeWalker.ControlViewWalker.GetParent(node))
                     if(node.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var pattern))
                     {

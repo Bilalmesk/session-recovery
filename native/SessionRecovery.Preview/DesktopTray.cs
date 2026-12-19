@@ -19,7 +19,7 @@ internal sealed class DesktopTray : IDisposable
     internal static void SetSignIn(bool enabled)
     {
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 4 App", "SessionRecovery.DesktopTest.exe");
+            "Bilalmesk", "Session Recovery Studio 5 App", "SessionRecovery.DesktopTest.exe");
         if (!string.Equals(installed, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
             Command.Length > 260) throw new IOException();
         using var key = Registry.CurrentUser.CreateSubKey(AutoKey);

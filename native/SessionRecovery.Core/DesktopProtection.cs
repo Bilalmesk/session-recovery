@@ -38,7 +38,7 @@ public sealed record DesktopProtection
     internal bool Valid => Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
         BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
             BrowserProfiles.ValidRule(host)) &&
-        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 10 or 15 or 30 or 60 or 120 or 240 && Keep is 24 or 48 or 96 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 

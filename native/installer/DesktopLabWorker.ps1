@@ -40,10 +40,10 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 4 App'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5 App'
     $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{E64F2209-3A72-45BF-BC01-2B79E36DA901}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{AF8D4D71-F481-4C4D-9E73-B097A73CBD31}_is1'
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Native',$null)
     }
@@ -104,8 +104,19 @@ try {
             Check ($opened.Count -eq 1 -and $opened[0].Path -ieq $exe) 'launch'
             $appId = $opened[0].Id
             $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
-            $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
-            Check (Test-Path -LiteralPath $env:SR_TEST_BROWSER) 'Chromium test browser'
+            $homeFixture = Join-Path $env:ProgramFiles 'StudioBrowserFixture'
+            $env:SR_LAB_BROWSER = (Get-Content -LiteralPath (Join-Path $homeFixture 'target.txt') -Raw).Trim()
+            switch -CaseSensitive ($env:SR_LAB_BROWSER) {
+                'Chromium' { $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName }
+                'Chrome' { $env:SR_TEST_BROWSER=Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe' }
+                'Brave' {
+                    $env:BRAVE_TEST_BINARY=(Get-ChildItem -LiteralPath (Join-Path $homeFixture 'Brave') -Filter brave.exe -File -Recurse | Select-Object -First 1).FullName
+                    $env:SR_TEST_BROWSER=$env:BRAVE_TEST_BINARY
+                }
+                default { throw 'Unknown test browser' }
+            }
+            Check (Test-Path -LiteralPath $env:SR_TEST_BROWSER) 'missing test browser'
+            Stage ("installed browser test " + $env:SR_LAB_BROWSER)
             $env:GITHUB_ACTIONS='true'
             $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
             & $harness --desktop-home $appId 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
@@ -123,7 +134,7 @@ try {
             }
             Stage 'startup opt-in and reviewed safety checkpoint verified'
             Stage 'automatic protection created another verified snapshot after three minutes'
-            Stage 'installed automatic Chromium capture and confirmed restore observed both live addresses without extension'
+            Stage ("installed automatic " + $env:SR_LAB_BROWSER + " capture and confirmed restore observed both live addresses without extension")
             Check ($records.Count -eq 5) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName

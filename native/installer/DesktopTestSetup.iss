@@ -2,10 +2,10 @@
 ; Private fresh Desktop Test only. Compile the staged spec, not this source file.
 #define DesktopTestName "Session Recovery Desktop Test"
 #define DesktopTestExe "SessionRecovery.DesktopTest.exe"
-#define DesktopTestInstallId "E64F2209-3A72-45BF-BC01-2B79E36DA901"
+#define DesktopTestInstallId "AF8D4D71-F481-4C4D-9E73-B097A73CBD31"
 #define DesktopTestAppId "{{" + DesktopTestInstallId + "}"
-#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 4 App"
-#define DesktopTestVersion "0.4.0"
+#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5 App"
+#define DesktopTestVersion "0.5.0"
 
 [Setup]
 AppId={#DesktopTestAppId}
@@ -26,7 +26,7 @@ Uninstallable=yes
 UninstallFilesDir={app}
 UninstallLogMode=new
 UninstallDisplayIcon={app}\{#DesktopTestExe}
-UninstallDisplayName=Session Recovery Studio 4 (C#)
+UninstallDisplayName=Session Recovery Studio 5 (C#)
 PrivilegesRequired=lowest
 SetupIconFile=payload\SessionRecovery.ico
 SetupArchitecture=x64
@@ -373,7 +373,7 @@ var
   Key, Expected, Actual: String;
 begin
   Key := 'Software\' + Vendor + '\NativeMessagingHosts\com.bilalmesk.session_recovery_studio';
-  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 4 Connector\studio4.json');
+  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 5 Connector\studio5.json');
   if RegQueryStringValue(HKCU, Key, '', Actual) then
     if CompareText(Actual, Expected) = 0 then
       RegDeleteValue(HKCU, Key, '');

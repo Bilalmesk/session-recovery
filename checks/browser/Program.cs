@@ -14,7 +14,11 @@ if(installed)
     if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
         !System.Text.RegularExpressions.Regex.IsMatch(Environment.UserName,"^srLab[0-9a-f]{8}$")) return 11;
     manual=true;
-    channel="chromium-native";
+    channel=Environment.GetEnvironmentVariable("SR_LAB_BROWSER") switch
+    {
+        "Chrome"=>"chrome-native", "Brave"=>"brave-native", "Chromium"=>"chromium-native",
+        _=>throw new InvalidOperationException()
+    };
 }
 if(manual) channel=channel[..^7];
 bool brave=channel=="brave";
@@ -221,7 +225,9 @@ if(!snapshot.Valid(image) || groups.Length!=requests.Length ||
 for(int i=0;i<requests.Length;i++)
 {
     var request=requests[i];
-    var urls=request.Skip(1).Where(v=>v!="-new-tab").ToArray();
+    var direct=BrowserProfiles.Leaf(image) is "chrome.exe" or "brave.exe";
+    if(direct && request.ElementAtOrDefault(1)!="--no-first-run") return 18;
+    var urls=request.Skip(direct?2:1).Where(v=>v!="-new-tab").ToArray();
     if(request[0]!=(firefox?"-new-window":"--new-window") ||
         !urls.SequenceEqual(groups[i].Select(p=>p[1]))) return 4;
     await using var after=await Start(Path.Combine(root,$"replay{i}"));

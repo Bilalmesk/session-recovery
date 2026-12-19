@@ -11,7 +11,7 @@ public sealed partial class StudioCapture
     private DesktopTray? _tray;
     private Button? _protection, _hide, _undo;
     private StackPanel? _utilities;
-    private static readonly int[] Intervals = [1,3,5,15,30];
+    private static readonly int[] Intervals = [1,3,5,10,15,30,60,120,240];
     private static readonly int[] Limits = [24,48,96];
     private bool _firstLoad = true;
     private bool _protecting;
@@ -260,7 +260,7 @@ public sealed partial class StudioCapture
             var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
             var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
-            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
+            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","10","15","30","60","120","240");
             AutomationProperties.SetAutomationId(interval,"ProtectionInterval");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
             panel.Children.Add(interval);
