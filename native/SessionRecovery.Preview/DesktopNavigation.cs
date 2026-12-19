@@ -255,7 +255,7 @@ public sealed partial class StudioCapture
             policy.Paused(now)?"Automatic protection paused":
             _next==DateTimeOffset.MaxValue?"Starting protection…":
             left<=TimeSpan.Zero?"Automatic snapshot due · waiting for available workspace":
-            $"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2} · Keep Studio open or in the tray";
+            $"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2} · "+(policy.ProtectAfterExit?"Protection continues after closing Studio":"Keep Studio open or in the tray");
     }
 }
 #endif

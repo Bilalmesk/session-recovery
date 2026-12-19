@@ -36,7 +36,7 @@ internal static partial class HostedFinishSmoke
         foreach(var item in new[]{"Snapshots","Workspaces","Exclusions","Kit","Settings","Diagnostics","About","Protection","Restore"})
             Require(Find("DesktopNav"+item)!=null,"Missing sidebar destination.");
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio Data", "Preferences", "preferences-0001.srp");
+            "Bilalmesk", "Session Recovery Studio 5.1 Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
         var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
@@ -118,7 +118,7 @@ internal static partial class HostedFinishSmoke
         Click("SchedulePause");
         Until(app, "resumed", () => Find("SchedulePause")?.Current.Name == "Pause");
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio Data", "Local Captures");
+            "Bilalmesk", "Session Recovery Studio 5.1 Data", "Local Captures");
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < TimeSpan.FromSeconds(220) && Directory.GetFiles(records, "capture-*.srse").Length == 1)
         {
@@ -407,5 +407,13 @@ internal static partial class HostedFinishSmoke
         Console.WriteLine("W02 RestoredTabs 2");
         Require(actor.WaitForExit(10000) && actor.ExitCode==0,"Reopened tabs not verified.");
         Click("LocalRestoreBack");
+        Until(app,"back after browser restore",()=>Find("DesktopProtection") is {Current.IsEnabled:true});
+        Click("DesktopProtection");
+        Enable("ProtectionActive");
+        Enable("ProtectAfterExit");
+        Click("PrimaryButton");
+        Until(app,"background preference saved",()=>File.Exists(preferences.Replace("0001.srp","0008.srp")) &&
+            Find("ProtectionClock")?.Current.Name.Contains("Protection continues")==true);
+        Require(Directory.GetFiles(records,"capture-*.srse").Length==5,"Unexpected pre-close snapshot.");
     }
 }
