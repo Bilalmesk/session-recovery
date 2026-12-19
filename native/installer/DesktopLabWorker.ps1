@@ -40,12 +40,12 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5 App'
-    $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.0'
+    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{AF8D4D71-F481-4C4D-9E73-B097A73CBD31}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9720BDA7-2073-40E8-92B4-46472123BD6D}_is1'
     function StartupValue {
-        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Native',$null)
+        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio',$null)
     }
     $checks = @{}
     function Add-Sentinel([string]$Folder) {
@@ -59,6 +59,8 @@ try {
         foreach ($path in $checks.Keys) { Check ((Digest $path) -eq $checks[$path]) 'retention' }
     }
     Add-Sentinel (Join-Path $local 'SessionRecovery')
+    Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data')
+    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.lnk'
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Preview Data')
     function RunningApps {
         Get-Process -Name SessionRecovery.DesktopTest -ErrorAction SilentlyContinue
@@ -87,6 +89,8 @@ try {
         }
         Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'setup exit'
         Stage "$choice installed"
+        Check (Test-Path -LiteralPath $link -PathType Leaf) 'Start shortcut'
+        Check ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ieq $exe) 'Start shortcut target'
         foreach ($item in $files.GetEnumerator()) {
             Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'installed digest'
         }
@@ -161,6 +165,7 @@ try {
         Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
         Check-Retention
         Check ($null -eq (StartupValue)) 'startup removal'
+        Check (-not (Test-Path -LiteralPath $link)) 'Start shortcut removal'
         Stage "$choice removal and retention verified"
     }
     Stage 'complete'

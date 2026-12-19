@@ -15,7 +15,7 @@ HERE = Path(__file__).absolute().parent
 STAGER = HERE / "stage_desktop_test.py"
 APP = "SessionRecovery.DesktopTest"
 REVISION = "ab" * 20
-INNO_APP_ID = "AF8D4D71-F481-4C4D-9E73-B097A73CBD31"
+INNO_APP_ID = "9720BDA7-2073-40E8-92B4-46472123BD6D"
 RUNTIME_TARGET = ".NETCoreApp,Version=v10.0/win-x64"
 LIBRARY = APP + "/1.0.0"
 
@@ -229,7 +229,7 @@ class DesktopSetup(unittest.TestCase):
         for contract in (
             "AppId={#DesktopTestAppId}", '#define DesktopTestInstallId "' + INNO_APP_ID + '"',
             '#define DesktopTestAppId "{{" + DesktopTestInstallId + "}"',
-            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5 App"',
+            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.0"',
             "PrivilegesRequired=lowest", "UsePreviousAppDir=no", "CloseApplications=no",
             "RestartApplications=no", "UninstallFilesDir={app}", "UninstallLogMode=new",
             "SetupMutex=SessionRecovery.DesktopTest.Setup",
@@ -243,9 +243,12 @@ class DesktopSetup(unittest.TestCase):
         ):
             self.assertIn(contract, source)
         for forbidden in ("[UninstallDelete]", "[InstallDelete]", "[Registry]", "[UninstallRun]",
-                          "[Icons]", "[Tasks]", "Session Recovery Desktop Test Data",
+                          "[Tasks]", "Session Recovery Studio Data",
                           "SessionRecovery.Preview.exe", "RunOnce", "DelTree("):
             self.assertNotIn(forbidden, source)
+        icons = source.split("\n[Icons]\n", 1)[1].split("\n[", 1)[0].strip()
+        self.assertEqual(icons, r'Name: "{userprograms}\Session Recovery Studio 5"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut')
+        self.assertIn("Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.lnk');", source)
         body = source.split("\n[Run]\n", 1)[1].split("\n[", 1)[0]
         entries = [line for line in body.splitlines() if line and not line.startswith(";")]
         self.assertEqual(len(entries), 1)

@@ -43,6 +43,7 @@ public sealed partial class StudioCapture
         Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
     }
 
+    private bool _exitRequested;
     internal void ConnectProtection(Window window)
     {
         _ownerWindow = window;
@@ -51,7 +52,7 @@ public sealed partial class StudioCapture
         {
             _tray = new DesktopTray(window, choice =>
             {
-                if (choice == 4 && !IsWriting && !_editing && !_protecting && _phase == Phase.History) window.Close();
+                if (choice == 4 && !IsWriting && !_editing && !_protecting && _phase == Phase.History) { _exitRequested=true; window.Close(); }
                 if (choice == 2 && MayReviewDesktopReport && !_editing && _desktopSupportDialog is null)
                     CaptureClicked(this, null!);
                 if (choice == 7 && MayReviewDesktopReport && !_editing && _view != null && _filter != null)
@@ -67,6 +68,12 @@ public sealed partial class StudioCapture
             }, () => _preferences?.Protection.Paused(DateTimeOffset.UtcNow) == true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _tray = null; }
+        window.AppWindow.Closing+=(_,eventArgs)=>{
+            if(_exitRequested || _tray?.Active!=true || _preferences?.Protection is not { Enabled:true, CloseToTray:true }
+                || _phase!=Phase.History || _editing || _desktopSupportDialog!=null) return;
+            eventArgs.Cancel=true;
+            _tray.Hide();
+        };
     }
 
     private void ApplyProtection()
@@ -250,11 +257,12 @@ public sealed partial class StudioCapture
             age.SelectedIndex=Array.IndexOf(new[]{6,24,72,168},policy.MaxAgeHours);
             panel.Children.Add(age);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
+            var background=Option("CloseToTray","Keep protection running when I close the dashboard. Choose Quit in the tray to stop.",policy.CloseToTray);
             var active = Option("ProtectionActive", L("Automatic protection · save all eligible apps, regular browser sessions and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
-            panel.Children.Insert(1,ReportText("Leave Studio open or hide it in the tray. Closing Studio stops automatic capture. Choose browser settings below."));
+            panel.Children.Insert(1,ReportText("Leave Studio open or hide it in the tray. Exit stops automatic capture. Choose browser settings below."));
             var idle=Option("PauseIdle","Pause automatic capture when idle",policy.PauseIdle);
             var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
             var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
@@ -313,8 +321,30 @@ public sealed partial class StudioCapture
             var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
             keep.SelectedIndex = Array.IndexOf(Limits, policy.Keep);
             panel.Children.Add(keep);
-            panel.Children.Add(ReportText(L("Exclusions apply. Close exits Studio. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
+            panel.Children.Add(ReportText(L("Exclusions apply. Close exits Studio unless close to tray is enabled. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
                 "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
+            var backup=new TextBox { Header="Automatic backup folder", IsReadOnly=true, Text=policy.BackupFolder,
+                PlaceholderText="Off" };
+            panel.Children.Add(backup);
+            var choose=new Button {Content="Choose local folder"};
+            var clear=new Button {Content="Stop backups"};
+            choose.Click+=async (_,_)=>{
+                if(_ownerWindow==null) return;
+                try
+                {
+                    var picked=await new Microsoft.Windows.Storage.Pickers.FolderPicker(_ownerWindow.AppWindow.Id).PickSingleFolderAsync();
+                    if(picked==null) return;
+                    if(LocalCaptureStore.CanBackUp(picked.Path)) backup.Text=picked.Path;
+                    else PageHint.Text="Choose a direct local folder outside Studio data [B16].";
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { PageHint.Text="Folder unavailable [B16]."; }
+            };
+            clear.Click+=(_,_)=>backup.Text="";
+            var backupActions=new StackPanel {Orientation=Orientation.Horizontal,Spacing=8};
+            backupActions.Children.Add(choose);
+            backupActions.Children.Add(clear);
+            panel.Children.Add(backupActions);
+            panel.Children.Add(ReportText("After Save, new captures are copied there for this Windows account. Use a private folder outside cloud sync. Copies remain until you remove them. Import a .srse file from Recovery Kit."));
             var tuning=new TuningPanel(policy.Tuning??new DesktopTuning());
             panel.Children.Add(tuning.View);
             var dialog = new ContentDialog { XamlRoot = root, Title = L("Protection and recovery", "الحماية والاستعادة"),
@@ -326,10 +356,11 @@ public sealed partial class StudioCapture
             if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
             SaveProtection(prefs, policy with
             {
+                BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,
                 Tuning=advanced==new DesktopTuning()?null:advanced,
                 PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
                 CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
-                Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
+                Enabled = active.IsChecked == true, Tray = tray.IsChecked == true || background.IsChecked==true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
                 CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
                 HibernateGuard = guard.IsChecked == true,

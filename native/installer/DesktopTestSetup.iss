@@ -1,16 +1,16 @@
 ﻿#preproc ispp
-; Private fresh Desktop Test only. Compile the staged spec, not this source file.
-#define DesktopTestName "Session Recovery Desktop Test"
+; Session Recovery Studio x64. Compile the staged inventory.
+#define DesktopTestName "Session Recovery Studio"
 #define DesktopTestExe "SessionRecovery.DesktopTest.exe"
-#define DesktopTestInstallId "AF8D4D71-F481-4C4D-9E73-B097A73CBD31"
+#define DesktopTestInstallId "9720BDA7-2073-40E8-92B4-46472123BD6D"
 #define DesktopTestAppId "{{" + DesktopTestInstallId + "}"
-#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5 App"
-#define DesktopTestVersion "0.5.0"
+#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.0"
+#define DesktopTestVersion "5.0.0"
 
 [Setup]
 AppId={#DesktopTestAppId}
 AppName={#DesktopTestName}
-AppVersion={#DesktopTestVersion}-test
+AppVersion={#DesktopTestVersion}
 AppPublisher=Bilal Meskine
 VersionInfoVersion={#DesktopTestVersion}
 DefaultDirName={#DesktopTestRoot}
@@ -50,35 +50,38 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [Messages]
-en.WelcomeLabel2=Install the private Desktop Test for this Windows account. It starts fresh and leaves your current Session Recovery and saved files in place.%n%nIt does not create a background task or open automatically.
-en.FinishedLabel=The Desktop Test is installed. Select the optional launch box to open it now. To open it later, use SessionRecovery.DesktopTest.exe in the location shown during Setup.
-en.ConfirmUninstall=Remove %1? The test's saved captures and any older installations and data will be kept. Close the Desktop Test before continuing.
+en.WelcomeLabel2=Install Session Recovery Studio for this Windows account. It starts fresh and leaves your current Session Recovery and saved files in place.%n%nIt does not create a background task or open automatically.
+en.FinishedLabel=Session Recovery Studio is installed. Choose Launch to open it now, or open Session Recovery Studio 5 from Start.
+en.ConfirmUninstall=Remove %1? Saved captures and any older installations and data will be kept. Close the Studio before continuing.
 en.UninstalledAll=%1 was removed. Saved captures and older installations were kept.
-ar.WelcomeLabel2=ثبّت نسخة الاختبار الخاصة لحساب Windows الحالي. تبدأ هذه النسخة ببيانات منفصلة ولا تغيّر تطبيق استعادة الجلسة الحالي أو ملفاتك المحفوظة.%n%nلا تُنشئ مهمة في الخلفية ولا تفتح تلقائيًا.
-ar.FinishedLabel=تم تثبيت نسخة الاختبار. اختر التشغيل لفتحها الآن. لفتحها لاحقًا، شغّل SessionRecovery.DesktopTest.exe من المجلد الذي عرضه برنامج التثبيت.
-ar.ConfirmUninstall=هل تريد إزالة %1؟ ستبقى اللقطات المحفوظة والإصدارات السابقة وبياناتها. أغلق نسخة الاختبار قبل المتابعة.
+ar.WelcomeLabel2=ثبّت استوديو استعادة الجلسة لحساب Windows الحالي. تبدأ هذه النسخة ببيانات منفصلة ولا تغيّر تطبيق استعادة الجلسة الحالي أو ملفاتك المحفوظة.%n%nلا تُنشئ مهمة في الخلفية ولا تفتح تلقائيًا.
+ar.FinishedLabel=تم تثبيت استوديو استعادة الجلسة. يمكنك تشغيله الآن أو من قائمة ابدأ.
+ar.ConfirmUninstall=هل تريد إزالة %1؟ ستبقى اللقطات المحفوظة والإصدارات السابقة وبياناتها. أغلق استوديو استعادة الجلسة قبل المتابعة.
 ar.UninstalledAll=تمت إزالة %1. تم الاحتفاظ باللقطات المحفوظة والإصدارات السابقة.
 
 [CustomMessages]
-en.LaunchDesktopTest=Launch Session Recovery Desktop Test
+en.LaunchDesktopTest=Launch Session Recovery Studio
 en.RequireStandardUser=Open Setup from a standard Windows account. Do not run it as administrator.
-en.DesktopTestLaunchRefused=The Desktop Test did not open because Setup could not verify the installed files. Keep the app closed until the installation has been checked.
-en.DesktopTestVerificationFailed=Desktop Test installation could not be verified
+en.DesktopTestLaunchRefused=The Studio did not open because Setup could not verify the installed files. Keep the app closed until the installation has been checked.
+en.DesktopTestVerificationFailed=Studio installation could not be verified
 en.DesktopTestVerificationDetail=Some expected files were skipped, missing, or could not be verified. Do not open this installation. This check does not remove files. Your saved data is separate from this installation.
-en.UnsafeDesktopTestPath=Setup or removal cannot continue. The Desktop Test location is not the expected local folder or contains a link, a modified package file, or an inaccessible file.
-en.DesktopTestAlreadyPresent=The Desktop Test location or app registration already exists. Uninstall the existing Desktop Test in Windows Settings first. If any files remain, move them yourself before trying again.
-ar.LaunchDesktopTest=تشغيل نسخة اختبار استعادة الجلسة
+en.UnsafeDesktopTestPath=Setup or removal cannot continue. The Studio location is not the expected local folder or contains a link, a modified package file, or an inaccessible file.
+en.DesktopTestAlreadyPresent=The Studio location or app registration already exists. Uninstall the existing Studio in Windows Settings first. If any files remain, move them yourself before trying again.
+ar.LaunchDesktopTest=تشغيل استوديو استعادة الجلسة
 ar.RequireStandardUser=افتح برنامج التثبيت من حساب مستخدم عادي في Windows. لا تشغّله كمسؤول.
-ar.DesktopTestLaunchRefused=لم تُفتح نسخة الاختبار لأن برنامج التثبيت لم يتمكن من التحقق من الملفات المثبتة. لا تشغّل التطبيق قبل فحص التثبيت.
-ar.DesktopTestVerificationFailed=تعذّر التحقق من تثبيت نسخة الاختبار
+ar.DesktopTestLaunchRefused=لم تُفتح استوديو استعادة الجلسة لأن برنامج التثبيت لم يتمكن من التحقق من الملفات المثبتة. لا تشغّل التطبيق قبل فحص التثبيت.
+ar.DesktopTestVerificationFailed=تعذّر التحقق من تثبيت استوديو استعادة الجلسة
 ar.DesktopTestVerificationDetail=تم تجاوز بعض الملفات المتوقعة أو كانت مفقودة أو تعذّر التحقق منها. لا تفتح هذا التثبيت. لا يحذف هذا الفحص أي ملفات. بياناتك المحفوظة منفصلة عن هذا التثبيت.
-ar.UnsafeDesktopTestPath=يتعذر متابعة التثبيت أو الإزالة. موقع نسخة الاختبار ليس المجلد المحلي المتوقع أو يحتوي على رابط أو ملف تثبيت معدّل أو ملف يتعذر الوصول إليه.
-ar.DesktopTestAlreadyPresent=مجلد الاختبار أو تسجيل التطبيق موجود بالفعل. أزل نسخة الاختبار الموجودة أولاً من إعدادات Windows. إذا بقيت ملفات، انقلها بنفسك قبل المحاولة مرة أخرى.
+ar.UnsafeDesktopTestPath=يتعذر متابعة التثبيت أو الإزالة. موقع استوديو استعادة الجلسة ليس المجلد المحلي المتوقع أو يحتوي على رابط أو ملف تثبيت معدّل أو ملف يتعذر الوصول إليه.
+ar.DesktopTestAlreadyPresent=مجلد الاختبار أو تسجيل التطبيق موجود بالفعل. أزل استوديو استعادة الجلسة الموجودة أولاً من إعدادات Windows. إذا بقيت ملفات، انقلها بنفسك قبل المحاولة مرة أخرى.
 
 #include ".\DesktopTestCompilerChecks.iss"
 
 [Files]
 #include ".\DesktopTestPayloadFiles.iss"
+
+[Icons]
+Name: "{userprograms}\Session Recovery Studio 5"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut
 
 [Run]
 Filename: "{code:ResolveDesktopTestLaunch}"; Description: "{cm:LaunchDesktopTest}"; WorkingDir: "{app}"; Flags: postinstall unchecked skipifsilent nowait runascurrentuser skipifdoesntexist; Check: DesktopTestMayOfferLaunch
@@ -132,7 +135,7 @@ begin
   Result := SetupTokenIsUnelevated;
   if not Result then
   begin
-    Log('Desktop Test refused an elevated or unverifiable Setup token.');
+    Log('Studio refused an elevated or unverifiable Setup token.');
     if not WizardSilent then
       MsgBox(CustomMessage('RequireStandardUser'), mbError, MB_OK);
   end;
@@ -197,6 +200,19 @@ begin
   if (Length(Parent) < Length(Drive)) or (Length(Parent) >= Length(Path)) then Exit;
   if not DirectDirectoryChain(Parent, Drive) then Exit;
   Result := DirectoryIsDirectOrMissing(Path);
+end;
+
+function CanCreateStudioShortcut: Boolean;
+var
+  Folder, Drive: String;
+begin
+  Result := False;
+  Folder := ExpandConstant('{userprograms}');
+  if Length(Folder) < 4 then Exit;
+  Drive := Copy(Folder, 1, 3);
+  if DriveType(Drive) <> FixedDrive then Exit;
+  if not DirectDirectoryChain(Folder, Drive) then Exit;
+  Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.lnk');
 end;
 
 function OnlyFixedLocalInstallRoot(const Path: String): Boolean;
@@ -304,7 +320,7 @@ begin
     CopyingPayload := False;
     if not PayloadCopyRefused then
       PayloadVerified := VerifiedInstalledRoot <> '';
-    if not PayloadVerified then Log('Desktop Test post-copy file verification failed.');
+    if not PayloadVerified then Log('Studio post-copy file verification failed.');
   end;
 end;
 
@@ -373,7 +389,7 @@ var
   Key, Expected, Actual: String;
 begin
   Key := 'Software\' + Vendor + '\NativeMessagingHosts\com.bilalmesk.session_recovery_studio';
-  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 5 Connector\studio5.json');
+  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio Connector\studio.json');
   if RegQueryStringValue(HKCU, Key, '', Actual) then
     if CompareText(Actual, Expected) = 0 then
       RegDeleteValue(HKCU, Key, '');
@@ -390,7 +406,7 @@ begin
   RemoveStudioPairing('Microsoft\Edge');
   RemoveStudioPairing('Chromium');
   RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
-  ValueName := 'Bilalmesk.SessionRecovery.Native';
+  ValueName := 'Bilalmesk.SessionRecovery.Studio';
   Expected := '"' + ExpandConstant('{app}\{#DesktopTestExe}') + '"';
   if RegQueryStringValue(HKCU, RunKey, ValueName, Actual) then
     if CompareText(Actual, Expected) = 0 then

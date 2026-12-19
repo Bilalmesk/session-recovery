@@ -126,6 +126,6 @@ jobs:
             '10 Sign-in registration opt-in and removal verified, safety checkpoint reviewed without launch'
             'Error code NONE'
             'Not run | Windows 10, restart, power loss, owner recovery'
-            'No installer retained'
+            'Validation only. No installer retained'
             '~~~'
           ) >> $env:GITHUB_STEP_SUMMARY

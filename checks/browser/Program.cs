@@ -216,7 +216,12 @@ if(brave || manual)
     var store=LocalCaptureStore.OpenProtected(Path.Combine(root,"fixture-store"),CaptureDataProfile.DesktopTest);
     var record=store.Save([new LocalCaptureTarget(LocalCaptureTargetKind.Application,image){Context=snapshot}],DateTimeOffset.UtcNow);
     snapshot=store.Read(record.Id,record.SourceSha256)!.Targets.Single().Context!;
-    Console.WriteLine("Protected snapshot saved and read back.");
+    var file=Path.Combine(root,"fixture-store",$"capture-{record.Id:N}.srse");
+    var copy=Directory.CreateDirectory(Path.Combine(root,"protected-copy"));
+    var destination=Path.Combine(copy.FullName,Path.GetFileName(file));
+    File.Copy(file,destination);
+    if(LocalCaptureStore.PreviewBackup(destination).Targets!=1) return 19;
+    Console.WriteLine("Protected snapshot and standalone backup read back.");
 }
 var requests=snapshot.Arguments(image);
 var groups=saved.Split('\n').Select(line=>line.Split('\t')).GroupBy(parts=>parts[0]).ToArray();
