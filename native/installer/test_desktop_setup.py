@@ -15,7 +15,7 @@ HERE = Path(__file__).absolute().parent
 STAGER = HERE / "stage_desktop_test.py"
 APP = "SessionRecovery.DesktopTest"
 REVISION = "ab" * 20
-INNO_APP_ID = "873A72F5-7B45-4129-B040-EF8D41952091"
+INNO_APP_ID = "E90B6723-8CB9-40EC-A3CD-48893848E4B0"
 RUNTIME_TARGET = ".NETCoreApp,Version=v10.0/win-x64"
 LIBRARY = APP + "/1.0.0"
 
@@ -229,7 +229,7 @@ class DesktopSetup(unittest.TestCase):
         for contract in (
             "AppId={#DesktopTestAppId}", '#define DesktopTestInstallId "' + INNO_APP_ID + '"',
             '#define DesktopTestAppId "{{" + DesktopTestInstallId + "}"',
-            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Desktop Test App"',
+            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 2 App"',
             "PrivilegesRequired=lowest", "UsePreviousAppDir=no", "CloseApplications=no",
             "RestartApplications=no", "UninstallFilesDir={app}", "UninstallLogMode=new",
             "SetupMutex=SessionRecovery.DesktopTest.Setup",
