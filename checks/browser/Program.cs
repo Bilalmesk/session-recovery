@@ -3,12 +3,16 @@ using SessionRecovery.Core;
 
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" || !OperatingSystem.IsWindows())
     return 2;
+if(LiveTabs.IsConnector(args)) { await LiveTabs.RunAsync(args[0]); return 0; }
 var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
+bool brave=channel=="brave";
+var connector=Path.GetFullPath("connector");
 bool firefox=channel=="firefox";
 var (exe,relative)=channel switch
 {
+    "brave"=>("brave.exe",@"BraveSoftware\Brave-Browser\User Data"),
     "chrome"=>("chrome.exe",@"Google\Chrome\User Data"),
     "msedge"=>("msedge.exe",@"Microsoft\Edge\User Data"),
     "firefox"=>("firefox.exe",@"Mozilla\Firefox\Profiles\test.default"),
@@ -24,7 +28,10 @@ async Task<IBrowserContext> Start(string folder)
 {
     var engine=firefox?playwright.Firefox:playwright.Chromium;
     var browser = await engine.LaunchPersistentContextAsync(folder,new(){
-        Headless=false,Channel=channel is "chrome" or "msedge"?channel:null
+        Headless=false,
+        ExecutablePath=brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY"):null,
+        Args=brave?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
+        Channel=channel is "chrome" or "msedge"?channel:null
     });
     await browser.RouteAsync("**/*",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
@@ -35,7 +42,30 @@ await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    for(int i=0;i<(firefox?35:10);i++)
+    if(brave)
+    {
+        var worker=before.ServiceWorkers.FirstOrDefault(w=>w.Url.EndsWith("/worker.js",StringComparison.Ordinal))
+            ?? await before.WaitForServiceWorkerAsync(new(){Timeout=12000});
+        var id=new Uri(worker.Url).Host;
+        if(!worker.Url.EndsWith("/worker.js",StringComparison.Ordinal)) return 6;
+        LiveTabs.Pair(id);
+        try
+        {
+            await worker.EvaluateAsync("() => connectStudio()");
+            for(int attempt=0;attempt<15;attempt++)
+            {
+                await Task.Delay(1000);
+                saved=LiveTabs.TryRead(image,[],true)??"";
+                if(saved.Split('\n').Length==2) break;
+            }
+            Console.WriteLine("Live connector badge "+await worker.EvaluateAsync<string>("() => chrome.action.getBadgeText({})"));
+            if(saved.Split('\n').Length!=2 || before.Pages.Count<2) return 7;
+            if(LiveTabs.TryRead(image,["example.org"],true)!="") return 8;
+            Console.WriteLine("Observed live Brave capture and site exclusion before browser exit.");
+        }
+        finally { LiveTabs.Disconnect(); }
+    }
+    else for(int i=0;i<(firefox?35:10);i++)
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
@@ -81,7 +111,7 @@ for(int i=0;i<requests.Length;i++)
         !urls.SequenceEqual(groups[i].Select(p=>p[1]))) return 4;
     await using var after=await Start(Path.Combine(root,$"replay{i}"));
     foreach(var url in urls) await (await after.NewPageAsync()).GotoAsync(url);
-    if(!after.Pages.Skip(1).Select(p=>p.Url).SequenceEqual(urls)) return 5;
+    if(!after.Pages.TakeLast(urls.Length).Select(p=>p.Url).SequenceEqual(urls)) return 5;
 }
 Console.WriteLine($"Observed both restored pages across {groups.Length} window groups using native requests and Playwright navigation.");
 return 0;

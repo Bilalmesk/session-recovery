@@ -23,6 +23,12 @@ public partial class App : Application
 
 #if SESSION_RECOVERY_DESKTOP_TEST
     private Microsoft.Windows.AppLifecycle.AppInstance? _instance;
+    private async void RunConnector(string origin)
+    {
+        try { await Task.Run(()=>LiveTabs.RunAsync(origin)); }
+        finally { Exit(); }
+    }
+
     private bool ClaimStudio()
     {
         try
@@ -64,6 +70,14 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+#if SESSION_RECOVERY_DESKTOP_TEST
+        var invocation=Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if(LiveTabs.IsConnector(invocation))
+        {
+            RunConnector(invocation[0]);
+            return;
+        }
+#endif
         // Do not reinterpret a stale task, a file, or a synthetic fixture as
         // an explicit request to open the separate desktop test.
         if (DesktopTestBuild.Active && !DesktopTestEntry.AcceptsArguments(Environment.GetCommandLineArgs().Length - 1))

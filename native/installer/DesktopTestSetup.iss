@@ -2,10 +2,10 @@
 ; Private fresh Desktop Test only. Compile the staged spec, not this source file.
 #define DesktopTestName "Session Recovery Desktop Test"
 #define DesktopTestExe "SessionRecovery.DesktopTest.exe"
-#define DesktopTestInstallId "E90B6723-8CB9-40EC-A3CD-48893848E4B0"
+#define DesktopTestInstallId "A5321DD9-8F5E-44CB-8260-43D875EFCD93"
 #define DesktopTestAppId "{{" + DesktopTestInstallId + "}"
-#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 2 App"
-#define DesktopTestVersion "0.2.0"
+#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 3 App"
+#define DesktopTestVersion "0.3.0"
 
 [Setup]
 AppId={#DesktopTestAppId}
@@ -26,7 +26,7 @@ Uninstallable=yes
 UninstallFilesDir={app}
 UninstallLogMode=new
 UninstallDisplayIcon={app}\{#DesktopTestExe}
-UninstallDisplayName=Session Recovery Studio (C#)
+UninstallDisplayName=Session Recovery Studio 3 (C#)
 PrivilegesRequired=lowest
 SetupIconFile=payload\SessionRecovery.ico
 SetupArchitecture=x64

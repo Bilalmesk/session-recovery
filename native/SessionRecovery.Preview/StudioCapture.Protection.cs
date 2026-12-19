@@ -273,6 +273,28 @@ public sealed partial class StudioCapture
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
             panel.Children.Insert(3,ReportText("Smart saves regular web tabs. Select the browser during capture. Private, extension and internal pages are excluded. Open the pages in a regular window and allow the browser to save its session before capturing."));
+            var connector=new StackPanel {Spacing=6};
+            connector.Children.Add(ReportText("Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
+            var code=new TextBox {PlaceholderText="Extension ID",MaxLength=32};
+            AutomationProperties.SetName(code,"Extension ID");
+            connector.Children.Add(code);
+            var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=8};
+            var pair=new Button {Content="Pair live tabs"};
+            var disconnect=new Button {Content="Remove pairing"};
+            row.Children.Add(pair);
+            row.Children.Add(disconnect);
+            connector.Children.Add(row);
+            var state=new TextBlock {TextWrapping=TextWrapping.Wrap};
+            connector.Children.Add(state);
+            pair.Click+=(_,_)=>{
+                try { LiveTabs.Pair(code.Text.Trim()); state.Text="Paired. Click the extension icon in a regular browser window to connect."; }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { state.Text="Check the ID. Remove a previous pairing before replacing it [B13]"; }
+            };
+            disconnect.Click+=(_,_)=>{
+                try { LiveTabs.Disconnect(); state.Text="Pairing removed. Turn off the extension in your browser."; }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { state.Text="Could not remove pairing [B14]"; }
+            };
+            panel.Children.Insert(4,connector);
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),

@@ -96,7 +96,8 @@ internal static class BrowserProfiles
     }
 
     internal static string Capture(string image, string[] blocked,bool deduplicate=true)
-        => Collect(image,blocked,deduplicate,Sessions(image),ReadBounded);
+        => (OperatingSystem.IsWindows() ? LiveTabs.TryRead(image,blocked,deduplicate) : null)
+            ?? Collect(image,blocked,deduplicate,Sessions(image),ReadBounded);
 
     internal static string Collect(string image,string[] blocked,bool deduplicate,IEnumerable<string> files,Func<string,int,byte[]> read)
     {
