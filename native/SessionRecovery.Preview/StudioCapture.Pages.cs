@@ -25,6 +25,7 @@ public sealed partial class StudioCapture
         }
         PageCaption.Text = model.Title?.ToString() ?? "";
         PageBody.Content = body;
+        PageHint.Text= L("Automatic capture waits while you edit. Save before switching pages.","الحفظ التلقائي ينتظر انتهاء التحرير.");
         PageAccept.Content = model.PrimaryButtonText;
         PageAccept.Visibility = string.IsNullOrEmpty(model.PrimaryButtonText) ? Visibility.Collapsed : Visibility.Visible;
         PageCancel.Content = model.CloseButtonText;

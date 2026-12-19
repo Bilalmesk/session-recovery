@@ -87,6 +87,7 @@
                             AutomationProperties.AutomationId="LocalCaptureOpenRestore" />
                     <Button x:Name="SaveSelection" Click="SaveClicked" Visibility="Collapsed" IsEnabled="False"
                             Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="LocalCaptureSave" />
+                    <Button x:Name="RetryTabs" Visibility="Collapsed" Content="Retry browser tabs" AutomationProperties.AutomationId="RetryBrowserTabs"/>
                     <Button x:Name="CancelReview" Click="CancelClicked" Visibility="Collapsed"
                             AutomationProperties.AutomationId="LocalCaptureCancel" />
                 </StackPanel>
@@ -148,6 +149,7 @@
             <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
                 <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
                 <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
+                <TextBlock x:Name="PageHint" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource StudioMuted}" />
             </StackPanel>
         </Grid>
         <Border Grid.Row="1" Grid.RowSpan="2" x:Name="RestorePanel" Visibility="Collapsed" Padding="12"

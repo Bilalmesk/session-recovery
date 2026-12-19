@@ -261,7 +261,7 @@ public sealed partial class StudioCapture
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
-            panel.Children.Insert(3,ReportText("Smart saves regular tabs when readable. Select the browser during Capture now. If no tabs are readable, only browser-managed recovery is available. Choose None to exclude browsers."));
+            panel.Children.Insert(3,ReportText("Smart saves regular web tabs. Select the browser during capture. Private, extension and internal pages are excluded. Open the pages in a regular window and allow the browser to save its session before capturing."));
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),

@@ -226,9 +226,7 @@ public sealed partial class StudioCapture : UserControl
             }
             LastCaptureStage = CaptureProgress.Review;
             _draft = draft;
-            Choices.ItemsSource = draft.Items.Select(item => new CaptureChoiceRow(item.Index, item.Name,
-                (item.Kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد")) +
-                $" · {(item.Index + 1).ToString(_culture)}" + (item.Summary.Length == 0 ? "" : " · " + item.Summary))).ToArray();
+            DisplayChoices(draft);
             Present(Phase.Review);
             UpdateReviewStatus();
 #if SESSION_RECOVERY_DESKTOP_TEST
@@ -262,6 +260,13 @@ public sealed partial class StudioCapture : UserControl
         finally { Complete(request); }
     }
 
+    private void DisplayChoices(LocalCaptureDraft draft)
+    {
+            Choices.ItemsSource = draft.Items.Select(item => new CaptureChoiceRow(item.Index, item.Name,
+                (item.Kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد")) +
+                $" · {(item.Index + 1).ToString(_culture)}" + (item.Summary.Length == 0 ? "" : " · " + item.Summary))).ToArray();
+    }
+
     private async void SaveClicked(object sender, RoutedEventArgs args)
     {
         if (!_visiblePage || _phase != Phase.Review || _service is not { } service || _draft is not { } draft) return;
@@ -284,7 +289,18 @@ public sealed partial class StudioCapture : UserControl
             BeginScheduleIfRequested(service, draft, selected);
 #endif
             int apps = saved.Targets.Count(target => target.Kind == LocalCaptureTargetKind.Application);
+            /* Reload before naming the new workspace. */
             await RefreshHistoryAsync(L("Capture saved · ", "تم حفظ اللقطة · ") + Counts(apps, saved.Targets.Count - apps));
+#if SESSION_RECOVERY_DESKTOP_TEST
+            if(_section=="Workspaces" && _allRows.Any(r=>r.Id==saved.Id && r.CanRestore) && _view!=null && _filter!=null)
+            {
+                _filter.Text="";
+                _view.SelectedIndex=0;
+                History.SelectedItem=History.Items.OfType<CaptureHistoryRow>().FirstOrDefault(r=>r.Id==saved.Id);
+                if(History.SelectedItem is CaptureHistoryRow chosen && chosen.Id==saved.Id)
+                    EditPreferences("NewWorkspace",null!);
+            }
+#endif
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) when (IsStorageError(ex) || ex is ArgumentException)
@@ -326,10 +342,12 @@ public sealed partial class StudioCapture : UserControl
     {
         int count = Choices.SelectedItems.Count;
         SaveSelection.IsEnabled = count != 0;
+        bool retry=DesktopTestBuild.Active && _draft?.NeedsBrowserRetry==true;
         Status.Text = (count == 0 ? L("Choose the items to save.", "اختر العناصر التي تريد حفظها.")
             : L($"Selected: {count.ToString(_culture)}", $"العناصر المحددة: {count.ToString(_culture)}")) +
             ExcludedSummary(_draft) +
             (_draft?.Limited == true ? L(" Some eligible items may be missing.", " قد لا تظهر بعض العناصر المؤهلة.") : "");
+        if(retry) Status.Text+=" [B10] Browser may lock its session. Save your work, exit the browser normally, then retry here. Only ordinary web pages are supported.";
     }
 
     private void Present(Phase phase)
@@ -351,6 +369,7 @@ public sealed partial class StudioCapture : UserControl
         CaptureNow.Visibility = phase == Phase.History ? Visibility.Visible : Visibility.Collapsed;
         SaveSelection.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
         SaveSelection.IsEnabled = phase == Phase.Review && Choices.SelectedItems.Count != 0;
+        RetryTabs.Visibility=DesktopTestBuild.Active && phase==Phase.Review && _draft?.NeedsBrowserRetry==true?Visibility.Visible:Visibility.Collapsed;
         CancelReview.Visibility = phase == Phase.History ? Visibility.Collapsed : Visibility.Visible;
         CancelReview.IsEnabled = phase != Phase.Writing;
         Working.Visibility = phase is Phase.Inspecting or Phase.Writing ? Visibility.Visible : Visibility.Collapsed;

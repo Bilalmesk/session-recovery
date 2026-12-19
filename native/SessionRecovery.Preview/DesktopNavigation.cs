@@ -34,10 +34,6 @@ public sealed partial class TimelineWindow
         Add("About","About","حول","\uE946");
         Add("Protection","Automatic protection","الحماية التلقائية","\uEA18");
         Add("Restore","Restore a session","استعادة جلسة","\uE777");
-        if(_capturePage!=null) _capturePage.SectionChanged+=key=>{
-            if(Destinations.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i=>i.Tag as string==key) is { } tab)
-                SelectDestination(tab);
-        };
         Destinations.ItemInvoked+=(_,args)=>
         {
             if(args.InvokedItemContainer is not NavigationViewItem {Tag:string key} || _capturePage==null) return;
@@ -69,7 +65,7 @@ public sealed partial class StudioCapture
                 _filter.Text="";
                 _view.SelectedIndex=key=="Workspaces"?2:0;
                 ApplyHistoryFilter();
-                Status.Text=key=="Workspaces" ? "Select a snapshot under Snapshots and use Edit capture to name it. Named workspaces appear here." :
+                Status.Text=key=="Workspaces" ? "Choose Save desktop as workspace, select items, then give the capture a name." :
                     "Select a snapshot to review or restore. Nothing opens until you confirm.";
                 UpdateDashboard();
                 break;
@@ -99,8 +95,8 @@ public sealed partial class StudioCapture
         _editing=true;
         try
         {
-            var dialog=new ContentDialog {XamlRoot=root,Title="Session Recovery",
-                Content=ReportText($"Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it."),
+            var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),
+                Content=ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."),
                 CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
         }
@@ -115,6 +111,23 @@ public sealed partial class StudioCapture
         {
             PageAccept.Click+=(_,_)=>EndPage(ContentDialogResult.Primary);
             PageCancel.Click+=(_,_)=>EndPage();
+            RetryTabs.Click+=async (_,_)=>{
+                if(_phase!=Phase.Review || _draft is not { } draft || _service==null) return;
+                RetryTabs.IsEnabled=false;
+                try
+                {
+                    var next=await _service.RetryBrowserTabsAsync(draft,_windowToken);
+                    if(!ReferenceEquals(draft,_draft) || _phase!=Phase.Review) return;
+                    _draft=next;
+                    DisplayChoices(next);
+                    Present(Phase.Review);
+                    UpdateReviewStatus();
+                    if(!next.NeedsBrowserRetry) Status.Text="Browser tabs found. Check the counts and reselect the items you want to save.";
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException)
+                { if(ReferenceEquals(draft,_draft)) Status.Text="Could not refresh tabs [B11]"; }
+                finally { RetryTabs.IsEnabled=true; }
+            };
             AutoControl.Click+=EditProtection;
             SizeChanged+=(_,_)=>SizeDashboard();
             DiagnosticAction.Click+=InsightsClicked;
@@ -140,6 +153,7 @@ public sealed partial class StudioCapture
         AutoControl.IsEnabled=BrowserControl.IsEnabled=policy!=null;
         AutoControl.Content=policy?.Enabled!=true?"Enable automatic protection":policy.Paused(DateTimeOffset.UtcNow)?"Protection paused":"Manage protection";
         BrowserControl.Content=policy?.Browser switch {1=>"Browser tabs · Smart",2=>"Browser tabs · Captured",3=>"Browser · Native",_=>"Enable browser tabs"};
+        CaptureNow.Content=_section=="Workspaces"?L("Save desktop as workspace","حفظ كمساحة عمل"):L("Capture now","التقاط الآن");
         PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Dashboard","لوحة التحكم")};
         var latest=_latestSummary;
         SnapshotCount.Text=_allRows.Count(r=>r.CanRestore).ToString(_culture);

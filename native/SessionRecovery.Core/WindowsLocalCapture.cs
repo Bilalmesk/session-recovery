@@ -20,6 +20,7 @@ public sealed class LocalCaptureDraft
     internal LocalCaptureService Owner { get; }
     public IReadOnlyList<LocalCaptureChoice> Items { get; }
     public int Excluded { get; }
+    public bool NeedsBrowserRetry => Targets.Any(t=>t.Context is {Browser:1 or 2,Resources.Length:0});
     public bool Limited { get; }
 
     internal LocalCaptureDraft(LocalCaptureService owner, IEnumerable<LocalCaptureTarget> targets, bool limited, int excluded = 0)
@@ -66,7 +67,7 @@ public sealed class LocalCaptureDraft
 /// Discover without saving, then save only the targets the user has reviewed.
 /// Neither operation invokes an application, opens a folder, or runs at startup.
 /// </summary>
-public sealed class LocalCaptureService
+public sealed partial class LocalCaptureService
 {
     private readonly LocalCaptureStore store;
     private readonly Func<CancellationToken, (IReadOnlyList<LocalCaptureTarget> Targets, bool Limited)> discover;
@@ -80,7 +81,7 @@ public sealed class LocalCaptureService
     public static LocalCaptureService OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new(LocalCaptureStore.OpenProfile(profile), profile == CaptureDataProfile.DesktopTest ? WindowsLocalCapture.ScanDesktop : WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
+        return new(LocalCaptureStore.OpenProfile(profile), profile == CaptureDataProfile.DesktopTest ? WindowsLocalCapture.ScanForReview : WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
             profile == CaptureDataProfile.DesktopTest ? DesktopPreferenceStore.ForCurrentUser().Read : null);
     }
 
@@ -161,7 +162,7 @@ public sealed class LocalCaptureService
         try
         {
             var rules = preferences?.Invoke();
-            return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules) == false);
+            return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules) == false || t.Context is {Browser:2,Resources.Length:0});
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
@@ -292,7 +293,11 @@ internal static class WindowsLocalCapture
         Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read());
 
     [SupportedOSPlatform("windows")]
-    private static (IReadOnlyList<LocalCaptureTarget>, bool) Inspect(CancellationToken token, DesktopPreferences? preferences)
+    internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanForReview(CancellationToken token) =>
+        Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read(),true);
+
+    [SupportedOSPlatform("windows")]
+    private static (IReadOnlyList<LocalCaptureTarget>, bool) Inspect(CancellationToken token, DesktopPreferences? preferences,bool manual=false)
     {
         if (!Environment.UserInteractive || !ProcessIdToSessionId((uint)Environment.ProcessId, out uint session) || session == 0)
             throw new IOException("An interactive Windows session is required.");
@@ -351,7 +356,11 @@ internal static class WindowsLocalCapture
             if (preferences is not null && !preferences.Excludes(target))
             {
                 var context = AppContextData.Inspect(path, hwnd, preferences,pid);
-                if (BrowserProfiles.Supported(path) && context.Browser == 0) continue;
+                if (BrowserProfiles.Supported(path) && context.Browser == 0)
+                {
+                    if(!manual || preferences.Protection.Browser is not (1 or 2)) continue;
+                    context=context with {Browser=preferences.Protection.Browser};
+                }
                 target = target with { Context = context };
             }
             result.Add(target);
