@@ -195,6 +195,7 @@ public sealed partial class StudioCapture : UserControl
         if (!_ready) return;
 #if SESSION_RECOVERY_DESKTOP_TEST
         UpdateOrganizer();
+        RefreshThumbnails();
 #endif
         OpenRestore.IsEnabled = _phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
     }
@@ -382,6 +383,7 @@ public sealed partial class StudioCapture : UserControl
             : L("Local capture history", "سجل اللقطات المحلية");
         UpdateDesktopTestReport();
 #if SESSION_RECOVERY_DESKTOP_TEST
+        if(phase!=Phase.History) WindowStrip.Visibility=Visibility.Collapsed;
         UpdateDashboard();
 #endif
     }

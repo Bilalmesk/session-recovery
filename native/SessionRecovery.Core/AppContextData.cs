@@ -11,6 +11,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
     internal string[] Lines => Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries);
     [JsonIgnore] public string Summary => string.Join(" · ",new[] {
         Unsaved ? "Possible unsaved work" : null,
+        Position?.Desktop!=null ? "Original virtual desktop when available" : null,
         Position == null ? null : Position.Maximized ? "Maximized" : FormattableString.Invariant($"Window position ({Position.X},{Position.Y}) {Position.Width}×{Position.Height}"),
         Browser switch { 1 when Resources.Length==0 => "Tabs unavailable · retry after browser exit or use browser-managed recovery", 2 when Resources.Length==0 => "No saved tabs · retry before saving", 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
         Resources.Length == 0 ? null : $"{Lines.Length} {(Browser == 0 ? "local items" : "browser tabs")}",
@@ -53,6 +54,8 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         var policy = prefs.Protection;
         bool browser = BrowserProfiles.Supported(image);
         var box = policy.Layout ? WindowRecovery.Capture(window) : null;
+        if(box!=null && policy.VirtualDesktops && OperatingSystem.IsWindows())
+            box=box with {Desktop=VirtualDesktop.Read(window)};
         bool dirty = !browser && policy.Unsaved && WindowRecovery.HasMarker(WindowRecovery.Caption(window));
         var value = new AppContextData(box,dirty,0,"",0);
         if (browser)

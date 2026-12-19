@@ -371,6 +371,8 @@ internal static class WindowsLocalCapture
                     context=context with {Browser=preferences.Protection.Browser};
                 }
                 target = target with { Context = context };
+                if(manual && preferences.Protection.Thumbnails && !BrowserProfiles.Supported(path))
+                    WindowThumbnail.Attach(target,hwnd,pid);
             }
             result.Add(target);
         }

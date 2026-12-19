@@ -106,7 +106,8 @@ public sealed partial class LocalCaptureStore
     private readonly Func<byte[], byte[]?> open;
     private sealed record Record(string Scope, Guid Id, DateTimeOffset CapturedAt, LocalCaptureTarget[] Targets,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Imported = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesktopEnvironment? EnvironmentInfo = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesktopEnvironment? EnvironmentInfo = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] byte[][]? Previews=null);
     private enum WriterIntent { Manual, Automatic, DesktopPeriodic }
 
     internal readonly record struct AutomaticCaptureProof(Guid CaptureId, string SourceSha256);
@@ -176,7 +177,14 @@ public sealed partial class LocalCaptureStore
     public LocalCaptureSnapshot? Read(Guid id, string? expectedSourceSha256 = null) =>
         ReadRecord(id, expectedSourceSha256)?.Snapshot;
 
-    private (WriterIntent Intent, LocalCaptureSnapshot Snapshot)? ReadRecord(Guid id, string? expectedSourceSha256)
+    public byte[][] ReadWindowPreviews(Guid id,string digest)
+    {
+        byte[][] images=[];
+        if(IsDesktopTest) _=ReadRecord(id,digest,items=>images=items);
+        return images;
+    }
+
+    private (WriterIntent Intent, LocalCaptureSnapshot Snapshot)? ReadRecord(Guid id, string? expectedSourceSha256,Action<byte[][]>? preview=null)
     {
         if (id == Guid.Empty) throw new ArgumentException("An exact saved capture is required.");
         string path = Path.Combine(root, Name(id));
@@ -197,11 +205,19 @@ public sealed partial class LocalCaptureStore
         byte[] clear = open(frame) ?? throw new IOException("This Windows account could not open the protected capture.");
         try
         {
-            var record = JsonSerializer.Deserialize<Record>(clear, Json);
+            var bytes=IsDesktopTest?Unpack(clear):clear;
+            Record? record;
+            try { record=JsonSerializer.Deserialize<Record>(bytes,Json); }
+            finally { if(!ReferenceEquals(bytes,clear)) CryptographicOperations.ZeroMemory(bytes); }
             if (record is null || (record.Scope != manualScope && !(manualScope == DesktopTestManualScope && record.Scope == DesktopPeriodicScope) && (automaticScope is null || record.Scope != automaticScope)) ||
                 record.Id != id ||
                 record.CapturedAt == default || record.CapturedAt.Offset != TimeSpan.Zero || record.EnvironmentInfo?.Valid()==false || !TargetsValid(record.Targets))
                 throw new IOException("This record is not a valid local capture for this data profile.");
+            if(record.Previews is { } images)
+            {
+                if(!IsDesktopTest || record.Imported || images.Length>3 || images.Any(item=>item?.Length!=WindowThumbnail.Bytes)) throw new IOException();
+                preview?.Invoke(images);
+            }
             return (record.Scope == DesktopPeriodicScope ? WriterIntent.DesktopPeriodic :
                 record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
                 new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest, record.Imported, record.EnvironmentInfo));
@@ -285,10 +301,11 @@ public sealed partial class LocalCaptureStore
             intent == WriterIntent.DesktopPeriodic && IsDesktopTest ? DesktopPeriodicScope : automaticScope ??
             throw new NotSupportedException("Automatic capture is not available in this data profile.");
         var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items, imported,
-            imported ? original : IsDesktopTest ? DesktopEnvironment.Current() : null);
+            imported ? original : IsDesktopTest ? DesktopEnvironment.Current() : null,
+            IsDesktopTest && intent==WriterIntent.Manual && !imported ? WindowThumbnail.Selected(items) : null);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
         byte[] frame;
-        try { frame = seal(clear); }
+        try { frame = SealRecord(clear); }
         finally { CryptographicOperations.ZeroMemory(clear); }
         if (frame.Length is <= 0 or > MaxStored) throw new IOException("The protected capture exceeds its size limit.");
 

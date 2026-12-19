@@ -266,6 +266,9 @@ public sealed partial class StudioCapture
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
             panel.Children.Add(pause);
+            var desktops=Option("VirtualDesktops","Remember virtual desktops with window positions and try to restore them",policy.VirtualDesktops);
+            var compression=Option("Compression","Compress new captures before protecting them for this account",policy.Compress);
+            var thumbnails=Option("Thumbnails","Include small window previews in manual captures. Selected non-browser windows may show sensitive content.",policy.Thumbnails);
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
@@ -323,6 +326,7 @@ public sealed partial class StudioCapture
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
                 CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
                 HibernateGuard = guard.IsChecked == true,
+                VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),

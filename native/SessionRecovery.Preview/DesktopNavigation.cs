@@ -176,6 +176,32 @@ public sealed partial class StudioCapture
         UpdateClock();
     }
 
+    private int _thumbnailRevision;
+    private async void RefreshThumbnails()
+    {
+        int revision=++_thumbnailRevision;
+        WindowStrip.Children.Clear();
+        WindowStrip.Visibility=Visibility.Collapsed;
+        if(_section!="Snapshots" || _phase!=Phase.History || _preferences?.Protection.Thumbnails!=true ||
+            History.SelectedItem is not CaptureHistoryRow {CanRestore:true,Digest:{ } digest} row) return;
+        try
+        {
+            var images=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).ReadWindowPreviews(row.Id,digest),_windowToken);
+            if(revision!=_thumbnailRevision || _section!="Snapshots" || _phase!=Phase.History || _windowToken.IsCancellationRequested) return;
+            foreach(var pixels in images)
+            {
+                var bitmap=new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(160,90);
+                using(var stream=bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                bitmap.Invalidate();
+                var thumb=new Image { Source=bitmap,Width=128,Height=72 };
+                AutomationProperties.SetName(thumb,"Saved window preview");
+                WindowStrip.Children.Add(thumb);
+            }
+            if(images.Length>0) WindowStrip.Visibility=Visibility.Visible;
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { WindowStrip.Visibility=Visibility.Collapsed; }
+    }
+
     private void SizeDashboard()
     {
         ScoreDial.Visibility=_section=="Dashboard" && ActualWidth>=760 ? Visibility.Visible:Visibility.Collapsed;

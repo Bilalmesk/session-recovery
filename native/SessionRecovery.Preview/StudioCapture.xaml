@@ -118,8 +118,11 @@
                         <Button x:Name="DiagnosticAction" Content="Run diagnostics" HorizontalAlignment="Stretch" />
                     </StackPanel>
                 </ScrollViewer>
+                <StackPanel Spacing="5">
                 <TextBlock x:Name="Section" Margin="4,0" Style="{StaticResource StudioLabel}"
                            AutomationProperties.HeadingLevel="Level2" />
+                <StackPanel Orientation="Horizontal" Spacing="8" x:Name="WindowStrip" Visibility="Collapsed"/>
+                </StackPanel>
                 <ListView Grid.Row="1" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
                     <ListView.ItemTemplate>
