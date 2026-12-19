@@ -71,11 +71,12 @@ public sealed partial class StudioCapture
     private void ApplyProtection()
     {
         var policy = _preferences?.Protection;
+        UpdateDashboard();
         _tray?.Enable(policy?.Tray == true);
         if (_hide != null) _hide.Visibility = _tray?.Active == true ? Visibility.Visible : Visibility.Collapsed;
         if (_undo != null) _undo.Visibility = _preferences?.UndoKey is not null ? Visibility.Visible : Visibility.Collapsed;
         if (_protection != null)
-            _protection.Content = policy?.Enabled != true ? L("Protection", "الحماية") :
+            _protection.Content = policy?.Enabled != true ? L("Automatic protection", "الحماية") :
                 policy.Paused(DateTimeOffset.UtcNow) ? L("Paused", "متوقف") : L("Protection on", "الحماية مفعلة");
     }
 
@@ -87,6 +88,7 @@ public sealed partial class StudioCapture
         if (_preferences?.Protection is { } policy)
         {
             if (policy.Enabled) _next = DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
+            UpdateClock();
             if (policy.OfferLatest && _allRows.FirstOrDefault(row => row.CanRestore) is { } newest)
             {
                 History.SelectedItem = History.Items.Cast<CaptureHistoryRow>().FirstOrDefault(r => r.Id == newest.Id);
@@ -108,6 +110,7 @@ public sealed partial class StudioCapture
             while (!token.IsCancellationRequested)
             {
                 await Task.Delay(2000, token);
+                UpdateClock();
                 if (!_visiblePage || _preferences?.Protection is not { Enabled: true } policy) continue;
                 var now = DateTimeOffset.UtcNow;
                 bool paused = policy.Paused(now);
@@ -151,7 +154,9 @@ public sealed partial class StudioCapture
                 if (chosen.HasValue && MayReviewDesktopReport)
                     History.SelectedItem = History.Items.Cast<CaptureHistoryRow>().FirstOrDefault(r => r.Id == chosen);
             }
-            else if (result is not (CheckpointResult.Unchanged or CheckpointResult.LeaseBusy))
+            else if (result==CheckpointResult.Unchanged)
+                Status.Text="No eligible items were available for automatic capture.";
+            else if (result!=CheckpointResult.LeaseBusy)
                 Status.Text = result == CheckpointResult.CapacityReached ? L("History full [A03]", "السجل ممتلئ [A03]") :
                     L("Automatic checkpoint unavailable [B02]", "الحفظ التلقائي غير متاح [B02]");
         }
@@ -237,8 +242,11 @@ public sealed partial class StudioCapture
             age.SelectedIndex=Array.IndexOf(new[]{6,24,72,168},policy.MaxAgeHours);
             panel.Children.Add(age);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
-            var active = Option("ProtectionActive", L("Automatically save all eligible apps and folders while running",
+            var active = Option("ProtectionActive", L("Automatic protection · save all eligible apps, regular browser sessions and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
+            panel.Children.Remove(active);
+            panel.Children.Insert(0,active);
+            panel.Children.Insert(1,ReportText("Leave Studio open or hide it in the tray. Closing Studio stops automatic capture. Choose browser settings below."));
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
             var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
@@ -252,7 +260,8 @@ public sealed partial class StudioCapture
             var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = policy.Browser;
-            panel.Children.Add(browser);
+            panel.Children.Insert(2,browser);
+            AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
                 Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };

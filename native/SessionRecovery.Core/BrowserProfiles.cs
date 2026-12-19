@@ -90,6 +90,9 @@ internal static class BrowserProfiles
     }
 
     internal static string Capture(string image, string[] blocked,bool deduplicate=true)
+        => Collect(image,blocked,deduplicate,Sessions(image),ReadBounded);
+
+    internal static string Collect(string image,string[] blocked,bool deduplicate,IEnumerable<string> files,Func<string,int,byte[]> read)
     {
         var groups = new Dictionary<(int,int),int>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -98,13 +101,13 @@ internal static class BrowserProfiles
         int index = 0;
         try
         {
-            foreach (var file in Sessions(image))
+            foreach (var file in files)
             {
                 index++;
                 try
                 {
                     bool firefox = Leaf(image) == "firefox.exe";
-                    var bytes = ReadBounded(file,firefox ? FirefoxSessionReader.MaxFileBytes : ChromiumSessionReader.MaxFileBytes);
+                    var bytes = read(file,firefox ? FirefoxSessionReader.MaxFileBytes : ChromiumSessionReader.MaxFileBytes);
                     var result = firefox ? FirefoxSessionReader.Read(bytes) :
                         ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService);
                     if (result.Status != BrowserSessionReadStatus.Parsed) continue;

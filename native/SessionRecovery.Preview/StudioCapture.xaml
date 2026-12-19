@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:SessionRecovery.Preview">
     <Grid Padding="18,14" RowSpacing="12" RowDefinitions="Auto,Auto,*">
-        <Border Padding="14,12" CornerRadius="14" Background="{ThemeResource StudioSpotlight}"
+        <Border x:Name="CaptureBanner" Padding="14,12" CornerRadius="14" Background="{ThemeResource StudioSpotlight}"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <Border Width="42" Height="42" CornerRadius="13"
@@ -20,6 +20,20 @@
                                AutomationProperties.HeadingLevel="Level1" />
                     <TextBlock x:Name="Intro" Style="{StaticResource StudioMeta}"
                                Foreground="{ThemeResource StudioSpotlightSecondary}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Border x:Name="DesktopBoard" Visibility="Collapsed" Padding="16,12" CornerRadius="14"
+                Background="{ThemeResource StudioSpotlight}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                <StackPanel Spacing="6">
+                    <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopPageTitle" />
+                    <TextBlock x:Name="PageStats" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopStats"/>
+                    <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="AutoControl" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="AutoControl"/>
+                    <Button x:Name="BrowserControl" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="BrowserControl"/>
                 </StackPanel>
             </Grid>
         </Border>

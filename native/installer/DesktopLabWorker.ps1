@@ -112,12 +112,13 @@ try {
             Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
             Check ((StartupValue) -ieq ('"' + $exe + '"')) 'startup path'
-            foreach ($rev in 3,4) {
+            foreach ($rev in 3,4,5) {
                 $version = Join-Path $data "Preferences\preferences-000$rev.srp"
                 $checks[$version] = Digest $version
             }
             Stage 'startup opt-in and reviewed safety checkpoint verified'
-            Check ($records.Count -eq 3) 'saved capture and checkpoint count'
+            Stage 'automatic protection created another verified snapshot after three minutes'
+            Check ($records.Count -eq 4) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
                 Check ($saved.Length -gt 8 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'

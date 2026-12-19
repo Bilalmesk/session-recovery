@@ -16,7 +16,11 @@ public sealed record LocalCaptureSnapshot(Guid Id, DateTimeOffset CapturedAt,
     IReadOnlyList<LocalCaptureTarget> Targets, string SourceSha256, bool Imported = false, DesktopEnvironment? EnvironmentInfo = null);
 public enum LocalCaptureStatus { Ready, Unavailable }
 public sealed record LocalCaptureSummary(Guid Id, DateTimeOffset? CapturedAt, int Apps, int Folders,
-    string? SourceSha256, LocalCaptureStatus Status, bool Imported = false);
+    string? SourceSha256, LocalCaptureStatus Status, bool Imported = false)
+{
+    public int Tabs { get; init; }
+    public int Browsers { get; init; }
+}
 
 internal static class LocalCapturePath
 {
@@ -156,7 +160,11 @@ public sealed partial class LocalCaptureStore
                 var read = Read(id);
                 if (read is null) continue;
                 rows.Add(new(id, read.CapturedAt, read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Application),
-                    read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Folder), read.SourceSha256, LocalCaptureStatus.Ready, read.Imported));
+                    read.Targets.Count(t => t.Kind == LocalCaptureTargetKind.Folder), read.SourceSha256, LocalCaptureStatus.Ready, read.Imported)
+                {
+                    Tabs=read.Targets.Sum(t=>t.Context is {Browser:>0} browser?browser.Lines.Length:0),
+                    Browsers=read.Targets.Count(t=>t.Context is {Browser:>0})
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { rows.Add(new(id, null, 0, 0, null, LocalCaptureStatus.Unavailable)); }

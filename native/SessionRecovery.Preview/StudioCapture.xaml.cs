@@ -55,6 +55,7 @@ public sealed partial class StudioCapture : UserControl
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
         OpenRestore.Content = L("Review a restore", "مراجعة الاستعادة");
+        if (DesktopTestBuild.Active) OpenRestore.Content=L("Restore selected snapshot","استعادة اللقطة المحددة");
         RestoreSurface.ReturnToHistory += (_, _) =>
         {
             if (!_visiblePage || _phase != Phase.Restoring) return;
@@ -136,7 +137,7 @@ public sealed partial class StudioCapture : UserControl
             var rows = await Task.Run(() => _readHistory(request.Token), request.Token);
             if (!Current(request)) return;
             var displayedRows = rows.Select(row => row.Status == LocalCaptureStatus.Ready && row.CapturedAt is { } date
-                ? new CaptureHistoryRow((row.Imported ? L("Imported · ","مستورد · ") : "") + date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders),
+                ? new CaptureHistoryRow((row.Imported ? L("Imported · ","مستورد · ") : "") + date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders) + (DesktopTestBuild.Active ? L($" · Tabs: {row.Tabs} · Browsers: {row.Browsers}",$" · تبويبات: {row.Tabs}") : ""),
                     row.Id, row.SourceSha256)
                 : new CaptureHistoryRow(L("Capture unavailable", "اللقطة غير متاحة"),
                     L("Kept on this PC. It may be locked or damaged.", "حُفظت على هذا الكمبيوتر. قد تكون مقفلة أو تالفة.")))
@@ -148,6 +149,7 @@ public sealed partial class StudioCapture : UserControl
                 : L("These captures stay on this PC and are protected for your Windows account.",
                     "تبقى هذه اللقطات على هذا الكمبيوتر وهي محمية لحسابك في ويندوز."));
 #if SESSION_RECOVERY_DESKTOP_TEST
+            _latestSummary=rows.FirstOrDefault(x=>x.SourceSha256!=null);
             ShowOrganizedRows(displayedRows);
             ApplyProtection();
 #endif
@@ -342,6 +344,9 @@ public sealed partial class StudioCapture : UserControl
         Section.Text = choosing ? L("Scope of this capture", "نطاق هذه اللقطة")
             : L("Local capture history", "سجل اللقطات المحلية");
         UpdateDesktopTestReport();
+#if SESSION_RECOVERY_DESKTOP_TEST
+        UpdateDashboard();
+#endif
     }
 
     partial void ConfigureDesktopTestReport();

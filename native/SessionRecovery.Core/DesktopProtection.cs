@@ -129,10 +129,7 @@ public sealed partial class LocalCaptureStore
                 UndoKey = DesktopPreferences.Key(saved.Id, saved.SourceSha256) });
             return CheckpointResult.Saved;
         }
-        var latest = store.List(token).FirstOrDefault(r => r.Status == LocalCaptureStatus.Ready);
-        if (latest is not null && now - latest.CapturedAt < TimeSpan.FromMinutes(30) &&
-            store.Read(latest.Id, latest.SourceSha256) is { } prior &&
-            current.Targets.ToHashSet().SetEquals(prior.Targets)) return CheckpointResult.Unchanged;
+        // A periodic checkpoint is also proof of freshness when the desktop is unchanged.
         store.ArchiveOlder(prefs, now, token);
         return store.SaveDesktopCheckpoint(current.Targets, now, token);
     }

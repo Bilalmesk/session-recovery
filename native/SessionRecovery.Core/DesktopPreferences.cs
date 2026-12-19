@@ -13,7 +13,7 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
     public string[] SleepKeys { get; init; } = [];
     public string? UndoKey { get; init; }
     public string[] Exclusions { get; init; } = [];
-    public static DesktopPreferences Fresh() => new(0, 0, new());
+    public static DesktopPreferences Fresh() => new(0, 0, new()) { Protection=new DesktopProtection { Browser=1 } };
     public static string Key(Guid id, string digest) => $"{id:N}-{digest.ToUpperInvariant()}";
     public DesktopPreferences Edit(int theme, string? key, DesktopAnnotation? annotation, string[]? exclusions = null)
     {

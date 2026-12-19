@@ -8,6 +8,14 @@ internal static class ChromiumSessionContracts
 
     public static void Run(Action<bool, string> check)
     {
+        var live = File(Window(1),Marker(),Open(1,1,0,0,"https://docs.test/item?secret=removed"),
+            Open(2,1,1,0,"https://docs.test/item"),Open(3,1,2,0,"https://private.test/hidden"));
+        foreach(var image in new[]{"chrome.exe","msedge.exe","brave.exe","opera.exe","opera_gx.exe","vivaldi.exe","chromium.exe"})
+        {
+            var found=BrowserProfiles.Collect(image,["private.test"],true,["synthetic"],(_,_)=>live);
+            check(DesktopPreferences.Fresh().Protection.Browser==1 && BrowserProfiles.Supported(image) &&
+                found=="0\thttps://docs.test/item","Smart browser profile projection for "+image);
+        }
         var strictInput = Read(File(Window(1), Marker(),
             Open(1, 1, 0, 2, "https://docs.test/section/../lesson"),
             Nav(1, 1, "https://never.test/previous"),
