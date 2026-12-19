@@ -23,7 +23,9 @@ await using(var before=await Start(profile))
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
-        Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live Chromium capture.":"Live file unavailable. Checking persistence after normal exit.");
+        if(saved.Split('\n').Length==2) break;
+    }
+    Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live Chromium capture.":"Live file unavailable. Checking persistence after normal exit.");
 }
 if(saved.Split('\n').Length!=2)
 {
