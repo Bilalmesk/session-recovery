@@ -1,0 +1,16 @@
+name: Review browser connector guidance
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/connector-guidance.yml']
+permissions:
+  contents: read
+jobs:
+  guidance:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check local browser messaging guidance
+        run: |
+          npx -y modern-web-guidance search "extension native messaging"
+          npx -y modern-web-guidance search "validate URL"
+          npx -y modern-web-guidance retrieve security
