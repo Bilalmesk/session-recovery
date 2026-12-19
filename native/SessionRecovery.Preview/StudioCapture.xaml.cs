@@ -221,6 +221,13 @@ public sealed partial class StudioCapture : UserControl
                 $" · {(item.Index + 1).ToString(_culture)}" + (item.Summary.Length == 0 ? "" : " · " + item.Summary))).ToArray();
             Present(Phase.Review);
             UpdateReviewStatus();
+#if SESSION_RECOVERY_DESKTOP_TEST
+            if (_preferences?.Protection.Browser==0)
+                Status.Text+=" Browser capture is off. Cancel and choose Enable browser tabs on the dashboard.";
+            else if(draft.Items.Any(item=>item.Summary.Contains("browser tabs",StringComparison.Ordinal)))
+                Status.Text+=" Select the browser row to include its tabs.";
+            else Status.Text+=" No saved tab addresses found. Browser-managed recovery may still be available.";
+#endif
             FocusWhenVisible(Choices, Phase.Review);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }

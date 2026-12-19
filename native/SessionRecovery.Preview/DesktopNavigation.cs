@@ -103,13 +103,26 @@ public sealed partial class StudioCapture
         if(!_boundDashboard)
         {
             AutoControl.Click+=EditProtection;
+            SizeChanged+=(_,_)=>SizeDashboard();
+            DiagnosticAction.Click+=InsightsClicked;
+            UndoAction.Click+=UndoClicked;
+            LatestAction.Click+=(_,_)=>{
+                if(!MayReviewDesktopReport || _editing) return;
+                if(_filter!=null) _filter.Text="";
+                if(_view!=null) _view.SelectedIndex=0;
+                History.SelectedItem=History.Items.OfType<CaptureHistoryRow>().FirstOrDefault(r=>r.CanRestore);
+                OpenRestoreClicked(this,null!);
+            };
             BrowserControl.Click+=EditProtection;
             _boundDashboard=true;
         }
         bool show=_phase==Phase.History;
         CaptureBanner.Visibility=show?Visibility.Collapsed:Visibility.Visible;
         DesktopBoard.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        SizeDashboard();
         if(!show) return;
+        LatestAction.IsEnabled=_latestSummary!=null;
+        UndoAction.IsEnabled=_preferences?.UndoKey!=null;
         var policy=_preferences?.Protection;
         AutoControl.IsEnabled=BrowserControl.IsEnabled=policy!=null;
         AutoControl.Content=policy?.Enabled!=true?"Enable automatic protection":policy.Paused(DateTimeOffset.UtcNow)?"Protection paused":"Manage protection";
@@ -120,6 +133,31 @@ public sealed partial class StudioCapture
             $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs";
         Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
         UpdateClock();
+    }
+
+    private void SizeDashboard()
+    {
+        QuickPanel.Visibility=_section=="Dashboard" && _phase==Phase.History && ActualWidth>=760
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private int _scoreRevision;
+    private async Task RefreshScoreAsync()
+    {
+        int version=++_scoreRevision;
+        try
+        {
+            var report=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).Overview(_windowToken),_windowToken);
+            if(version!=_scoreRevision || _windowToken.IsCancellationRequested) return;
+            ScoreValue.Text=$"{report.Score} / 100";
+            ScoreGauge.Value=report.Score;
+            StorageValue.Text=$"{report.Bytes/1024.0:N1} KiB local · {report.Unreadable} unreadable";
+            ToolTipService.SetToolTip(ScoreValue,string.Join("\n",report.Findings));
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException)
+        {
+            if(version==_scoreRevision && !_windowToken.IsCancellationRequested) ScoreValue.Text="Unavailable [D03]";
+        }
     }
 
     private void UpdateClock()

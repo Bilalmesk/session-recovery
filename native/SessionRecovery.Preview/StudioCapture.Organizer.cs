@@ -129,6 +129,7 @@ public sealed partial class StudioCapture
         ApplyPalette(_preferences);
         ApplyHistoryFilter();
         UpdateDashboard();
+        _=RefreshScoreAsync();
     }
 
     private async void EditPreferences(object sender, RoutedEventArgs args)

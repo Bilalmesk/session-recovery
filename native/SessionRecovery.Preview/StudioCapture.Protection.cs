@@ -259,8 +259,9 @@ public sealed partial class StudioCapture
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
-            browser.SelectedIndex = policy.Browser;
+            browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
+            panel.Children.Insert(3,ReportText("Smart saves regular tabs when readable. Select the browser during Capture now. If no tabs are readable, only browser-managed recovery is available. Choose None to exclude browsers."));
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
@@ -294,6 +295,7 @@ public sealed partial class StudioCapture
                 PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
                     2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
             }, startup.IsChecked == true);
+            _=RefreshScoreAsync();
             Status.Text = tray.IsChecked == true && _tray?.Active != true ?
                 L("Tray unavailable. Studio stays visible [B05]", "الرمز غير متاح. ستبقى النافذة ظاهرة [B05]") :
                 L("Protection settings saved.", "تم حفظ إعدادات الحماية.");
