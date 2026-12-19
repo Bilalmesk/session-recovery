@@ -1,0 +1,24 @@
+test,status,run,job
+"Silent install, payload hashes and no launch",PASS,50496626187,155810662983
+"Duplicate installer cleanly refused with exit code 7",PASS,50496626187,155810662983
+"Unchecked Finish no launch",PASS,50496626187,155810662983
+"Checked Finish exact launch",PASS,50496626187,155810662983
+"Application exclusion and restored eligibility",PASS,50496626187,155810662983
+"Manual and periodic capture",PASS,50496626187,155810662983
+"Automatic protection checkpoint",PASS,50496626187,155810662983
+"Restore cancellation and confirmed fixture restoration",PASS,50496626187,155810662983
+"Diagnostic preview and explicit copy",PASS,50496626187,155810662983
+"Three performance launches within budgets",PASS,50496626187,155810662983
+"Approved uninstall with protected data retention",PASS,50496626187,155810662983
+"Reinstall retained four captures and five preference revisions",PASS,50496626187,155810662983
+"Final uninstall retained protected and legacy data",PASS,50496626187,155810662983
+"Browser: brave-native",PASS,50496626187,155810662901
+"Browser: brave",PASS,50496626187,155810662901
+"Browser: chrome-native",PASS,50496626187,155810662901
+"Browser: msedge-native",PASS,50496626187,155810662901
+"Browser: chromium-native",PASS,50496626187,155810662901
+"Browser: chromium",PASS,50496626187,155810662901
+"Browser: chrome",PASS,50496626187,155810662901
+"Browser: msedge",PASS,50496626187,155810662901
+"Browser: firefox",PASS,50496626187,155810662901
+"46 Python installer tests and native portable assertions",PASS,50496626187,155810662747

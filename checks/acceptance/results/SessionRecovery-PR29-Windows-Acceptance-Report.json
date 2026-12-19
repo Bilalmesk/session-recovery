@@ -1,0 +1,394 @@
+{
+  "date_utc": "2026-12-19",
+  "scope": "PR29 exact tree, disposable GitHub Windows runners; no production files changed",
+  "branch": "acceptance/pr29-windows-20261219",
+  "tested_workflow_head": "68c34acbc5aa974aa09ac12a14a051b4a50dbffe",
+  "source_revision": "8a7673efe44f8aa4415d73e5e9759e7106ddb7c4",
+  "source_tree": "572e8014dfe733f25adcf344702a78967f3ea467",
+  "result": "PASS — all three jobs in the final run completed successfully",
+  "final_workflow": {
+    "run": 50496626187,
+    "url": "https://github.com/Bilalmesk/session-recovery/actions/runs/50496626187",
+    "jobs": [
+      {
+        "name": "source-tests",
+        "job": 155810662747,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "browser-acceptance",
+        "job": 155810662901,
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "desktop-acceptance",
+        "job": 155810662983,
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "completion_utc": "2026-12-19T14:20:59Z"
+  },
+  "compile_receipt": {
+    "ProofKind": "compile-only-v1",
+    "Revision": "8a7673efe44f8aa4415d73e5e9759e7106ddb7c4",
+    "Tree": "572e8014dfe733f25adcf344702a78967f3ea467",
+    "OutputAssemblyVersion": "1.0.0.0",
+    "GitHubRunId": "50496626187",
+    "GitHubRunAttempt": "1",
+    "GitHubJob": "desktop-acceptance",
+    "RunnerImageOS": "win25-vs2026",
+    "RunnerImageVersion": "20261213.340.1",
+    "WindowsHostedBuild": 26100,
+    "VisualStudioInstanceVersion": "18.13.12503.80",
+    "VisualStudioMsbuildVersion": "18.13.1.56102",
+    "DotnetSdk": "10.0.405",
+    "ResolvedDotnetSdk": "10.0.405",
+    "Python": "3.13.11",
+    "VisualStudioMsbuildSha256": "f60fca5efe8dd240cca54e7d47e856b92184dda7e29f681933ac7184f1246fb2",
+    "InnoVersion": "7.1.1",
+    "InnoArchiveSha256": "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0",
+    "InnoCompilerSha256": "e0f9f1dc32032650c6629f6dee41eb6d20ba140e4e3c07c25d8a24f9ba781644",
+    "PayloadInventorySha256": "0faf117a1d7dedfedb5f14a98b55c332d0262c1306f7169571b641d618eabb3b",
+    "SetupSha256": "a8d0682ccf03db92a3a4e40796272b5b1b8bfcf5d72dd1ff08b882229fe34d1b",
+    "SetupBytes": 67158491,
+    "CompilerChangedInputRefusal": "passed",
+    "Cancellation": "not-run",
+    "InstalledBytes": "not-run",
+    "FinishedUnchecked": "not-run",
+    "FinishedChecked": "not-run",
+    "QuietInstall": "not-run",
+    "Uninstall": "not-run",
+    "OwnerRestore": "not-run"
+  },
+  "compile_receipt_scope": "Compile receipt emitted before lifecycle; individual not-run fields refer to compile-only receipt, not the later successful installed lifecycle, which is evidenced below.",
+  "checks": [
+    {
+      "test": "Silent install, payload hashes and no launch",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Duplicate installer cleanly refused with exit code 7",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Unchecked Finish no launch",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Checked Finish exact launch",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Application exclusion and restored eligibility",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Manual and periodic capture",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Automatic protection checkpoint",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Restore cancellation and confirmed fixture restoration",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Diagnostic preview and explicit copy",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Three performance launches within budgets",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Approved uninstall with protected data retention",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Reinstall retained four captures and five preference revisions",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Final uninstall retained protected and legacy data",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662983
+    },
+    {
+      "test": "Browser: brave-native",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: brave",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: chrome-native",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: msedge-native",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: chromium-native",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: chromium",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: chrome",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: msedge",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "Browser: firefox",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662901
+    },
+    {
+      "test": "46 Python installer tests and native portable assertions",
+      "status": "PASS",
+      "run": 50496626187,
+      "job": 155810662747
+    }
+  ],
+  "browser_cases": [
+    "brave-native",
+    "brave",
+    "chrome-native",
+    "msedge-native",
+    "chromium-native",
+    "chromium",
+    "chrome",
+    "msedge",
+    "firefox"
+  ],
+  "source_test_summary": {
+    "python_tests": 46,
+    "portable_assertion_pass_lines": 147,
+    "dotnet_build_warnings": 0,
+    "dotnet_build_errors": 0
+  },
+  "performance": {
+    "metrics": [
+      {
+        "sample": 1,
+        "startup_ms": 937,
+        "working_mib": 143.8,
+        "idle_cpu_pct": 0.19
+      },
+      {
+        "sample": 2,
+        "startup_ms": 896,
+        "working_mib": 144.2,
+        "idle_cpu_pct": 0.39
+      },
+      {
+        "sample": 3,
+        "startup_ms": 902,
+        "working_mib": 144.3,
+        "idle_cpu_pct": 0
+      }
+    ],
+    "limits": {
+      "startup_ms": 20000,
+      "working_mib": 750,
+      "idle_cpu_pct": 15
+    },
+    "averages": {
+      "startup_ms": 911.6666666666666,
+      "working_mib": 144.1,
+      "idle_cpu_pct": 0.19333333333333336
+    }
+  },
+  "desktop_stage_evidence": [
+    "standard user profile verified",
+    "silent start",
+    "silent installed",
+    "silent no running app",
+    "duplicate install refusal start",
+    "PASS duplicate install refused; exit=7; installed and sentinel hashes matched",
+    "silent removal and retention verified",
+    "unchecked start",
+    "unchecked wizard",
+    "unchecked installed",
+    "unchecked no running app",
+    "unchecked removal and retention verified",
+    "checked start",
+    "checked wizard",
+    "checked installed",
+    "excluded the running fixture and restored eligibility after clearing the rule",
+    "startup opt-in and reviewed safety checkpoint verified",
+    "automatic protection created another verified snapshot after three minutes",
+    "fresh settings, manual capture and three-minute checkpoint saved",
+    "schedule opt-in, pause, resume and stop verified",
+    "current availability and privacy drill without launch",
+    "restore cancelled without launch, confirmed exact target, observed one new fixture window",
+    "diagnostic preview and explicit copy verified",
+    "checked capture UI verified and closed",
+    "PERF sample=1 startup_ms=937 working_mib=143.8 idle_cpu_pct=0.19",
+    "PERF sample=2 startup_ms=896 working_mib=144.2 idle_cpu_pct=0.39",
+    "PERF sample=3 startup_ms=902 working_mib=144.3 idle_cpu_pct=0.00",
+    "PERF PASS",
+    "PASS three native Capture UI launches within acceptance budgets",
+    "checked removal and retention verified",
+    "retained start",
+    "retained installed",
+    "retained no running app",
+    "PASS reinstall retained four protected captures and five preference revisions",
+    "retained removal and retention verified",
+    "PASS final protected data and legacy sentinels retained",
+    "complete"
+  ],
+  "earlier_verified_desktop_run": {
+    "run": 50496457241,
+    "job": 155810150669,
+    "setup_sha256": "6b44d546bf47fe18aeb93a7778e934b4db94f540099b2df38e8ae6f93d9ac017",
+    "inventory_sha256": "397a2f87f76615d49210c780baff89796d58744549dcf407ce6ae87669018d10",
+    "setup_bytes": 67158921,
+    "performance": {
+      "metrics": [
+        {
+          "sample": 1,
+          "startup_ms": 751,
+          "working_mib": 144.4,
+          "idle_cpu_pct": 0.2
+        },
+        {
+          "sample": 2,
+          "startup_ms": 696,
+          "working_mib": 143.9,
+          "idle_cpu_pct": 0
+        },
+        {
+          "sample": 3,
+          "startup_ms": 723,
+          "working_mib": 145.4,
+          "idle_cpu_pct": 0
+        }
+      ],
+      "limits": {
+        "startup_ms": 20000,
+        "working_mib": 750,
+        "idle_cpu_pct": 15
+      },
+      "averages": {
+        "startup_ms": 723.3333333333334,
+        "working_mib": 144.5666666666667,
+        "idle_cpu_pct": 0.06666666666666667
+      }
+    },
+    "desktop_stage_evidence": [
+      "standard user profile verified",
+      "silent start",
+      "silent installed",
+      "silent no running app",
+      "duplicate install refusal start",
+      "PASS duplicate install refused; exit=7; installed and sentinel hashes matched",
+      "silent removal and retention verified",
+      "unchecked start",
+      "unchecked wizard",
+      "unchecked installed",
+      "unchecked no running app",
+      "unchecked removal and retention verified",
+      "checked start",
+      "checked wizard",
+      "checked installed",
+      "excluded the running fixture and restored eligibility after clearing the rule",
+      "startup opt-in and reviewed safety checkpoint verified",
+      "automatic protection created another verified snapshot after three minutes",
+      "fresh settings, manual capture and three-minute checkpoint saved",
+      "schedule opt-in, pause, resume and stop verified",
+      "current availability and privacy drill without launch",
+      "restore cancelled without launch, confirmed exact target, observed one new fixture window",
+      "diagnostic preview and explicit copy verified",
+      "checked capture UI verified and closed",
+      "PERF sample=1 startup_ms=751 working_mib=144.4 idle_cpu_pct=0.20",
+      "PERF sample=2 startup_ms=696 working_mib=143.9 idle_cpu_pct=0.00",
+      "PERF sample=3 startup_ms=723 working_mib=145.4 idle_cpu_pct=0.00",
+      "PERF PASS",
+      "PASS three native Capture UI launches within acceptance budgets",
+      "checked removal and retention verified",
+      "retained start",
+      "retained installed",
+      "retained no running app",
+      "PASS reinstall retained four protected captures and five preference revisions",
+      "retained removal and retention verified",
+      "PASS final protected data and legacy sentinels retained",
+      "complete"
+    ]
+  },
+  "prior_attempts": [
+    {
+      "run": 50496345966,
+      "issue": "Hosted worker parse error, corrected on test branch; Windows source test decoder error; browser passed"
+    },
+    {
+      "run": 50496457241,
+      "issue": "Source tests still had Windows default codepage; native desktop and browsers passed"
+    },
+    {
+      "run": 50496626187,
+      "issue": "UTF-8 configured on acceptance branch; all jobs passed on final completion"
+    }
+  ],
+  "not_tested": [
+    "Owner's actual data or browser profiles",
+    "In-place cross-version migration (installer refuses existing install)",
+    "Windows 10, power-loss/restart, animation frame rate"
+  ],
+  "no_release_no_winget_no_main_changes": true,
+  "no_installer_exported": true
+}
