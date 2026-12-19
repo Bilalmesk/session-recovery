@@ -13,7 +13,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         Unsaved ? "Possible unsaved work" : null,
         Position?.Desktop!=null ? "Original virtual desktop when available" : null,
         Position == null ? null : Position.Maximized ? "Maximized" : FormattableString.Invariant($"Window position ({Position.X},{Position.Y}) {Position.Width}×{Position.Height}"),
-        Browser switch { 1 when Resources.Length==0 => "Tabs unavailable · retry after browser exit or use browser-managed recovery", 2 when Resources.Length==0 => "No saved tabs · retry before saving", 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
+        Browser switch { 1 when Resources.Length==0 => "Select this browser and use Read open tabs · browser-managed recovery available", 2 when Resources.Length==0 => "No saved tabs · retry before saving", 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
         Resources.Length == 0 ? null : $"{Lines.Length} {(Browser == 0 ? "local items" : "browser tabs")}",
         Seconds > 0 ? $"Estimated resume at {Seconds}s" : null }.OfType<string>());
     [JsonIgnore] public string Review => Summary + (Browser == 3 || Browser == 1 && Resources.Length == 0 ?

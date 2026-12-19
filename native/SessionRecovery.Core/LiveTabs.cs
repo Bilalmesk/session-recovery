@@ -29,6 +29,29 @@ public static class LiveTabs
     }
     private static bool Supported(string leaf)=>leaf is "brave.exe" or "chrome.exe" or "msedge.exe" or "chromium.exe" or "vivaldi.exe" or "opera.exe";
 
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern bool WaitNamedPipeW(string name,uint timeout);
+
+    public static string[] Inventory()
+    {
+        string[] names=["brave.exe","chrome.exe","msedge.exe","firefox.exe","chromium.exe","vivaldi.exe","opera.exe"];
+        var result=new List<string>();
+        foreach(var name in names)
+        {
+            var key=@"Software\Microsoft\Windows\CurrentVersion\App Paths\"+name;
+            try
+            {
+                using var user=Registry.CurrentUser.OpenSubKey(key);
+                using var machine=Registry.LocalMachine.OpenSubKey(key);
+                bool installed=user?.GetValue("") is string || machine?.GetValue("") is string;
+                bool live=Supported(name) && WaitNamedPipeW(@"\\.\pipe\"+Pipe(name),1);
+                if(installed || live) result.Add(name+" · "+(live?"live tabs connected":"registered"));
+            }
+            catch(Exception ex) when(ex is not OutOfMemoryException) { }
+        }
+        return result.ToArray();
+    }
+
     public static void Pair(string id)
     {
         if(!ValidId(id)) throw new InvalidDataException();

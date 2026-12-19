@@ -7,10 +7,11 @@ if(LiveTabs.IsConnector(args)) { await LiveTabs.RunAsync(args[0]); return 0; }
 var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
-bool brave=channel=="brave";
+bool manual=channel=="brave-native";
+bool brave=channel=="brave" || manual;
 var connector=Path.GetFullPath("connector");
 string extensionId="";
-if(brave)
+if(brave && !manual)
 {
     var fixture=Directory.CreateDirectory(Path.Combine(root,"connector")).FullName;
     foreach(var file in Directory.GetFiles(connector)) File.Copy(file,Path.Combine(fixture,Path.GetFileName(file)));
@@ -26,14 +27,14 @@ if(brave)
 bool firefox=channel=="firefox";
 var (exe,relative)=channel switch
 {
-    "brave"=>("brave.exe",@"BraveSoftware\Brave-Browser\User Data"),
+    "brave" or "brave-native"=>("brave.exe",@"BraveSoftware\Brave-Browser\User Data"),
     "chrome"=>("chrome.exe",@"Google\Chrome\User Data"),
     "msedge"=>("msedge.exe",@"Microsoft\Edge\User Data"),
     "firefox"=>("firefox.exe",@"Mozilla\Firefox\Profiles\test.default"),
     "chromium"=>("chromium.exe",@"Chromium\User Data"),
     _=>throw new ArgumentException()
 };
-var image=Path.Combine(root,exe);
+var image=manual?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY")!:Path.Combine(root,exe);
 var profile=Path.Combine(root,relative);
 Directory.CreateDirectory(profile);
 var examples = new[]{"https://example.org/one","https://example.org/two"};
@@ -44,7 +45,7 @@ async Task<IBrowserContext> Start(string folder)
     var browser = await engine.LaunchPersistentContextAsync(folder,new(){
         Headless=false,
         ExecutablePath=brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY"):null,
-        Args=brave?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
+        Args=brave && !manual?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
         Channel=channel is "chrome" or "msedge"?channel:null
     });
     await browser.RouteAsync("https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
@@ -56,7 +57,15 @@ await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    if(brave)
+    if(manual)
+    {
+        await Task.Delay(2000);
+        saved=await Task.Run(()=>NativeBrowserTabs.Read(image,[],true,default,Console.WriteLine));
+        Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
+        if(saved.Split('\n').Length!=2) return 9;
+        Console.WriteLine("Observed two open Brave tabs with no connector.");
+    }
+    else if(brave)
     {
         var pair=await before.NewPageAsync();
         await pair.GotoAsync("chrome-extension://"+extensionId+"/pair.html");
@@ -112,7 +121,14 @@ if(saved.Split('\n').Length!=2)
     Console.WriteLine("Observed two persisted tabs after normal exit.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
-var requests=BrowserProfiles.Requests(image,snapshot).ToArray();
+if(brave)
+{
+    var store=LocalCaptureStore.OpenProtected(Path.Combine(root,"fixture-store"),CaptureDataProfile.DesktopTest);
+    var record=store.Save([new LocalCaptureTarget(LocalCaptureTargetKind.Application,image){Context=snapshot}],DateTimeOffset.UtcNow);
+    snapshot=store.Read(record.Id,record.SourceSha256)!.Targets.Single().Context!;
+    Console.WriteLine("Protected snapshot saved and read back.");
+}
+var requests=snapshot.Arguments(image);
 var groups=saved.Split('\n').Select(line=>line.Split('\t')).GroupBy(parts=>parts[0]).ToArray();
 if(!snapshot.Valid(image) || groups.Length!=requests.Length ||
     !groups.SelectMany(group=>group.Select(p=>p[1])).Order().SequenceEqual(examples.Order())) return 3;

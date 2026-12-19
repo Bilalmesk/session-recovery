@@ -368,12 +368,27 @@ begin
 end;
 
 
+procedure RemoveStudioPairing(Vendor: String);
+var
+  Key, Expected, Actual: String;
+begin
+  Key := 'Software\' + Vendor + '\NativeMessagingHosts\com.bilalmesk.session_recovery_studio';
+  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Desktop Test Data\Connector\studio3.json');
+  if RegQueryStringValue(HKCU, Key, '', Actual) then
+    if CompareText(Actual, Expected) = 0 then
+      RegDeleteValue(HKCU, Key, '');
+end;
+
 // Only the account's explicit opt-in for this exact installation is ours.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunKey, ValueName, Expected, Actual: String;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  RemoveStudioPairing('Google\Chrome');
+  RemoveStudioPairing('BraveSoftware\Brave-Browser');
+  RemoveStudioPairing('Microsoft\Edge');
+  RemoveStudioPairing('Chromium');
   RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
   ValueName := 'Bilalmesk.SessionRecovery.Native';
   Expected := '"' + ExpandConstant('{app}\{#DesktopTestExe}') + '"';

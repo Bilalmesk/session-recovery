@@ -94,7 +94,7 @@
                             AutomationProperties.AutomationId="LocalCaptureOpenRestore" />
                     <Button x:Name="SaveSelection" Click="SaveClicked" Visibility="Collapsed" IsEnabled="False"
                             Style="{StaticResource AccentButtonStyle}" AutomationProperties.AutomationId="LocalCaptureSave" />
-                    <Button x:Name="RetryTabs" Visibility="Collapsed" Content="Retry browser tabs" AutomationProperties.AutomationId="RetryBrowserTabs"/>
+                    <Button x:Name="RetryTabs" Visibility="Collapsed" Content="Read open tabs" AutomationProperties.AutomationId="RetryBrowserTabs"/>
                     <Button x:Name="CancelReview" Click="CancelClicked" Visibility="Collapsed"
                             AutomationProperties.AutomationId="LocalCaptureCancel" />
                 </StackPanel>

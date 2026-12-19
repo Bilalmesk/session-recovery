@@ -1,4 +1,5 @@
 #if SESSION_RECOVERY_DESKTOP_TEST
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -95,8 +96,11 @@ public sealed partial class StudioCapture
         _editing=true;
         try
         {
-            var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),
-                Content=ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."),
+            var body=new StackPanel {Spacing=14};
+            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."));
+            body.Children.Add(new HyperlinkButton { Content="View public releases on GitHub", NavigateUri=new Uri("https://github.com/Bilalmesk/session-recovery/releases") });
+            body.Children.Add(ReportText("Check the release notes before installing. The public release may still be the earlier PowerShell edition."));
+            var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),Content=body,
                 CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
         }
@@ -113,10 +117,13 @@ public sealed partial class StudioCapture
             PageCancel.Click+=(_,_)=>EndPage();
             RetryTabs.Click+=async (_,_)=>{
                 if(_phase!=Phase.Review || _draft is not { } draft || _service==null) return;
-                RetryTabs.IsEnabled=false;
+                var selected=Choices.SelectedItems.OfType<CaptureChoiceRow>().Select(item=>item.Index).ToArray();
+                if(selected.Length==0) { Status.Text="Select a browser row before reading its tabs."; return; }
+                RetryTabs.IsEnabled=SaveSelection.IsEnabled=Choices.IsEnabled=false;
+                Status.Text="Checking selected regular browser windows. Tabs may switch briefly…";
                 try
                 {
-                    var next=await _service.RetryBrowserTabsAsync(draft,_windowToken);
+                    var next=await _service.RetryBrowserTabsAsync(draft,selected,_windowToken);
                     if(!ReferenceEquals(draft,_draft) || _phase!=Phase.Review) return;
                     _draft=next;
                     DisplayChoices(next);
@@ -126,7 +133,15 @@ public sealed partial class StudioCapture
                 }
                 catch(Exception ex) when(ex is not OutOfMemoryException)
                 { if(ReferenceEquals(draft,_draft)) Status.Text="Could not refresh tabs [B11]"; }
-                finally { RetryTabs.IsEnabled=true; }
+                finally
+                {
+                    RetryTabs.IsEnabled=true;
+                    if(_phase==Phase.Review)
+                    {
+                        Choices.IsEnabled=true;
+                        SaveSelection.IsEnabled=Choices.SelectedItems.Count!=0;
+                    }
+                }
             };
             AutoControl.Click+=EditProtection;
             SizeChanged+=(_,_)=>SizeDashboard();

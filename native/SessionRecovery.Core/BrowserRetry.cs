@@ -9,7 +9,7 @@ public sealed partial class LocalCaptureService
         return folder;
     }
 
-    public Task<LocalCaptureDraft> RetryBrowserTabsAsync(LocalCaptureDraft draft,CancellationToken token)
+    public Task<LocalCaptureDraft> RetryBrowserTabsAsync(LocalCaptureDraft draft,int[] selection,CancellationToken token)
     {
         if(!ReferenceEquals(draft.Owner,this) || preferences==null || !store.IsDesktopTest)
             throw new InvalidOperationException();
@@ -22,10 +22,11 @@ public sealed partial class LocalCaptureService
             {
                 token.ThrowIfCancellationRequested();
                 var target=targets[i];
-                if(target.Context is not {Browser:1 or 2,Resources.Length:0} original ||
+                if(!selection.Contains(i) || target.Context is not {Browser:1 or 2,Resources.Length:0} original ||
                     original.Browser!=policy.Browser || rules.Excludes(target) ||
                     !BrowserProfiles.Supported(target.Path) || !verify(target)) continue;
-                var tabs=BrowserProfiles.Collect(target.Path,policy.BlockedSites,policy.DeduplicateTabs,
+                var live=OperatingSystem.IsWindows()?NativeBrowserTabs.Read(target.Path,policy.BlockedSites,policy.DeduplicateTabs,token):"";
+                var tabs=live.Length>0?live:BrowserProfiles.Collect(target.Path,policy.BlockedSites,policy.DeduplicateTabs,
                     BrowserProfiles.Sessions(target.Path,retrySince:draft.InspectedUtc),BrowserProfiles.ReadBounded);
                 if(tabs.Length==0) continue;
                 var details=original with {Resources=tabs, KeepDuplicates=!policy.DeduplicateTabs};

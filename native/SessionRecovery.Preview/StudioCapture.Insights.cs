@@ -121,6 +121,15 @@ public sealed partial class StudioCapture
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { suggestions.Children.Add(ReportText("Privacy scan unavailable [P01]")); }
             };
+            Line(L("Detected browsers","المتصفحات المكتشفة"));
+            var inventory=LiveTabs.Inventory();
+            foreach(var browser in inventory) Line(browser);
+            if(inventory.Length==0) Line("No browser registrations or live connections detected.");
+            Line("Activity · latest local captures");
+            var activity=await Task.Run(()=>store.List(_windowToken).Where(r=>r.CapturedAt.HasValue).Take(10).ToArray(),_windowToken);
+            if(!MayReviewDesktopReport) return;
+            foreach(var entry in activity) Line($"{entry.CapturedAt?.ToLocalTime():g} · {entry.Apps} apps · {entry.Folders} folders · {entry.Tabs} tabs");
+            if(activity.Length==0) Line("No capture activity yet.");
             Line(L("Restore history","سجل الاستعادة"));
             string? undo=null;
             var dialog = new ContentDialog { XamlRoot=root, Title=L("Diagnostics","التشخيص"),
