@@ -314,6 +314,8 @@ internal static class WindowsLocalCapture
     [SupportedOSPlatform("windows")]
     internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanProtected(CancellationToken token) =>
         Inspect(token,DesktopPreferenceStore.ForCurrentUser().Read(),automatic:true);
+
+    [SupportedOSPlatform("windows")]
     internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanForReview(CancellationToken token) =>
         Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read(),true);
 
