@@ -44,6 +44,14 @@ internal static class NativeBrowserTabs
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd,uint relation);
     [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback,nint data);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size, Tick; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
+    private static uint? InputTick()
+    {
+        var input=new LastInput { Size=(uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref input) ? input.Tick : null;
+    }
     private delegate bool Callback(nint hwnd,nint data);
     private static readonly string[] PrivateMarkers=["incognito","private window","inprivate","private browsing","private with tor","guest","privée","privado","privatfenster","privates fenster","anónima","anonima","تصفح خاص","التصفح المتخفي","نافذة خاصة","隐身","無痕","シークレット","инкогнито"];
 
@@ -104,7 +112,9 @@ internal static class NativeBrowserTabs
                 static bool Active(Element tab)=>tab.Property(30079) is true || tab.Property(30096) is int flags && (flags&2)!=0;
                 var initial=tabs.SingleOrDefault(Active);
                 trace?.Invoke($"Browser frame initial={initial!=null} editing={bar.Property(30008) is true}");
-                if(initial==null || bar.Property(30008) is true) continue;
+                if(initial==null || bar.Property(30008) is true || InputTick() is not uint idle) continue;
+                // Selecting a background tab can itself focus the omnibox. Stop on real input.
+                bool Interrupted()=>InputTick()!=idle;
                 static void Select(Element tab)=>((Selection)tab.Pattern(10010)).Select();
                 string Address()=>bar.Property(30045) as string ?? bar.Property(30093) as string ?? "";
                 int before=count;
@@ -113,7 +123,7 @@ internal static class NativeBrowserTabs
                     foreach(var tab in tabs)
                     {
                         token.ThrowIfCancellationRequested();
-                        if(!Current() || bar.Property(30008) is true || watch.Elapsed.TotalSeconds>18 || count>=150) break;
+                        if(!Current() || Interrupted() || watch.Elapsed.TotalSeconds>18 || count>=150) break;
                         string previous=Address();
                         if(!Active(tab))
                         {
@@ -125,7 +135,7 @@ internal static class NativeBrowserTabs
                             }
                             if(!Active(tab)) break;
                         }
-                        if(bar.Property(30008) is true) break;
+                        if(Interrupted()) break;
                         string value=Address();
                         var legacy=bar.Property(30093) as string ?? "";
                         trace?.Invoke($"Browser frame address present={value.Length>0} scheme={value.Contains("://")} legacy scheme={legacy.Contains("://")}");
@@ -139,7 +149,7 @@ internal static class NativeBrowserTabs
                         count++;
                     }
                 }
-                finally {if(Current() && !Active(initial)) Select(initial);}
+                finally {if(Current() && !Interrupted() && !Active(initial)) Select(initial);}
                 if(count>before) group++;
             }
             catch(Exception ex) when(ex is not (OutOfMemoryException or OperationCanceledException))
