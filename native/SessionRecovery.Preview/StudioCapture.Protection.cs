@@ -39,6 +39,7 @@ public sealed partial class StudioCapture
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
         Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
+        Utility("DesktopTabs",L("View saved tabs","عرض علامات التبويب"),ShowSavedTabs);
         Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
     }
 

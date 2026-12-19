@@ -7,8 +7,9 @@ if(LiveTabs.IsConnector(args)) { await LiveTabs.RunAsync(args[0]); return 0; }
 var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
-bool manual=channel=="brave-native";
-bool brave=channel=="brave" || manual;
+bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
+if(manual) channel=channel[..^7];
+bool brave=channel=="brave";
 var connector=Path.GetFullPath("connector");
 string extensionId="";
 if(brave && !manual)
@@ -34,11 +35,19 @@ var (exe,relative)=channel switch
     "chromium"=>("chromium.exe",@"Chromium\User Data"),
     _=>throw new ArgumentException()
 };
-var image=manual?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY")!:Path.Combine(root,exe);
+var image=manual && brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY")!:Path.Combine(root,exe);
 var profile=Path.Combine(root,relative);
 Directory.CreateDirectory(profile);
 var examples = new[]{"https://example.org/one","https://example.org/two"};
 using var playwright = await Playwright.CreateAsync();
+if(manual && !brave)
+{
+    image=channel=="chromium"?playwright.Chromium.ExecutablePath:
+        new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}
+            .Select(baseDir=>Path.Combine(Environment.GetFolderPath(baseDir),
+                channel=="chrome"?@"Google\Chrome\Application\chrome.exe":@"Microsoft\Edge\Application\msedge.exe"))
+            .First(File.Exists);
+}
 async Task<IBrowserContext> Start(string folder)
 {
     var engine=firefox?playwright.Firefox:playwright.Chromium;
@@ -63,7 +72,8 @@ await using(var before=await Start(profile))
         saved=await Task.Run(()=>NativeBrowserTabs.Read(image,[],true,default,Console.WriteLine));
         Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
         if(saved.Split('\n').Length!=2) return 9;
-        Console.WriteLine("Observed two open Brave tabs with no connector.");
+        if(await Task.Run(()=>NativeBrowserTabs.Read(image,["example.org"],true,default))!="") return 10;
+        Console.WriteLine("Observed two open tabs and exclusion with no connector.");
     }
     else if(brave)
     {
@@ -121,7 +131,7 @@ if(saved.Split('\n').Length!=2)
     Console.WriteLine("Observed two persisted tabs after normal exit.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
-if(brave)
+if(brave || manual)
 {
     var store=LocalCaptureStore.OpenProtected(Path.Combine(root,"fixture-store"),CaptureDataProfile.DesktopTest);
     var record=store.Save([new LocalCaptureTarget(LocalCaptureTargetKind.Application,image){Context=snapshot}],DateTimeOffset.UtcNow);

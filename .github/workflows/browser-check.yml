@@ -29,6 +29,6 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
           $env:BRAVE_TEST_BINARY=(Get-ChildItem $folder -Filter brave.exe -Recurse -File | Select-Object -First 1).FullName
           if(!$env:BRAVE_TEST_BINARY) { throw 'Missing test browser' }
-          foreach ($browser in 'brave-native','brave','chromium','chrome','msedge','firefox') {
+          foreach ($browser in 'brave-native','brave','chrome-native','msedge-native','chromium-native','chromium','chrome','msedge','firefox') {
             dotnet run -c Release --no-build -- $browser
           }
