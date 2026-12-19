@@ -6,7 +6,9 @@ namespace SessionRecovery.Core;
 
 public sealed record WindowBox(int X, int Y, int Width, int Height, bool Maximized)
 {
-    internal bool Valid => Math.Abs((long)X) <= 200000 && Math.Abs((long)Y) <= 200000 &&
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? Desktop {get; init;}
+    internal bool Valid => Desktop!=Guid.Empty && Math.Abs((long)X) <= 200000 && Math.Abs((long)Y) <= 200000 &&
         Width is >= 48 and <= 32768 && Height is >= 32 and <= 32768;
     internal WindowBox Fit(int left, int top, int right, int bottom)
     {
@@ -76,6 +78,11 @@ internal static class WindowRecovery
         if (!saved.Valid || process.HasExited) return 2;
         nint window = process.MainWindowHandle;
         if (window == 0 || GetWindowThreadProcessId(window, out uint pid) == 0 || pid != (uint)process.Id) return 3;
+        if(saved.Desktop is { } desktop)
+        {
+            if(OperatingSystem.IsWindows()) VirtualDesktop.TryPlace(window,desktop);
+            saved=saved with {Desktop=null};
+        }
         var r = new Rect { Left = saved.X, Top = saved.Y, Right = saved.X + saved.Width, Bottom = saved.Y + saved.Height };
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfoW(MonitorFromRect(ref r, 2), ref info)) return 4;

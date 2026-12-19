@@ -40,10 +40,10 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 2 App'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 3 App'
     $data = Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{E90B6723-8CB9-40EC-A3CD-48893848E4B0}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A5321DD9-8F5E-44CB-8260-43D875EFCD93}_is1'
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Native',$null)
     }

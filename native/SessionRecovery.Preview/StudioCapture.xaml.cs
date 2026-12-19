@@ -195,6 +195,7 @@ public sealed partial class StudioCapture : UserControl
         if (!_ready) return;
 #if SESSION_RECOVERY_DESKTOP_TEST
         UpdateOrganizer();
+        RefreshThumbnails();
 #endif
         OpenRestore.IsEnabled = _phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
     }
@@ -348,7 +349,7 @@ public sealed partial class StudioCapture : UserControl
             : L($"Selected: {count.ToString(_culture)}", $"العناصر المحددة: {count.ToString(_culture)}")) +
             ExcludedSummary(_draft) +
             (_draft?.Limited == true ? L(" Some eligible items may be missing.", " قد لا تظهر بعض العناصر المؤهلة.") : "");
-        if(retry) Status.Text+=" [B10] Browser may lock its session. Save your work, exit the browser normally, then retry here. Only ordinary web pages are supported.";
+        if(retry) Status.Text+=" [B10] Select your browser and choose Read open tabs. Use regular windows only. Tabs switch briefly. Review addresses before restore. Hidden schemes default to HTTPS.";
     }
 
     private void Present(Phase phase)
@@ -382,6 +383,7 @@ public sealed partial class StudioCapture : UserControl
             : L("Local capture history", "سجل اللقطات المحلية");
         UpdateDesktopTestReport();
 #if SESSION_RECOVERY_DESKTOP_TEST
+        if(phase!=Phase.History) WindowStrip.Visibility=Visibility.Collapsed;
         UpdateDashboard();
 #endif
     }

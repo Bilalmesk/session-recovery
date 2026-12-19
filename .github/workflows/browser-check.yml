@@ -22,6 +22,13 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet build -c Release
           ./bin/Release/net10.0/playwright.ps1 install chromium firefox
-          foreach ($browser in 'chromium','chrome','msedge','firefox') {
+          $archive=Join-Path $env:RUNNER_TEMP 'BraveTest.zip'
+          Invoke-WebRequest 'https://github.com/brave/brave-browser/releases/download/v1.101.67/brave-v1.101.67-win32-x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ine '2de16e60f531ef9179bb465809e444cfc97047dd220ec19767303233d607d4d0') { throw 'Brave archive mismatch' }
+          $folder=Join-Path $env:RUNNER_TEMP 'BraveTest'
+          Expand-Archive -LiteralPath $archive -DestinationPath $folder
+          $env:BRAVE_TEST_BINARY=(Get-ChildItem $folder -Filter brave.exe -Recurse -File | Select-Object -First 1).FullName
+          if(!$env:BRAVE_TEST_BINARY) { throw 'Missing test browser' }
+          foreach ($browser in 'brave-native','brave','chrome-native','msedge-native','chromium-native','chromium','chrome','msedge','firefox') {
             dotnet run -c Release --no-build -- $browser
           }

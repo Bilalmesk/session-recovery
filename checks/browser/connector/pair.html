@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect live tabs · Session Recovery</title>
+<script src="pair.js" defer></script>
+</head><body><main>
+<h1>Connect live tabs</h1>
+<p>Open Automatic protection in Session Recovery Studio. Paste this extension ID into Live tabs and select Pair live tabs.</p>
+<p><label>Extension ID <input id="identifier" readonly size="36"></label></p>
+<p><label>Browser <select id="browser"><option value="brave.exe">Brave</option><option value="chrome.exe">Chrome</option><option value="msedge.exe">Edge</option><option value="chromium.exe">Chromium</option></select></label></p>
+<p>Studio can request regular web tabs on this computer for capture and restore. Private and internal pages are excluded. Query strings and fragments are removed. Use the toolbar icon to disconnect.</p>
+<button type="button" id="pair">Connect to Studio</button>
+<p id="state" role="status"></p>
+</main></body></html>

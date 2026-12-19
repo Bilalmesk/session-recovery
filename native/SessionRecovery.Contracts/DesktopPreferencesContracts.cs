@@ -4,6 +4,10 @@ internal static class DesktopPreferencesContracts
 {
     internal static void Run(string parent, Action<bool, string> check)
     {
+        byte[] text=System.Text.Encoding.UTF8.GetBytes(new string('x',8000));
+        var packed=LocalCaptureStore.Pack(text);
+        check(packed.Length<text.Length && LocalCaptureStore.Unpack(packed).SequenceEqual(text),"Compressed record round trip");
+        check(ReferenceEquals(LocalCaptureStore.Unpack(text),text),"Existing records remain readable");
         var drill = DesktopDrill.Probe(
             [new(LocalCaptureTargetKind.Folder, "A"), new(LocalCaptureTargetKind.Application, "B")],
             [new(LocalCaptureTargetKind.Folder, "a"), new(LocalCaptureTargetKind.Folder, "C")],

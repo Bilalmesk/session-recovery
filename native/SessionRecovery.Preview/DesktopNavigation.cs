@@ -1,4 +1,5 @@
 #if SESSION_RECOVERY_DESKTOP_TEST
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -95,8 +96,11 @@ public sealed partial class StudioCapture
         _editing=true;
         try
         {
-            var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),
-                Content=ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."),
+            var body=new StackPanel {Spacing=14};
+            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."));
+            body.Children.Add(new HyperlinkButton { Content="View public releases on GitHub", NavigateUri=new Uri("https://github.com/Bilalmesk/session-recovery/releases") });
+            body.Children.Add(ReportText("Check the release notes before installing. The public release may still be the earlier PowerShell edition."));
+            var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),Content=body,
                 CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
         }
@@ -113,10 +117,13 @@ public sealed partial class StudioCapture
             PageCancel.Click+=(_,_)=>EndPage();
             RetryTabs.Click+=async (_,_)=>{
                 if(_phase!=Phase.Review || _draft is not { } draft || _service==null) return;
-                RetryTabs.IsEnabled=false;
+                var selected=Choices.SelectedItems.OfType<CaptureChoiceRow>().Select(item=>item.Index).ToArray();
+                if(selected.Length==0) { Status.Text="Select a browser row before reading its tabs."; return; }
+                RetryTabs.IsEnabled=SaveSelection.IsEnabled=Choices.IsEnabled=false;
+                Status.Text="Checking selected regular browser windows. Tabs may switch briefly…";
                 try
                 {
-                    var next=await _service.RetryBrowserTabsAsync(draft,_windowToken);
+                    var next=await _service.RetryBrowserTabsAsync(draft,selected,_windowToken);
                     if(!ReferenceEquals(draft,_draft) || _phase!=Phase.Review) return;
                     _draft=next;
                     DisplayChoices(next);
@@ -126,7 +133,15 @@ public sealed partial class StudioCapture
                 }
                 catch(Exception ex) when(ex is not OutOfMemoryException)
                 { if(ReferenceEquals(draft,_draft)) Status.Text="Could not refresh tabs [B11]"; }
-                finally { RetryTabs.IsEnabled=true; }
+                finally
+                {
+                    RetryTabs.IsEnabled=true;
+                    if(_phase==Phase.Review)
+                    {
+                        Choices.IsEnabled=true;
+                        SaveSelection.IsEnabled=Choices.SelectedItems.Count!=0;
+                    }
+                }
             };
             AutoControl.Click+=EditProtection;
             SizeChanged+=(_,_)=>SizeDashboard();
@@ -174,6 +189,32 @@ public sealed partial class StudioCapture
             $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs" + (latest.Browsers>0 && latest.Tabs==0?" · Browser session only":"");
         Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
         UpdateClock();
+    }
+
+    private int _thumbnailRevision;
+    private async void RefreshThumbnails()
+    {
+        int revision=++_thumbnailRevision;
+        WindowStrip.Children.Clear();
+        WindowStrip.Visibility=Visibility.Collapsed;
+        if(_section!="Snapshots" || _phase!=Phase.History || _preferences?.Protection.Thumbnails!=true ||
+            History.SelectedItem is not CaptureHistoryRow {CanRestore:true,Digest:{ } digest} row) return;
+        try
+        {
+            var images=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).ReadWindowPreviews(row.Id,digest),_windowToken);
+            if(revision!=_thumbnailRevision || _section!="Snapshots" || _phase!=Phase.History || _windowToken.IsCancellationRequested) return;
+            foreach(var pixels in images)
+            {
+                var bitmap=new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(160,90);
+                using(var stream=bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+                bitmap.Invalidate();
+                var thumb=new Image { Source=bitmap,Width=128,Height=72 };
+                AutomationProperties.SetName(thumb,"Saved window preview");
+                WindowStrip.Children.Add(thumb);
+            }
+            if(images.Length>0) WindowStrip.Visibility=Visibility.Visible;
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { WindowStrip.Visibility=Visibility.Collapsed; }
     }
 
     private void SizeDashboard()

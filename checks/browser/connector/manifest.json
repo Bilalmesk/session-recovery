@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Session Recovery • Live Tabs",
+  "description": "Click to connect regular web tabs to Session Recovery on this computer. Click again to stop.",
+  "version": "1.0.0",
+  "permissions": [
+    "nativeMessaging",
+    "tabs"
+  ],
+  "incognito": "not_allowed",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Connect live tabs to Session Recovery"
+  },
+  "options_page": "pair.html"
+}

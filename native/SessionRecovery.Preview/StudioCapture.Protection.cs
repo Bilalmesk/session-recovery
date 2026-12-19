@@ -39,6 +39,7 @@ public sealed partial class StudioCapture
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
         Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
+        Utility("DesktopTabs",L("View saved tabs","عرض علامات التبويب"),ShowSavedTabs);
         Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
     }
 
@@ -266,6 +267,9 @@ public sealed partial class StudioCapture
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
             panel.Children.Add(pause);
+            var desktops=Option("VirtualDesktops","Remember virtual desktops with window positions and try to restore them",policy.VirtualDesktops);
+            var compression=Option("Compression","Compress new captures before protecting them for this account",policy.Compress);
+            var thumbnails=Option("Thumbnails","Include small window previews in manual captures. Selected non-browser windows may show sensitive content.",policy.Thumbnails);
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
@@ -273,6 +277,28 @@ public sealed partial class StudioCapture
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
             panel.Children.Insert(3,ReportText("Smart saves regular web tabs. Select the browser during capture. Private, extension and internal pages are excluded. Open the pages in a regular window and allow the browser to save its session before capturing."));
+            var connector=new StackPanel {Spacing=6};
+            connector.Children.Add(ReportText("Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
+            var code=new TextBox {PlaceholderText="Extension ID",MaxLength=32};
+            AutomationProperties.SetName(code,"Extension ID");
+            connector.Children.Add(code);
+            var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=8};
+            var pair=new Button {Content="Pair live tabs"};
+            var disconnect=new Button {Content="Remove pairing"};
+            row.Children.Add(pair);
+            row.Children.Add(disconnect);
+            connector.Children.Add(row);
+            var state=new TextBlock {TextWrapping=TextWrapping.Wrap};
+            connector.Children.Add(state);
+            pair.Click+=(_,_)=>{
+                try { LiveTabs.Pair(code.Text.Trim()); state.Text="Paired. Click the extension icon in a regular browser window to connect."; }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { state.Text="Check the ID. Remove a previous pairing before replacing it [B13]"; }
+            };
+            disconnect.Click+=(_,_)=>{
+                try { LiveTabs.Disconnect(); state.Text="Pairing removed. Turn off the extension in your browser."; }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { state.Text="Could not remove pairing [B14]"; }
+            };
+            panel.Children.Insert(4,connector);
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
@@ -301,6 +327,7 @@ public sealed partial class StudioCapture
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
                 CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
                 HibernateGuard = guard.IsChecked == true,
+                VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),

@@ -89,6 +89,53 @@ public sealed partial class StudioCapture
         }
     }
 
+    private async void ShowSavedTabs(object sender,RoutedEventArgs args)
+    {
+        if(_editing || !MayReviewDesktopReport || XamlRoot is not { } root) return;
+        if(History.SelectedItem is not CaptureHistoryRow {CanRestore:true,Digest:{ } digest} row)
+        {
+            Status.Text=L("Select a readable snapshot first.","اختر لقطة أولاً");
+            return;
+        }
+        _editing=true;
+        try
+        {
+            var snapshot=await Task.Run(()=>SessionRecovery.Core.LocalCaptureStore.OpenProfile(_profile).Read(row.Id,digest),_windowToken);
+            if(snapshot==null || !MayReviewDesktopReport || !ReferenceEquals(row,History.SelectedItem)) return;
+            var panel=new StackPanel {Spacing=12};
+            panel.Children.Add(ReportText(row.Title));
+            int count=0;
+            foreach(var app in snapshot.Targets)
+            {
+                if(app.Context is not { Browser:>0 } info) continue;
+                count++;
+                panel.Children.Add(new TextBlock {Text=System.IO.Path.GetFileNameWithoutExtension(app.Path),
+                    FontSize=20,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold});
+                if(info.Resources.Length==0)
+                {
+                    panel.Children.Add(ReportText("The browser manages this session. No individual addresses were saved."));
+                    continue;
+                }
+                foreach(var group in info.Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s=>s.Split('\t')).GroupBy(parts=>parts[0]))
+                {
+                    panel.Children.Add(new TextBlock {Text=$"Window {1+int.Parse(group.Key,System.Globalization.CultureInfo.InvariantCulture)} · {group.Count()} tabs",FontSize=16});
+                    int index=0;
+                    foreach(var tab in group)
+                        panel.Children.Add(new TextBlock {Text=$"{++index}.  {tab[1]}",TextWrapping=TextWrapping.Wrap,
+                            FlowDirection=FlowDirection.LeftToRight});
+                }
+            }
+            if(count==0) panel.Children.Add(ReportText("No browser was included in this snapshot."));
+            var page=new ContentDialog {XamlRoot=root,Title=L("Saved browser windows","نوافذ المتصفح"),Content=panel,
+                CloseButtonText=L("Close","إغلاق"),PrimaryButtonText=count==0?"":L("Review restore","مراجعة الاستعادة")};
+            if(await ShowPageAsync(page)==ContentDialogResult.Primary && ReferenceEquals(row,History.SelectedItem) && MayReviewDesktopReport)
+                OpenRestoreClicked(sender,args);
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException) {Status.Text="Could not read this browser session [B16]";}
+        finally { _editing=false; }
+    }
+
     private static KeyboardAccelerator EscapeFor(StudioCaptureRestore view)
     {
         var escape=new KeyboardAccelerator {Key=Windows.System.VirtualKey.Escape};

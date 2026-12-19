@@ -3,30 +3,61 @@ using SessionRecovery.Core;
 
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" || !OperatingSystem.IsWindows())
     return 2;
+if(LiveTabs.IsConnector(args)) { await LiveTabs.RunAsync(args[0]); return 0; }
 var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
+bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
+if(manual) channel=channel[..^7];
+bool brave=channel=="brave";
+var connector=Path.GetFullPath("connector");
+string extensionId="";
+if(brave && !manual)
+{
+    var fixture=Directory.CreateDirectory(Path.Combine(root,"connector")).FullName;
+    foreach(var file in Directory.GetFiles(connector)) File.Copy(file,Path.Combine(fixture,Path.GetFileName(file)));
+    connector=fixture;
+    var name=Path.Combine(fixture,"manifest.json");
+    var manifest=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(name))!;
+    using var key=System.Security.Cryptography.RSA.Create(2048);
+    var publicKey=key.ExportSubjectPublicKeyInfo();
+    manifest["key"]=Convert.ToBase64String(publicKey);
+    File.WriteAllText(name,manifest.ToJsonString());
+    extensionId=new string(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(publicKey))[..32].Select(ch=>(char)('a'+Convert.ToInt32(ch.ToString(),16))).ToArray());
+}
 bool firefox=channel=="firefox";
 var (exe,relative)=channel switch
 {
+    "brave" or "brave-native"=>("brave.exe",@"BraveSoftware\Brave-Browser\User Data"),
     "chrome"=>("chrome.exe",@"Google\Chrome\User Data"),
     "msedge"=>("msedge.exe",@"Microsoft\Edge\User Data"),
     "firefox"=>("firefox.exe",@"Mozilla\Firefox\Profiles\test.default"),
     "chromium"=>("chromium.exe",@"Chromium\User Data"),
     _=>throw new ArgumentException()
 };
-var image=Path.Combine(root,exe);
+var image=manual && brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY")!:Path.Combine(root,exe);
 var profile=Path.Combine(root,relative);
 Directory.CreateDirectory(profile);
 var examples = new[]{"https://example.org/one","https://example.org/two"};
 using var playwright = await Playwright.CreateAsync();
+if(manual && !brave)
+{
+    image=channel=="chromium"?playwright.Chromium.ExecutablePath:
+        new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86}
+            .Select(baseDir=>Path.Combine(Environment.GetFolderPath(baseDir),
+                channel=="chrome"?@"Google\Chrome\Application\chrome.exe":@"Microsoft\Edge\Application\msedge.exe"))
+            .First(File.Exists);
+}
 async Task<IBrowserContext> Start(string folder)
 {
     var engine=firefox?playwright.Firefox:playwright.Chromium;
     var browser = await engine.LaunchPersistentContextAsync(folder,new(){
-        Headless=false,Channel=channel is "chrome" or "msedge"?channel:null
+        Headless=false,
+        ExecutablePath=brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY"):null,
+        Args=brave && !manual?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
+        Channel=channel is "chrome" or "msedge"?channel:null
     });
-    await browser.RouteAsync("**/*",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
+    await browser.RouteAsync("https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
 }
 var started=DateTime.UtcNow;
@@ -35,7 +66,38 @@ await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    for(int i=0;i<(firefox?35:10);i++)
+    if(manual)
+    {
+        await Task.Delay(2000);
+        saved=await Task.Run(()=>NativeBrowserTabs.Read(image,[],true,default,Console.WriteLine));
+        Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
+        if(saved.Split('\n').Length!=2) return 9;
+        if(await Task.Run(()=>NativeBrowserTabs.Read(image,["example.org"],true,default))!="") return 10;
+        Console.WriteLine("Observed two open tabs and exclusion with no connector.");
+    }
+    else if(brave)
+    {
+        var pair=await before.NewPageAsync();
+        await pair.GotoAsync("chrome-extension://"+extensionId+"/pair.html");
+        if(await pair.Locator("#identifier").InputValueAsync()!=extensionId) return 6;
+        LiveTabs.Pair(extensionId);
+        try
+        {
+            await pair.Locator("#pair").ClickAsync();
+            for(int attempt=0;attempt<15;attempt++)
+            {
+                await Task.Delay(1000);
+                saved=LiveTabs.TryRead(image,[],true)??"";
+                if(saved.Split('\n').Length==2) break;
+            }
+            Console.WriteLine("Live connector state "+await pair.Locator("#state").TextContentAsync());
+            if(saved.Split('\n').Length!=2 || before.Pages.Count<2) return 7;
+            if(LiveTabs.TryRead(image,["example.org"],true)!="") return 8;
+            Console.WriteLine("Observed live Brave capture and site exclusion before browser exit.");
+        }
+        finally { LiveTabs.Disconnect(); }
+    }
+    else for(int i=0;i<(firefox?35:10);i++)
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
@@ -69,7 +131,14 @@ if(saved.Split('\n').Length!=2)
     Console.WriteLine("Observed two persisted tabs after normal exit.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
-var requests=BrowserProfiles.Requests(image,snapshot).ToArray();
+if(brave || manual)
+{
+    var store=LocalCaptureStore.OpenProtected(Path.Combine(root,"fixture-store"),CaptureDataProfile.DesktopTest);
+    var record=store.Save([new LocalCaptureTarget(LocalCaptureTargetKind.Application,image){Context=snapshot}],DateTimeOffset.UtcNow);
+    snapshot=store.Read(record.Id,record.SourceSha256)!.Targets.Single().Context!;
+    Console.WriteLine("Protected snapshot saved and read back.");
+}
+var requests=snapshot.Arguments(image);
 var groups=saved.Split('\n').Select(line=>line.Split('\t')).GroupBy(parts=>parts[0]).ToArray();
 if(!snapshot.Valid(image) || groups.Length!=requests.Length ||
     !groups.SelectMany(group=>group.Select(p=>p[1])).Order().SequenceEqual(examples.Order())) return 3;
@@ -81,7 +150,7 @@ for(int i=0;i<requests.Length;i++)
         !urls.SequenceEqual(groups[i].Select(p=>p[1]))) return 4;
     await using var after=await Start(Path.Combine(root,$"replay{i}"));
     foreach(var url in urls) await (await after.NewPageAsync()).GotoAsync(url);
-    if(!after.Pages.Skip(1).Select(p=>p.Url).SequenceEqual(urls)) return 5;
+    if(!after.Pages.TakeLast(urls.Length).Select(p=>p.Url).SequenceEqual(urls)) return 5;
 }
 Console.WriteLine($"Observed both restored pages across {groups.Length} window groups using native requests and Playwright navigation.");
 return 0;
