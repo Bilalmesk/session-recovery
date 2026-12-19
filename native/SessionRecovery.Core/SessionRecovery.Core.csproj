@@ -4,5 +4,6 @@
     <InternalsVisibleTo Include="SessionRecovery.Contracts" />
     <InternalsVisibleTo Include="SessionRecovery.Presentation" />
     <InternalsVisibleTo Include="SessionRecovery.Presentation.Tests" />
+    <InternalsVisibleTo Include="SessionRecovery.BrowserCheck" />
   </ItemGroup>
 </Project>
