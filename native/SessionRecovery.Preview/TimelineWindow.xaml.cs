@@ -65,7 +65,7 @@ public sealed partial class TimelineWindow : Window
         if (_docsImageDirectory is not null || _benchmark)
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
         Title = DesktopTestBuild.Active
-            ? Local("Session Recovery · Desktop Test", "استعادة الجلسة · اختبار سطح المكتب")
+            ? Local("Session Recovery Studio", "استوديو استعادة الجلسة")
             : Local("Session Recovery · Recovery Studio", "استعادة الجلسة · استوديو الاستعادة");
         StudioName.Text = Local("Recovery Studio", "استوديو الاستعادة");
         PreviewBadge.Text = Local("Sample workspace", "مساحة تجريبية");

@@ -36,7 +36,7 @@ internal static partial class HostedFinishSmoke
         foreach(var item in new[]{"Snapshots","Workspaces","Exclusions","Kit","Settings","Diagnostics","About","Protection","Restore"})
             Require(Find("DesktopNav"+item)!=null,"Missing sidebar destination.");
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Desktop Test Data", "Preferences", "preferences-0001.srp");
+            "Bilalmesk", "Session Recovery Studio Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
         var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
@@ -118,7 +118,7 @@ internal static partial class HostedFinishSmoke
         Click("SchedulePause");
         Until(app, "resumed", () => Find("SchedulePause")?.Current.Name == "Pause");
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Desktop Test Data", "Local Captures");
+            "Bilalmesk", "Session Recovery Studio Data", "Local Captures");
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < TimeSpan.FromSeconds(220) && Directory.GetFiles(records, "capture-*.srse").Length == 1)
         {

@@ -160,11 +160,11 @@ internal static partial class HostedFinishSmoke
         // parsing the .isl files. These are the runtime captions with the
         // accelerator removed, not the literal messages in Default/Arabic.isl.
         var next = arabic ? "التالي" : "Next";
-        var preview = desktop ? "Session Recovery Desktop Test" : "Session Recovery Preview";
+        var preview = desktop ? "Session Recovery Studio" : "Session Recovery Preview";
         var welcome = arabic ? $"مرحبا بكم في معالج تثبيت {preview}" : $"Welcome to the {preview} Setup Wizard";
         Click("welcome", welcome, next);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Studio 5 App" : "Session Recovery Preview");
+        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Studio 5.0" : "Session Recovery Preview");
         Until(process, "installation directory page", () =>
             FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
                 string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
@@ -173,7 +173,7 @@ internal static partial class HostedFinishSmoke
         var ready = arabic ? "جاهز للتثبيت" : "Ready to Install";
         Click("ready", ready, arabic ? "تثبيت" : "Install");
         var finish = arabic ? "إنهاء" : "Finish";
-        var choice = desktop ? "Launch Session Recovery Desktop Test" : arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
+        var choice = desktop ? "Launch Session Recovery Studio" : arabic ? "تشغيل معاينة استعادة الجلسة" : "Launch Session Recovery Preview";
         var finished = arabic ? $"إنهاء معالج تثبيت {preview}" : $"Completing the {preview} Setup Wizard";
         var preparing = arabic ? "التحضير للتثبيت" : "Preparing to Install";
         var cannotContinue = arabic ? "لا يمكن لبرنامج الإعداد المتابعة. يرجى الضغط على \"إلغاء\" للخروج." :
@@ -245,7 +245,7 @@ internal static partial class HostedFinishSmoke
     {
         if (desktop) RequireDesktopLab();
         var directory = desktop ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5 App") : HostedInstallScope.Require();
+            "Bilalmesk", "Session Recovery Studio 5.0") : HostedInstallScope.Require();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&

@@ -100,7 +100,7 @@ public sealed partial class StudioCapture
         var dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
-            Title = L("Desktop Test support report", "تقرير دعم نسخة الاختبار"),
+            Title = L("Studio support report", "تقرير دعم الاستوديو"),
             Content = new ScrollViewer
             {
                 Content = content, MaxHeight = 445,

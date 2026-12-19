@@ -16,7 +16,7 @@ internal static class DesktopTestSupportContracts
         var review = new DesktopTestSupportReview();
         check(review.TextForCopy(null) is null, "no support copy before an explicit preview");
         var first = review.Generate(valid, Windows, default)!;
-        check(first.Text.StartsWith("Session Recovery Desktop Test support report v1\n", StringComparison.Ordinal)
+        check(first.Text.StartsWith("Session Recovery Studio support report v1\n", StringComparison.Ordinal)
             && first.Text.Contains("App version: 2.5.3.0\n") && first.Text.Contains("Build revision: 0123456789ab\n")
             && !first.Text.Contains(Revision),
             "support version and shortened Git revision come from the same exact loaded assembly");

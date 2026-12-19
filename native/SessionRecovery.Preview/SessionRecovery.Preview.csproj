@@ -17,10 +17,11 @@
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
   <PropertyGroup Condition="'$(SessionRecoveryDesktopTest)' == 'true'">
+    <Version>5.0.0</Version>
     <AssemblyName>SessionRecovery.DesktopTest</AssemblyName>
     <RootNamespace>SessionRecovery.Preview</RootNamespace>
-    <AssemblyTitle>Session Recovery Desktop Test</AssemblyTitle>
-    <Product>Session Recovery Desktop Test</Product>
+    <AssemblyTitle>Session Recovery Studio</AssemblyTitle>
+    <Product>Session Recovery Studio</Product>
     <ApplicationManifest>desktop-test.manifest</ApplicationManifest>
     <DefineConstants>$(DefineConstants);SESSION_RECOVERY_DESKTOP_TEST</DefineConstants>
   </PropertyGroup>

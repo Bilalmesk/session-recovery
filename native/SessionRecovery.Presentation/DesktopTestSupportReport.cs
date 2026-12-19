@@ -117,7 +117,7 @@ public sealed class DesktopTestSupportReview
         // the shortened Source Link revision confirmed on the loaded assembly.
         // This input has no app receipt/attempt carrier or arbitrary user text.
         _current = new(string.Join("\n",
-            "Session Recovery Desktop Test support report v1",
+            "Session Recovery Studio support report v1",
             $"App version: {identity.Version}",
             $"Build revision: {identity.Revision}",
             $"Windows build: {windows}",
