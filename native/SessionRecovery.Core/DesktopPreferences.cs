@@ -8,6 +8,9 @@ public sealed record DesktopAnnotation(bool Pinned, string Workspace, string Not
 public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<string, DesktopAnnotation> Items)
 {
     public DesktopProtection Protection { get; init; } = new();
+    public int Palette { get; init; }
+    public int Language { get; init; }
+    public string[] SleepKeys { get; init; } = [];
     public string? UndoKey { get; init; }
     public string[] Exclusions { get; init; } = [];
     public static DesktopPreferences Fresh() => new(0, 0, new());
@@ -28,6 +31,8 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
 
     internal void Validate()
     {
+        if (Palette is < 0 or > 14 || Language is < 0 or > 9 || SleepKeys is not {Length: <= 3} ||
+            SleepKeys.Any(key=>key is not {Length:97})) throw new InvalidDataException();
         if (Protection is null || !Protection.Valid || UndoKey is not null &&
             (UndoKey.Length != 97 || UndoKey[32] != '-' || !Guid.TryParseExact(UndoKey[..32], "N", out var undo) ||
             !UndoKey[33..].All(char.IsAsciiHexDigit) || Key(undo, UndoKey[33..]) != UndoKey))
@@ -43,7 +48,7 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
         {
             if (key.Length != 97 || key[32] != '-' || !Guid.TryParseExact(key[..32], "N", out var id) ||
                 id == Guid.Empty || !key[33..].All(char.IsAsciiHexDigit) || Key(id, key[33..]) != key ||
-                item is null || !Valid(item.Workspace, 64) || !Valid(item.Note, 240) ||
+                item is null || !Valid(item.Workspace, 64) || !Valid(item.Note, 500) ||
                 (item.Workspace.Length != 0 && !names.Add(item.Workspace)))
                 throw new InvalidDataException();
         }

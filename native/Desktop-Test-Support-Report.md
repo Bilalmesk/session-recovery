@@ -16,7 +16,7 @@ and the older app do not expose the support report.
 The report uses a versioned text format: the loaded Desktop Test build's
 numeric version and, when its matching SDK stamp is available, a short Git
 revision; the Windows build and numeric .NET version; allowlisted CPU
-architecture labels; and your choices for this report. The two latest stage lines reflect the in-memory capture and restore controls in the current window. They can describe different trials. They reset with a fresh window. They do not verify Setup, uninstall or the appearance of a restored window.
+architecture labels; and your choices for this report. The two latest stage lines reflect the in-memory capture and restore controls in the current window. They can describe different trials. They reset with a fresh window. The restore stage distinguishes an acknowledged request from an observed window in the directly launched process. It cannot verify the contents of a document, Setup or uninstall.
 
 | Code | Observed stage |
 |---|---|
@@ -33,8 +33,7 @@ the app does not clear or recall an earlier explicit copy.
 
 Selecting **Confirmed** means you reported seeing and accepting a restore
 prompt, not that the app dispatched or completed a restore. A visible result
-also remains your observation. There is no bound restore attempt or receipt
-admitted into this version, so those lines remain **unknown**. No counts,
+also remains your observation. Local Diagnostics may show separate restore receipts by item number. The copyable report never imports those records. Leave user observations **unknown** when uncertain. No counts,
 paths or confirmations are inferred from previously opened snapshots. The
 report is for support, not proof of installed or restore behavior.
 

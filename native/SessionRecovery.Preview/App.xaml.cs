@@ -21,6 +21,47 @@ public partial class App : Application
         SyntheticStartupDiagnostics.Mark("application XAML ready");
     }
 
+#if SESSION_RECOVERY_DESKTOP_TEST
+    private Microsoft.Windows.AppLifecycle.AppInstance? _instance;
+    private bool ClaimStudio()
+    {
+        try
+        {
+            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.DesktopTest");
+            if (!_instance.IsCurrent)
+            {
+                RedirectStudio(_instance);
+                return false;
+            }
+            var queue=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            _instance.Activated+=(_,_)=>queue.TryEnqueue(()=>
+            {
+                if (_window is not { } window) return;
+                window.AppWindow.Show();
+                if(window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter &&
+                    presenter.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) presenter.Restore();
+                window.Activate();
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The per-profile writer locks still protect data if activation is unavailable.
+        }
+        return true;
+    }
+
+    private async void RedirectStudio(Microsoft.Windows.AppLifecycle.AppInstance target)
+    {
+        try
+        {
+            var activation=Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            await target.RedirectActivationToAsync(activation);
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { }
+        finally { Exit(); }
+    }
+#endif
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         // Do not reinterpret a stale task, a file, or a synthetic fixture as
@@ -30,6 +71,9 @@ public partial class App : Application
             Exit();
             return;
         }
+#if SESSION_RECOVERY_DESKTOP_TEST
+        if (DesktopTestBuild.Active && !ClaimStudio()) return;
+#endif
         // The preview keeps its existing synthetic behaviors.
         SyntheticStartupDiagnostics.Mark("making timeline window");
         _window = new TimelineWindow();

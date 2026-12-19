@@ -1,0 +1,151 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace SessionRecovery.Core;
+
+internal static class BrowserProfiles
+{
+    private static readonly Dictionary<string,string> Roots = new()
+    {
+        ["chrome.exe"]=@"Google\Chrome\User Data", ["msedge.exe"]=@"Microsoft\Edge\User Data",
+        ["brave.exe"]=@"BraveSoftware\Brave-Browser\User Data", ["vivaldi.exe"]=@"Vivaldi\User Data",
+        ["chromium.exe"]=@"Chromium\User Data", ["opera.exe"]=@"Opera Software\Opera Stable",
+        ["opera_gx.exe"]=@"Opera Software\Opera GX Stable", ["firefox.exe"]=@"Mozilla\Firefox\Profiles"
+    };
+    internal static string Leaf(string path) => path[(path.LastIndexOf('\\')+1)..].ToLowerInvariant();
+    internal static bool Supported(string path) => Roots.ContainsKey(Leaf(path));
+    internal static bool ValidRule(string rule)
+    {
+        if(rule.StartsWith("https://",StringComparison.OrdinalIgnoreCase) || rule.StartsWith("http://",StringComparison.OrdinalIgnoreCase))
+            return BrowserSessionUrl.TryProject(rule,out var clean) && clean==rule;
+        return rule.All(c=>char.IsAsciiLetterOrDigit(c) || c is '.' or '-') && Uri.CheckHostName(rule)==UriHostNameType.Dns;
+    }
+
+    internal static bool Excluded(string url, string[] rules)
+    {
+        if (!BrowserSessionUrl.TryProject(url,out var clean) || clean != url) return true;
+        string host = new Uri(url).IdnHost;
+        return rules.Any(site => site.Contains('/') ? url.Equals(site,StringComparison.Ordinal) :
+            host.Equals(site,StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("."+site,StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool Running(string image)
+    {
+        using var me = Process.GetCurrentProcess();
+        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(image));
+        try
+        {
+            foreach (var process in processes)
+                try
+                {
+                    if (!process.HasExited && process.SessionId == me.SessionId && process.MainWindowHandle != 0 &&
+                        string.Equals(process.MainModule?.FileName,image,StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            return false;
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+    }
+
+    internal static byte[] ReadBounded(string file, int limit = 4194304)
+    {
+        LocalCapturePath.CheckOrdinaryPath(file,false);
+        using var input = new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete);
+        if (input.Length <= 0 || input.Length > limit) throw new InvalidDataException();
+        byte[] data = new byte[(int)input.Length];
+        input.ReadExactly(data);
+        if (input.Length != data.Length) throw new InvalidDataException();
+        return data;
+    }
+
+    private static IEnumerable<string> Sessions(string image)
+    {
+        string leaf = Leaf(image);
+        bool firefox = leaf == "firefox.exe", opera = leaf.StartsWith("opera",StringComparison.Ordinal);
+        string relative = Roots[leaf];
+        if (leaf == "chrome.exe" && image.Contains(@"\Chromium\",StringComparison.OrdinalIgnoreCase)) relative = Roots["chromium.exe"];
+        if (opera && image.Contains("Opera GX",StringComparison.OrdinalIgnoreCase)) relative = Roots["opera_gx.exe"];
+        var root = Path.Combine(Environment.GetFolderPath(firefox || opera ? Environment.SpecialFolder.ApplicationData :
+            Environment.SpecialFolder.LocalApplicationData),relative);
+        LocalCapturePath.CheckOrdinaryPath(root,false);
+        var profiles = opera ? new[]{root,Path.Combine(root,"Default")} : Directory.EnumerateDirectories(root).Take(256)
+            .Where(path => firefox || Path.GetFileName(path) == "Default" ||
+                Path.GetFileName(path).StartsWith("Profile ",StringComparison.Ordinal)).Take(12).ToArray();
+        foreach (var profile in profiles)
+        {
+            if (firefox)
+            {
+                yield return Path.Combine(profile,"sessionstore-backups","recovery.jsonlz4");
+                continue;
+            }
+            var folder = Path.Combine(profile,"Sessions");
+            if (!Directory.Exists(folder)) continue;
+            LocalCapturePath.CheckOrdinaryPath(folder,false);
+            var file = Directory.EnumerateFiles(folder,"Session_*").Take(32)
+                .Where(path => long.TryParse(Path.GetFileName(path)[8..],out _))
+                .OrderByDescending(path => Path.GetFileName(path),StringComparer.Ordinal).FirstOrDefault();
+            if (file != null) yield return file;
+        }
+    }
+
+    internal static string Capture(string image, string[] blocked,bool deduplicate=true)
+    {
+        var groups = new Dictionary<(int,int),int>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var output = new StringBuilder();
+        int count=0;
+        int index = 0;
+        try
+        {
+            foreach (var file in Sessions(image))
+            {
+                index++;
+                try
+                {
+                    bool firefox = Leaf(image) == "firefox.exe";
+                    var bytes = ReadBounded(file,firefox ? FirefoxSessionReader.MaxFileBytes : ChromiumSessionReader.MaxFileBytes);
+                    var result = firefox ? FirefoxSessionReader.Read(bytes) :
+                        ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService);
+                    if (result.Status != BrowserSessionReadStatus.Parsed) continue;
+                    foreach (var tab in result.Tabs)
+                    {
+                        if (Excluded(tab.Url,blocked) || deduplicate && !seen.Add(tab.Url)) continue;
+                        var key = (index,tab.WindowOrdinal);
+                        if (!groups.ContainsKey(key)) groups[key] = groups.Count;
+                        if (groups[key] >= 20 || ++count > 150 || output.Length + tab.Url.Length > 20000)
+                            return output.ToString().TrimEnd('\n');
+                        output.Append(FormattableString.Invariant($"{groups[key]}\t{tab.Url}\n"));
+                    }
+                }
+                catch (Exception e) when (e is not OutOfMemoryException) { }
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
+        return output.ToString().TrimEnd('\n');
+    }
+
+    internal static IEnumerable<string[]> Requests(string image, AppContextData details)
+    {
+        bool running = Running(image), firefox = Leaf(image) == "firefox.exe";
+        if (details.Browser == 3 || details.Browser == 1 && details.Resources.Length == 0)
+        {
+            if (!running) yield return new[]{firefox ? "-restore" : "--restore-last-session"};
+            yield break;
+        }
+        var existing = running ? Capture(image,[]).Split('\n',StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t')[1]).ToHashSet(StringComparer.Ordinal) : new HashSet<string>();
+        foreach (var group in details.Lines.Select(line => line.Split('\t')).GroupBy(parts => parts[0]))
+        {
+            var urls = group.Select(item => item[1]).Where(url=>details.KeepDuplicates ? !existing.Contains(url) : existing.Add(url)).ToArray();
+            if (urls.Length == 0) continue;
+            var args = new List<string> { firefox ? "-new-window" : "--new-window" };
+            foreach (var url in urls)
+            {
+                if (firefox && args.Count > 1) args.Add("-new-tab");
+                args.Add(url);
+            }
+            yield return args.ToArray();
+        }
+    }
+}

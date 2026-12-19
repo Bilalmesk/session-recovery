@@ -30,15 +30,21 @@ public sealed partial class StudioCapture
     private void ConfigureProtection(StackPanel actions, Button support)
     {
         _utilities = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        actions.Children.Insert(1, _utilities);
+        actions.Children.Insert(1, new ScrollViewer { Content=_utilities,
+            HorizontalScrollMode=ScrollMode.Enabled, VerticalScrollMode=ScrollMode.Disabled,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto, VerticalScrollBarVisibility=ScrollBarVisibility.Disabled });
         _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
+        Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
+        Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
+        Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
     }
 
     internal void ConnectProtection(Window window)
     {
+        _ownerWindow = window;
         if (_tray is not null) return;
         try
         {
@@ -47,8 +53,16 @@ public sealed partial class StudioCapture
                 if (choice == 4 && !IsWriting && !_editing && !_protecting && _phase == Phase.History) window.Close();
                 if (choice == 2 && MayReviewDesktopReport && !_editing && _desktopSupportDialog is null)
                     CaptureClicked(this, null!);
+                if (choice == 7 && MayReviewDesktopReport && !_editing && _view != null && _filter != null)
+                {
+                    _filter.Text="";
+                    _view.SelectedIndex=2;
+                    _view.Focus(FocusState.Programmatic);
+                }
+                if (choice == 8 && MayReviewDesktopReport && !_editing) UndoClicked(this,null!);
                 if (choice == 3) TogglePause();
-                if (choice == 5 && _preferences?.Protection.Changes == true) _ = SaveBackgroundAsync();
+                if (choice == 5 && _preferences?.Protection.HibernateGuard == true) _ = HibernateAsync(false);
+                if (choice == 6) _ = HibernateAsync(true);
             }, () => _preferences?.Protection.Paused(DateTimeOffset.UtcNow) == true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _tray = null; }
@@ -81,6 +95,7 @@ public sealed partial class StudioCapture
             }
         }
         _ = WatchProtectionAsync(_windowToken);
+        if (_preferences?.Protection.CrashPrompt == true) _ = OfferRecoveryAsync(_windowToken);
     }
 
     private async Task WatchProtectionAsync(CancellationToken token)
@@ -217,6 +232,10 @@ public sealed partial class StudioCapture
                 L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
             var startup = Option("ProtectionStartup", L("Open Studio at sign-in for review", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
             var offer = Option("ProtectionOffer", L("Select the latest readable capture on opening", "حدد أحدث لقطة قابلة للقراءة"), policy.OfferLatest);
+            var crash = Option("ProtectionCrash",L("Offer review after an unexpected restart", "مراجعة بعد إعادة التشغيل غير المتوقعة"),policy.CrashPrompt);
+            var age = ProtectionChoice(L("Maximum age (hours)", "أقصى عمر بالساعات"), "6","24","72","168");
+            age.SelectedIndex=Array.IndexOf(new[]{6,24,72,168},policy.MaxAgeHours);
+            panel.Children.Add(age);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
             var active = Option("ProtectionActive", L("Automatically save all eligible apps and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
@@ -228,7 +247,20 @@ public sealed partial class StudioCapture
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
             panel.Children.Add(pause);
+            var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
+            var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
+            var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
+            var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
+            browser.SelectedIndex = policy.Browser;
+            panel.Children.Add(browser);
+            var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
+            var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
+                Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
+            panel.Children.Add(blocked);
+            panel.Children.Add(ReportText(L("Smart and Captured read supported regular browser session files for running browsers. Queries and fragments are removed. Native delegates to the browser and cannot use site rules. Saved file and tab lists can be stale.",
+                "تُقرأ الجلسات العادية للمتصفحات قيد التشغيل. قد تكون بيانات الملفات والصفحات قديمة.")));
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
+            var guard = Option("HibernateGuard", L("Save and pin a checkpoint before hibernating", "حفظ نقطة قبل الإسبات وتثبيتها"),policy.HibernateGuard);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
             var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
             keep.SelectedIndex = Array.IndexOf(Limits, policy.Keep);
@@ -244,6 +276,11 @@ public sealed partial class StudioCapture
             {
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
+                CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
+                HibernateGuard = guard.IsChecked == true,
+                Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
+                Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Archive = archive.IsChecked == true, Keep = Limits[keep.SelectedIndex], BeforeRestore = safety.IsChecked == true,
                 PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
                     2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }

@@ -1,6 +1,6 @@
 # Session Recovery · Windows 10 x64 acceptance checklist
 
-Use this for a feature-complete candidate with a separately supplied SHA-256. It lists expected results. It does not certify a build. The source-only Desktop Test implements a subset. Treat any missing control as a gap. Do not use a production interruption, force a shutdown, or risk unsaved work.
+Use this for a feature-complete candidate with a separately supplied SHA-256. It lists expected results. It does not certify a build. Use the exact installer supplied for testing. The application is named **Session Recovery Desktop Test** so that it can coexist with the older installation. No data migration is expected. Treat a missing control as a gap. Do not use a production interruption, force a shutdown, or risk unsaved work.
 
 | # | Action | Expected result |
 |---|---|---|
@@ -20,5 +20,15 @@ Use this for a feature-complete candidate with a separately supplied SHA-256. It
 | 14 | In capture history open Support report, generate, change one choice, regenerate, and optionally copy. | No copy occurs on opening or generating. Changing a choice retires the old preview. Only Copy writes the visible report. It contains bounded build, stage, code and outcome fields without identifying information. |
 | 15 | Close the app and uninstall. Reinstall the same verified file and check Run on Finish. | Installed binaries and registration are removed. Captures, settings and unrelated files persist. Checked Finish opens one installed app and displays retained history. |
 | 16 | Owner recovery trial, when ready, using only disposable work and a normal restart with the relevant logon prompt mode. | An eligible pre-logon checkpoint is available for review. No unapproved replay. Record only which stages worked and what visibly returned. A normal restart does not prove power-loss recovery. |
+
+### Reproducible trials
+
+17. **Selective restore**. In review enter `*.exe;Work*` in Include and `*private*` in Except, then choose **Select matches**. Matching apps and folders should be checked, with exclusions taking priority. Confirm that no application opens until you review the exact list and explicitly consent.
+18. **Compare**. Save two captures with one extra folder in the second. Choose the first in From and the second in To. Expect one addition. Reverse them and expect one removal. Neither action should open the folder.
+19. **History and undo**. Enable the safety checkpoint in Protection. Leave a second disposable app open before restoring the first. Review the outcome in Diagnostics. A requested app and an observed window are different results. Review undo and cancel. The second app should remain untouched.
+20. **Browser privacy**. With disposable tabs, exclude one domain and a separate exact address, then choose Captured mode. Review the saved list. Excluded entries, queries and fragments should be absent. Repeat with and without repeated tabs enabled. Native mode delegates to the browser, so it should reject active site rules.
+21. **Playback**. Use a disposable file in VLC with its automatic resume setting enabled and a known saved position. Test two intervals during playback and two while paused. The estimate should advance during playback and hold during pause. An unknown position should stay unknown. Record any drift.
+22. **Recovery Kit**. Use a new test password of 12 or more characters. Preview import, cancel, try a wrong password and finally import the valid file. Expect no changes on cancellation or failure and no replacement of existing captures. Keep exported files private.
+23. **Sign-in and power**. Save all work first. If testing hibernation, enable the option, choose it from the tray and cancel. There should be no sleep request. Only when ready, accept the action with disposable apps open. Expect a verified pinned checkpoint on resume. Leave actual sleep and restart trials marked unrun until observed.
 
 Use **not run**, **passed**, **failed** or **uncertain** for each row. For a failed stage, share only an allowlisted code and what was observed. Never paste raw logs, screenshots, paths, titles, links or snapshot content.

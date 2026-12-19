@@ -69,10 +69,17 @@ public sealed partial class StudioCaptureRestore : UserControl
                 Present();
                 return;
             }
-            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, Kind(item.Kind), item.Path))
+            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (DesktopTestBuild.Active ? $"{index+1} · " : "") + (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + ContextLabel(item.Context), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
             LastRestoreStage = RestoreProgress.Choosing;
+            Comparison.Text = string.Join(" · ", saved.EnvironmentInfo?.CompareHere() ?? []);
+            IncludePattern.Text = ExcludePattern.Text = "";
+            IncludePattern.PlaceholderText = L("Include · *.exe;Work*", "تضمين · *.exe;Work*");
+            ExcludePattern.PlaceholderText = L("Except · *private*", "استثناء · *private*");
+            AutomationProperties.SetName(IncludePattern, IncludePattern.PlaceholderText);
+            AutomationProperties.SetName(ExcludePattern, ExcludePattern.PlaceholderText);
+            ApplyPatterns.Content = L("Select matches","تحديد المطابقات");
             RestoreChoices.ItemsSource = rows;
             Present();
             RestoreStatus.Text = ChoosingStatus();
@@ -108,6 +115,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         _mayOpen = false;
         _omitted = false;
         RestoreConsentCheck.IsChecked = false;
+        Comparison.Text = "";
         RestoreChoices.ItemsSource = null;
         RestoreExactItems.ItemsSource = null;
         RestoreStatus.Text = "";
@@ -174,8 +182,8 @@ public sealed partial class StudioCaptureRestore : UserControl
             ShowExactItems(plan, prior);
             Present();
             RestoreStatus.Text = _mayOpen
-                ? L("Check these exact locations. Windows will be asked to open only these items, without reopening documents or moving windows.",
-                    "تحقّق من هذه المواقع بالضبط. سيُطلب من ويندوز فتح هذه العناصر فقط، دون إعادة فتح المستندات أو نقل النوافذ.")
+                ? L("Review every item below. Open only trusted files, projects and pages. Listed window positions may be restored.",
+                    "راجع كل العناصر. افتح الملفات والمشاريع والصفحات الموثوقة فقط. قد تتم استعادة مواضع النوافذ.")
                 : L("An item was already requested or its previous outcome is unclear. Check it yourself or change the selection.",
                     "طُلب فتح عنصر من قبل أو أن نتيجته السابقة غير واضحة. تحقّق منه بنفسك أو غيّر الاختيار.");
             // A second Enter after clicking Review acts on Back, never Open.
@@ -220,6 +228,17 @@ public sealed partial class StudioCaptureRestore : UserControl
                 var evidence = observe
                     ? await plan.ExecuteAndObserveAsync(ticket, work.Token).ConfigureAwait(false)
                     : new WindowObservation(plan.Execute(ticket, work.Token), 0, null);
+                if (observe)
+                {
+                    string? undo = null;
+                    try
+                    {
+                        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+                        if (prefs.Protection.BeforeRestore) undo = prefs.UndoKey;
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { }
+                    LocalCaptureStore.SaveOutcome(plan.SnapshotIdForReview,evidence,undo);
+                }
                 return (evidence.Result, Prior: plan.ReadPriorOutcomes(), evidence.Applications, evidence.Observed);
             });
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
@@ -237,6 +256,8 @@ public sealed partial class StudioCaptureRestore : UserControl
             RestoreStatus.Text = completed.Result.Status == ApprovedRestoreStatus.NotApproved
                 ? L("Could not verify the undo checkpoint. Nothing was opened [U02].", "تعذر التحقق من نقطة التراجع. لم يفتح شيء [U02].")
                 : OpenResult(completed.Result);
+            if (completed.Result.AlreadyOpen > 0)
+                RestoreStatus.Text += L($" Already open: {completed.Result.AlreadyOpen}.", $" مفتوح بالفعل: {completed.Result.AlreadyOpen}.");
             if (completed.Observed is int count)
             {
                 int total = completed.Applications;
@@ -246,6 +267,10 @@ public sealed partial class StudioCaptureRestore : UserControl
                     $"Windows acknowledged {completed.Result.AcknowledgedRequests} requests. App windows observed: {count}/{total}. Files and folders unverified.",
                     $"أكّد ويندوز استلام {completed.Result.AcknowledgedRequests} من الطلبات. نوافذ التطبيقات المرصودة: {count}/{total}. لم يتم التحقق من الملفات والمجلدات.");
             }
+            if (completed.Result.LayoutStatus>0)
+                RestoreStatus.Text+=completed.Result.LayoutStatus==1 ? L(" Layout verified [L01]"," تم التحقق من التخطيط [L01]") :
+                    completed.Result.LayoutStatus==10 ? L(" Layout fitted to display [L10]"," تم ضبط التخطيط [L10]") :
+                    FormattableString.Invariant($" Layout unverified [L{completed.Result.LayoutStatus:D2}]");
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
         catch (Exception error) when (IsLocalError(error) || error is OperationCanceledException)
@@ -309,17 +334,29 @@ public sealed partial class StudioCaptureRestore : UserControl
         RestoreStatus.Text = ChoosingStatus();
     }
 
+    private static string ContextLabel(AppContextData? details) => details?.Review is { Length: > 0 } text ? "\n" + text : "";
+
     private void ShowExactItems(ApprovedRestorePlan plan, IReadOnlyDictionary<int, PriorRestoreOutcome> prior,
         bool showUnrequested = false) =>
         RestoreExactItems.ItemsSource = plan.Targets.Select(item => new LocalRestoreRow(item.Index,
-            Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
+            (DesktopTestBuild.Active ? $"{item.Index+1} · " : "") + Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
             ((prior.TryGetValue(item.Index, out var evidence) ? evidence : PriorRestoreOutcome.Unknown) switch
             {
                 PriorRestoreOutcome.RequestAcknowledged => " · " + L("Request acknowledged", "تم تأكيد استلام الطلب"),
                 PriorRestoreOutcome.Unknown => " · " + L("Outcome unclear", "النتيجة غير واضحة"),
                 _ when showUnrequested => " · " + L("Not requested", "لم يُطلب الفتح"),
                 _ => ""
-            }), item.Path)).ToArray();
+            }) + ContextLabel(item.Context), item.Path)).ToArray();
+
+    private void ApplyPatternsClicked(object sender, RoutedEventArgs args)
+    {
+        if (!_entered || _reading || _consent.Stage != LocalRestoreStage.Choosing || !DesktopTestBuild.Active) return;
+        var found = RestoreChoices.Items.OfType<LocalRestoreRow>().Where(row =>
+            RestoreSelection.Matches(row.Path, IncludePattern.Text, ExcludePattern.Text)).ToArray();
+        RestoreChoices.SelectedItems.Clear();
+        foreach (var item in found) RestoreChoices.SelectedItems.Add(item);
+        RestoreStatus.Text = ChoosingStatus();
+    }
 
     private void Present()
     {
@@ -332,6 +369,10 @@ public sealed partial class StudioCaptureRestore : UserControl
             LocalRestoreStage.Opening => L("Requesting Windows to open items", "طلب فتح العناصر من ويندوز"),
             _ => L("Restore request results", "نتائج طلب الاستعادة")
         };
+        PatternBar.Visibility = DesktopTestBuild.Active && !_reading && stage == LocalRestoreStage.Choosing
+            ? Visibility.Visible : Visibility.Collapsed;
+        Comparison.Visibility = PatternBar.Visibility == Visibility.Visible && Comparison.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         RestoreChoices.Visibility = stage is LocalRestoreStage.Choosing or LocalRestoreStage.Reviewing
             ? Visibility.Visible : Visibility.Collapsed;
         RestoreChoices.IsEnabled = stage == LocalRestoreStage.Choosing && !_reading;
@@ -436,7 +477,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
     private static bool IsLocalError(Exception e) => e is InvalidDataException or TimeoutException or IOException or UnauthorizedAccessException or ArgumentException
         or InvalidOperationException or CryptographicException or PlatformNotSupportedException;
-    private string L(string english, string arabic) => _culture.TwoLetterISOLanguageName == "ar" ? arabic : english;
+    private string L(string english, string arabic) => NativeLanguage.Label(_culture,english,arabic);
     private string Kind(LocalCaptureTargetKind kind) =>
         kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد");
     private static void SetButton(Button button, string text)

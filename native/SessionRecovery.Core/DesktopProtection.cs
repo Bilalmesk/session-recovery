@@ -2,9 +2,18 @@ namespace SessionRecovery.Core;
 
 public sealed record DesktopProtection
 {
+    public bool Layout { get; init; } = true;
+    public bool Documents { get; init; }
+    public bool Unsaved { get; init; } = true;
+    public bool DeduplicateTabs { get; init; } = true;
+    public int Browser { get; init; }
+    public string[] BlockedSites { get; init; } = [];
     public bool Enabled { get; init; }
+    public bool HibernateGuard { get; init; }
     public bool Changes { get; init; } = true;
     public bool Tray { get; init; }
+    public bool CrashPrompt { get; init; }
+    public int MaxAgeHours { get; init; } = 24;
     public bool OfferLatest { get; init; } = true;
     public int Minutes { get; init; } = 3;
     public DateTimeOffset? PauseUntil { get; init; }
@@ -12,7 +21,10 @@ public sealed record DesktopProtection
     public int Keep { get; init; } = 48;
     public bool BeforeRestore { get; init; }
     public bool Paused(DateTimeOffset now) => PauseUntil is { } until && until > now;
-    internal bool Valid => Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+    internal bool Valid => Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
+        BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
+            BrowserProfiles.ValidRule(host)) &&
+        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 
@@ -80,7 +92,7 @@ public sealed partial class LocalCaptureStore
             records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture());
     }
 
-    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token)
+    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false)
     {
         var store = OpenProfile(CaptureDataProfile.DesktopTest);
         using var held = store.CreateCheckpointWriteLease().TryAcquire(token);
@@ -89,13 +101,26 @@ public sealed partial class LocalCaptureStore
         var prefs = settings.Read();
         var policy = prefs.Protection;
         var now = DateTimeOffset.UtcNow;
-        if ((safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
+        if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
             return CheckpointResult.Blocked;
         var service = LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest);
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);
         if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
         if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture())
             return CheckpointResult.Blocked;
+        if (hibernate)
+        {
+            var checkpoint = store.Save(current.Targets,now,token);
+            if (store.Read(checkpoint.Id,checkpoint.SourceSha256) == null) return CheckpointResult.Unknown;
+            string key = DesktopPreferences.Key(checkpoint.Id,checkpoint.SourceSha256);
+            var next = prefs.Edit(prefs.Theme,key,new DesktopAnnotation(true,"","Hibernate checkpoint"));
+            var automatic = new[]{key}.Concat(prefs.SleepKeys).Distinct().ToArray();
+            foreach (var previous in automatic.Skip(3))
+                if (next.Items.GetValueOrDefault(previous) == new DesktopAnnotation(true,"","Hibernate checkpoint"))
+                    next.Items.Remove(previous);
+            settings.Write(next with {SleepKeys=automatic.Take(3).ToArray()});
+            return CheckpointResult.Saved;
+        }
         if (safety)
         {
             var saved = store.Save(current.Targets, now, token);

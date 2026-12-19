@@ -43,7 +43,10 @@ internal sealed class DesktopPeriodicWriter(LocalCaptureService service, LocalCa
 {
     internal static LocalCaptureTarget[] ActiveSelection(IEnumerable<LocalCaptureTarget> scope,
         IReadOnlyList<LocalCaptureTarget> observed) =>
-        scope.Where(target => observed.Contains(target)).Distinct().ToArray();
+        scope.Select(target => observed.FirstOrDefault(entry =>
+            target.Path == entry.Path && entry.Kind == target.Kind &&
+            target.Context?.Resources == entry.Context?.Resources && target.Context?.Browser == entry.Context?.Browser))
+            .OfType<LocalCaptureTarget>().Distinct().ToArray();
 
     public async ValueTask<CheckpointResult> WriteAsync(CheckpointReason reason, CancellationToken token)
     {

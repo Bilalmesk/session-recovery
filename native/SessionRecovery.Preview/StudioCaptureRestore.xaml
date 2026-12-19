@@ -9,6 +9,13 @@
                        AutomationProperties.HeadingLevel="Level2" />
             <TextBlock x:Name="RestoreStatus" Style="{StaticResource StudioMeta}"
                        AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="LocalRestoreStatus" />
+            <TextBlock x:Name="Comparison" TextWrapping="Wrap" Visibility="Collapsed" />
+            <Grid x:Name="PatternBar" ColumnDefinitions="*,*,Auto" ColumnSpacing="6" Visibility="Collapsed">
+                <TextBox x:Name="IncludePattern" MaxLength="256" />
+                <TextBox x:Name="ExcludePattern" Grid.Column="1" MaxLength="256" />
+                <Button x:Name="ApplyPatterns" Grid.Column="2" Click="ApplyPatternsClicked"
+                        AutomationProperties.AutomationId="ApplyRestorePatterns" />
+            </Grid>
             <ProgressBar x:Name="RestoreWorking" IsIndeterminate="True" Visibility="Collapsed"
                          AutomationProperties.AccessibilityView="Raw" />
         </StackPanel>

@@ -41,11 +41,16 @@ public sealed partial class StudioCapture : UserControl
 
     internal StudioCapture(CultureInfo culture, CaptureDataProfile profile)
     {
-        _culture = culture;
+        _culture = DesktopTestBuild.Active ? NativeLanguage.Load() : culture;
         _profile = profile;
         _openService = () => LocalCaptureService.OpenProfile(profile);
         _readHistory = token => LocalCaptureStore.OpenProfile(profile).List(token);
         InitializeComponent();
+        if (DesktopTestBuild.Active)
+        {
+            Language = _culture.Name;
+            FlowDirection = _culture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        }
         ConfigureDesktopTestReport();
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
@@ -67,7 +72,7 @@ public sealed partial class StudioCapture : UserControl
         Present(Phase.History);
     }
 
-    private string L(string en, string ar) => _culture.TwoLetterISOLanguageName == "ar" ? ar : en;
+    private string L(string en, string ar) => NativeLanguage.Label(_culture,en,ar);
     internal bool IsWriting => _phase == Phase.Writing;
 
     internal async Task EnterAsync(CancellationToken token)
@@ -131,7 +136,7 @@ public sealed partial class StudioCapture : UserControl
             var rows = await Task.Run(() => _readHistory(request.Token), request.Token);
             if (!Current(request)) return;
             var displayedRows = rows.Select(row => row.Status == LocalCaptureStatus.Ready && row.CapturedAt is { } date
-                ? new CaptureHistoryRow(date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders),
+                ? new CaptureHistoryRow((row.Imported ? L("Imported · ","مستورد · ") : "") + date.ToLocalTime().ToString("f", _culture), Counts(row.Apps, row.Folders),
                     row.Id, row.SourceSha256)
                 : new CaptureHistoryRow(L("Capture unavailable", "اللقطة غير متاحة"),
                     L("Kept on this PC. It may be locked or damaged.", "حُفظت على هذا الكمبيوتر. قد تكون مقفلة أو تالفة.")))
@@ -211,7 +216,7 @@ public sealed partial class StudioCapture : UserControl
             _draft = draft;
             Choices.ItemsSource = draft.Items.Select(item => new CaptureChoiceRow(item.Index, item.Name,
                 (item.Kind == LocalCaptureTargetKind.Application ? L("App", "تطبيق") : L("Folder", "مجلد")) +
-                $" · {(item.Index + 1).ToString(_culture)}")).ToArray();
+                $" · {(item.Index + 1).ToString(_culture)}" + (item.Summary.Length == 0 ? "" : " · " + item.Summary))).ToArray();
             Present(Phase.Review);
             UpdateReviewStatus();
             FocusWhenVisible(Choices, Phase.Review);
@@ -316,8 +321,8 @@ public sealed partial class StudioCapture : UserControl
             : L("Capture this workspace", "التقاط مساحة العمل الحالية");
         Intro.Text = restoring ? L("Review the apps and folders you want Windows to open. Nothing opens without your confirmation.",
             "راجع التطبيقات والمجلدات التي تريد أن يفتحها ويندوز. لن يُفتح أي عنصر دون تأكيدك.")
-            : L("Save a list of selected apps and folders. No browser tabs, window titles, or open documents are copied.",
-                "احفظ قائمة بالتطبيقات والمجلدات التي تختارها. لن تُنسخ علامات تبويب المتصفح أو عناوين النوافذ أو المستندات المفتوحة.");
+            : L("Choose what to save. Protection settings control window layout, browser sessions and file references.",
+                "اختر ما تريد حفظه. تتحكم الحماية في تخطيط النوافذ وجلسات المتصفح ومراجع الملفات.");
         CaptureActions.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
         CaptureList.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
         RestorePanel.Visibility = restoring ? Visibility.Visible : Visibility.Collapsed;
