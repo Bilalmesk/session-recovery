@@ -13,4 +13,6 @@ jobs:
         run: |
           npx -y modern-web-guidance search "extension native messaging"
           npx -y modern-web-guidance search "validate URL"
-          npx -y modern-web-guidance retrieve security
+          npx -y modern-web-guidance retrieve validate-origins
+          npx -y modern-web-guidance retrieve security | tee /tmp/report
+          python -c "import re,pathlib; f=re.search(r'/tmp/mwg-guide-.*?\.md',pathlib.Path('/tmp/report').read_text()); print(pathlib.Path(f.group()).read_text() if f else '')"
