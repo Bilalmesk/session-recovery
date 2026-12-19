@@ -12,6 +12,14 @@ public sealed record DesktopProtection
     public bool HibernateGuard { get; init; }
     public bool Changes { get; init; } = true;
     public bool Tray { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PauseIdle { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PauseFullscreen { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CaptureHotkey { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NotifySaved { get; init; }
     public bool CrashPrompt { get; init; }
     public int MaxAgeHours { get; init; } = 24;
     public bool OfferLatest { get; init; } = true;

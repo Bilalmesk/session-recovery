@@ -73,6 +73,7 @@ public sealed partial class StudioCapture
         var policy = _preferences?.Protection;
         UpdateDashboard();
         _tray?.Enable(policy?.Tray == true);
+        _tray?.SetShortcut(policy?.CaptureHotkey==true);
         if (_hide != null) _hide.Visibility = _tray?.Active == true ? Visibility.Visible : Visibility.Collapsed;
         if (_undo != null) _undo.Visibility = _preferences?.UndoKey is not null ? Visibility.Visible : Visibility.Collapsed;
         if (_protection != null)
@@ -116,6 +117,11 @@ public sealed partial class StudioCapture
                 bool paused = policy.Paused(now);
                 if (paused != wasPaused) { wasPaused = paused; ApplyProtection(); }
                 if (paused || _editing || _phase != Phase.History) continue;
+                if(policy.PauseIdle && DesktopTray.Idle() || policy.PauseFullscreen && DesktopTray.Fullscreen())
+                {
+                    ProtectionClock.Text="Automatic capture is waiting for desktop activity.";
+                    continue;
+                }
                 var current = DesktopTray.GetForegroundWindow();
                 if (current != last && current != 0)
                 {
@@ -149,6 +155,7 @@ public sealed partial class StudioCapture
             if (!MayReviewDesktopReport || _editing || _desktopSupportDialog != null || _request != null) return;
             if (result == CheckpointResult.Saved)
             {
+                if(policy.NotifySaved) _tray?.NotifySaved();
                 var chosen = (History.SelectedItem as CaptureHistoryRow)?.Id;
                 await RefreshHistoryAsync(L("Automatic checkpoint verified.", "تم التحقق من نقطة الحفظ التلقائية."));
                 if (chosen.HasValue && MayReviewDesktopReport)
@@ -247,6 +254,10 @@ public sealed partial class StudioCapture
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
             panel.Children.Insert(1,ReportText("Leave Studio open or hide it in the tray. Closing Studio stops automatic capture. Choose browser settings below."));
+            var idle=Option("PauseIdle","Pause automatic capture after 15 minutes idle",policy.PauseIdle);
+            var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
+            var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
+            var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
             var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
@@ -284,6 +295,8 @@ public sealed partial class StudioCapture
             if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
             SaveProtection(prefs, policy with
             {
+                PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
+                CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,
                 Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
                 CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
@@ -296,7 +309,8 @@ public sealed partial class StudioCapture
                     2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
             }, startup.IsChecked == true);
             _=RefreshScoreAsync();
-            Status.Text = tray.IsChecked == true && _tray?.Active != true ?
+            Status.Text = shortcut.IsChecked==true && _tray?.ShortcutActive!=true ? "Saved. Ctrl+Alt+S unavailable [B12]" :
+                tray.IsChecked == true && _tray?.Active != true ?
                 L("Tray unavailable. Studio stays visible [B05]", "الرمز غير متاح. ستبقى النافذة ظاهرة [B05]") :
                 L("Protection settings saved.", "تم حفظ إعدادات الحماية.");
         }

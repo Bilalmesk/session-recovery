@@ -29,6 +29,7 @@ async Task<IBrowserContext> Start(string folder)
     await browser.RouteAsync("**/*",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
 }
+var started=DateTime.UtcNow;
 string saved="";
 await using(var before=await Start(profile))
 {
@@ -44,10 +45,10 @@ await using(var before=await Start(profile))
 }
 if(saved.Split('\n').Length!=2)
 {
-    saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
+    saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root,started),BrowserProfiles.ReadBounded);
     if(saved.Split('\n').Length!=2)
     {
-        foreach(var path in BrowserProfiles.Sessions(image,root))
+        foreach(var path in BrowserProfiles.Sessions(image,root,started))
         {
             if(!File.Exists(path)) continue;
             if(firefox)
@@ -57,7 +58,7 @@ if(saved.Split('\n').Length!=2)
                 continue;
             }
             var bytes=BrowserProfiles.ReadBounded(path,ChromiumSessionReader.MaxFileBytes);
-            var result=ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService);
+            var result=ChromiumSessionReader.Read(bytes,channel=="msedge"?ChromiumSessionScope.EdgeRegularSessionService:ChromiumSessionScope.RegularSessionService);
             Console.WriteLine($"Browser fixture result {result.Status} tabs={result.Tabs.Count}");
             var commands=new List<byte>();
             for(int i=8;i+2<bytes.Length;i+=BitConverter.ToUInt16(bytes,i)+2) commands.Add(bytes[i+2]);

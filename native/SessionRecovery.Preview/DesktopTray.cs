@@ -65,6 +65,41 @@ internal sealed class DesktopTray : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct Position { public int X, Y; }
     [DllImport("user32.dll")] private static extern uint TrackPopupMenu(nint menu, uint flags, int x, int y, int reserved, nint hwnd, nint rect);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size, Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hwnd,int id,uint modifiers,uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hwnd,int id);
+    private const int CaptureKey=4702;
+    internal bool ShortcutActive { get; private set; }
+
+    internal static bool Idle()
+    {
+        var last=new LastInput {Size=(uint)Marshal.SizeOf<LastInput>()};
+        return GetLastInputInfo(ref last) && unchecked((uint)Environment.TickCount-last.Time)>=900000;
+    }
+
+    internal static bool Fullscreen() => SHQueryUserNotificationState(out var state)==0 && state is 2 or 3 or 4 or 7;
+
+    internal void SetShortcut(bool active)
+    {
+        if(disposed || active==ShortcutActive) return;
+        if(active) ShortcutActive=RegisterHotKey(icon.Window,CaptureKey,0x4003,0x53);
+        else if(UnregisterHotKey(icon.Window,CaptureKey)) ShortcutActive=false;
+    }
+
+    internal void NotifySaved()
+    {
+        if(!Active || disposed) return;
+        var notice=icon;
+        notice.Flags=16;
+        notice.InfoFlags=1;
+        notice.Title="Session Recovery";
+        notice.Info="Automatic snapshot saved locally.";
+        Shell_NotifyIconW(1,ref notice);
+    }
+
     private const uint Callback = 0x8351;
     private readonly Procedure callback;
     private readonly Window owner;
@@ -155,6 +190,11 @@ internal sealed class DesktopTray : IDisposable
     {
         try
         {
+            if(msg==0x312 && wp==CaptureKey && ShortcutActive)
+            {
+                owner.DispatcherQueue.TryEnqueue(()=>{ if(!disposed && ShortcutActive) { Show(); invoke(2); } });
+                return 0;
+            }
             if (msg == Callback && wp == icon.Id && Active)
             {
                 if ((int)lp == 0x202) owner.DispatcherQueue.TryEnqueue(Show);
@@ -175,6 +215,7 @@ internal sealed class DesktopTray : IDisposable
     public void Dispose()
     {
         if (disposed) return;
+        SetShortcut(false);
         disposed = true;
         if (Active) Shell_NotifyIconW(2, ref icon);
         RemoveWindowSubclass(icon.Window, callback, 4701);

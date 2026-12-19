@@ -18,12 +18,13 @@ public sealed partial class LocalCaptureService
                 if(target.Context is not {Browser:1 or 2,Resources.Length:0} original ||
                     original.Browser!=policy.Browser || rules.Excludes(target) ||
                     !BrowserProfiles.Supported(target.Path) || !verify(target)) continue;
-                var tabs=BrowserProfiles.Capture(target.Path,policy.BlockedSites,policy.DeduplicateTabs);
+                var tabs=BrowserProfiles.Collect(target.Path,policy.BlockedSites,policy.DeduplicateTabs,
+                    BrowserProfiles.Sessions(target.Path,retrySince:draft.InspectedUtc),BrowserProfiles.ReadBounded);
                 if(tabs.Length==0) continue;
                 var details=original with {Resources=tabs, KeepDuplicates=!policy.DeduplicateTabs};
                 if(details.Valid(target.Path) && details.Allowed(rules)) targets[i]=target with {Context=details};
             }
-            return new LocalCaptureDraft(this,targets,draft.Limited,draft.Excluded);
+            return new LocalCaptureDraft(this,targets,draft.Limited,draft.Excluded) {InspectedUtc=draft.InspectedUtc};
         },token);
     }
 }

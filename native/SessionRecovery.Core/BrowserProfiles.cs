@@ -59,7 +59,7 @@ internal static class BrowserProfiles
         return data;
     }
 
-    internal static IEnumerable<string> Sessions(string image,string? profileBase=null)
+    internal static IEnumerable<string> Sessions(string image,string? profileBase=null,DateTime? retrySince=null)
     {
         string leaf = Leaf(image);
         bool firefox = leaf == "firefox.exe", opera = leaf.StartsWith("opera",StringComparison.Ordinal);
@@ -78,7 +78,11 @@ internal static class BrowserProfiles
             LocalCapturePath.CheckOrdinaryPath(profile,false);
             if (firefox)
             {
-                yield return Path.Combine(profile,"sessionstore-backups","recovery.jsonlz4");
+                var recovery=Path.Combine(profile,"sessionstore-backups","recovery.jsonlz4");
+                var closed=Path.Combine(profile,"sessionstore.jsonlz4");
+                if(retrySince is { } since && !File.Exists(recovery) && File.Exists(closed) && File.GetLastWriteTimeUtc(closed)>=since)
+                    yield return closed;
+                else yield return recovery;
                 continue;
             }
             var folder = Path.Combine(profile,"Sessions");
@@ -111,7 +115,7 @@ internal static class BrowserProfiles
                     bool firefox = Leaf(image) == "firefox.exe";
                     var bytes = read(file,firefox ? FirefoxSessionReader.MaxFileBytes : ChromiumSessionReader.MaxFileBytes);
                     var result = firefox ? FirefoxSessionReader.Read(bytes) :
-                        ChromiumSessionReader.Read(bytes,ChromiumSessionScope.RegularSessionService);
+                        ChromiumSessionReader.Read(bytes,Leaf(image)=="msedge.exe" ? ChromiumSessionScope.EdgeRegularSessionService : ChromiumSessionScope.RegularSessionService);
                     if (result.Status != BrowserSessionReadStatus.Parsed) continue;
                     foreach (var tab in result.Tabs)
                     {

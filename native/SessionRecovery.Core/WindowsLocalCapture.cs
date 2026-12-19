@@ -20,6 +20,7 @@ public sealed class LocalCaptureDraft
     internal LocalCaptureService Owner { get; }
     public IReadOnlyList<LocalCaptureChoice> Items { get; }
     public int Excluded { get; }
+    internal DateTime InspectedUtc { get; init; } = DateTime.UtcNow;
     public bool NeedsBrowserRetry => Targets.Any(t=>t.Context is {Browser:1 or 2,Resources.Length:0});
     public bool Limited { get; }
 
@@ -81,8 +82,16 @@ public sealed partial class LocalCaptureService
     public static LocalCaptureService OpenProfile(CaptureDataProfile profile)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new(LocalCaptureStore.OpenProfile(profile), profile == CaptureDataProfile.DesktopTest ? WindowsLocalCapture.ScanForReview : WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
+        return new(LocalCaptureStore.OpenProfile(profile), profile == CaptureDataProfile.DesktopTest ? WindowsLocalCapture.ScanDesktop : WindowsLocalCapture.Scan, LocalCapturePath.VerifyLocalTarget,
             profile == CaptureDataProfile.DesktopTest ? DesktopPreferenceStore.ForCurrentUser().Read : null);
+    }
+
+    public static LocalCaptureService OpenForReview(CaptureDataProfile profile)
+    {
+        if(profile!=CaptureDataProfile.DesktopTest) return OpenProfile(profile);
+        if(!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        return new(LocalCaptureStore.OpenProfile(profile),WindowsLocalCapture.ScanForReview,
+            LocalCapturePath.VerifyLocalTarget,DesktopPreferenceStore.ForCurrentUser().Read);
     }
 
     internal LocalCaptureService(LocalCaptureStore store,
