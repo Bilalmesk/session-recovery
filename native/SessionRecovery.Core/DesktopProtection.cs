@@ -4,6 +4,8 @@ public sealed record DesktopProtection
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DesktopTuning? Tuning { get; init; }
+    public bool CloseToTray { get; init; }
+    public string BackupFolder { get; init; } = "";
     public bool Layout { get; init; } = true;
     public bool Documents { get; init; }
     public bool Unsaved { get; init; } = true;
@@ -37,7 +39,7 @@ public sealed record DesktopProtection
     public int Keep { get; init; } = 48;
     public bool BeforeRestore { get; init; }
     public bool Paused(DateTimeOffset now) => PauseUntil is { } until && until > now;
-    internal bool Valid => Tuning?.IsValid()!=false && Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
+    internal bool Valid => BackupFolder is {Length:<=240} && (BackupFolder.Length==0 || LocalCapturePath.IsLocalSyntax(BackupFolder,LocalCaptureTargetKind.Folder)) && Tuning?.IsValid()!=false && Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
         BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
             BrowserProfiles.ValidRule(host)) &&
         MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 10 or 15 or 30 or 60 or 120 or 240 && Keep is 24 or 48 or 96 &&

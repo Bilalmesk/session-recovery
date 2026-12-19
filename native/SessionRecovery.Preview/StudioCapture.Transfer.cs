@@ -18,7 +18,7 @@ public sealed partial class StudioCapture
         var panel = new StackPanel { Spacing = 10 };
         var action = ProtectionChoice(L("Action","الإجراء"), L("Export","تصدير"), L("Import","استيراد"));
         action.SelectedIndex = 0;
-        var format = ProtectionChoice(L("Format","الصيغة"), L("Encrypted Recovery Kit","حزمة استعادة مشفرة"), L("Readable JSON","ملف JSON مقروء"));
+        var format = ProtectionChoice(L("Format","الصيغة"), L("Encrypted Recovery Kit","حزمة استعادة مشفرة"), L("Readable JSON","ملف JSON مقروء"),"Protected local backup (.srse)");
         format.SelectedIndex = 0;
         var pass = new PasswordBox { Header = L("Password · 12 or more characters","كلمة المرور · ١٢ حرفًا على الأقل"), MaxLength = 256 };
         var confirm = new PasswordBox { Header = L("Confirm password","تأكيد كلمة المرور"), MaxLength = 256 };
@@ -46,6 +46,11 @@ public sealed partial class StudioCapture
         {
             bool ValidKit()
             {
+                if(format.SelectedIndex==2 && action.SelectedIndex==0)
+                {
+                    PageHint.Text="Set a backup folder in Automatic protection. Choose Import here to recover a protected backup.";
+                    return false;
+                }
                 if(format.SelectedIndex!=0 || pass.Password.Length>=12 && (action.SelectedIndex!=0 || pass.Password==confirm.Password)) return true;
                 PageHint.Text=L("Use 12 or more characters and matching passwords [K01]","تحقق من كلمة المرور [K01]");
                 (pass.Password.Length<12?pass:confirm).Focus(FocusState.Programmatic);
@@ -72,11 +77,12 @@ public sealed partial class StudioCapture
                 return;
             }
             var picker = new FileOpenPicker(id);
-            picker.FileTypeFilter.Add(password == null ? ".json" : ".srkit");
+            picker.FileTypeFilter.Add(format.SelectedIndex==2 ? ".srse" : password == null ? ".json" : ".srkit");
             var choice = await picker.PickSingleFileAsync();
             if (choice == null || !MayReviewDesktopReport) return;
             string source = choice.Path;
-            var preview = await Task.Run(() => LocalCaptureStore.PreviewKit(source,password));
+            bool backup=format.SelectedIndex==2;
+            var preview = await Task.Run(() => backup?LocalCaptureStore.PreviewBackup(source):LocalCaptureStore.PreviewKit(source,password));
             if (!MayReviewDesktopReport) return;
             var intro = L($"{preview.Count} captures, {preview.Targets} items and {preview.Rules} exclusions. Existing entries stay. No launch. First 20 locations:",
                 $"{preview.Count} لقطات، {preview.Targets} عناصر، {preview.Rules} استثناءات. لا تشغيل. أول ٢٠ موقعًا:");

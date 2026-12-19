@@ -97,9 +97,9 @@ public sealed partial class StudioCapture
         try
         {
             var body=new StackPanel {Spacing=14};
-            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nUpdates are manual for this installation."));
+            body.Children.Add(ReportText($"Session Recovery Studio · Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\nWindows build {Environment.OSVersion.Version.Build}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it. No automatic uploads.\n\nCheck for updates only when requested. This contacts GitHub and shares no captures or settings."));
             body.Children.Add(new HyperlinkButton { Content="View public releases on GitHub", NavigateUri=new Uri("https://github.com/Bilalmesk/session-recovery/releases") });
-            body.Children.Add(ReportText("Check the release notes before installing. The public release may still be the earlier PowerShell edition."));
+            AddUpdateControls(body);
             var dialog=new ContentDialog {XamlRoot=root,Title=L("About","حول"),Content=body,
                 CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
@@ -187,6 +187,7 @@ public sealed partial class StudioCapture
         TabCount.Text=(latest?.Tabs??0).ToString(_culture);
         PageStats.Text=latest==null?"No snapshots yet · Capture now to get started":
             $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs" + (latest.Browsers>0 && latest.Tabs==0?" · Browser session only":"");
+        if(LocalCaptureStore.BackupUnavailable) PageStats.Text+=" · Backup failed [B16]. Primary capture retained.";
         Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
         UpdateClock();
     }

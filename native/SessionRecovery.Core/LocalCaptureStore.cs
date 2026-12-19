@@ -342,6 +342,8 @@ public sealed partial class LocalCaptureStore
             // successful save is reported even if cancellation arrived late.
             File.Move(staged, final, overwrite: false);
             ownStage = false;
+            if(IsDesktopTest && !imported && OperatingSystem.IsWindows())
+                BackupProtected(record.Id,frame);
             return new(record.Id, record.CapturedAt, Array.AsReadOnly(items), Convert.ToHexStringLower(SHA256.HashData(frame)), imported,record.EnvironmentInfo);
         }
         finally

@@ -176,6 +176,30 @@ public sealed partial class StudioCapture
             var protect=new Button {Content=L("Snapshot timing, restore, browser and storage settings","إعدادات الحماية والاستعادة")};
             protect.Click+=(_,_)=>OpenSection("Protection");
             panel.Children.Insert(0,protect);
+            var defaults=new Button {Content="Reset appearance and language"};
+            defaults.Click+=(_,_)=>{theme.SelectedIndex=palette.SelectedIndex=language.SelectedIndex=0;};
+            panel.Children.Add(defaults);
+            var shortcut=new Button {Content="Add desktop shortcut now"};
+            shortcut.Click+=(_,_)=>{
+                try
+                {
+                    const string name="Session Recovery Studio 5.lnk";
+                    string menu=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                    string desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    if(menu.Length==0 || desk.Length==0) throw new IOException();
+                    string source=Path.Combine(menu,name);
+                    var check=Type.GetTypeFromProgID("WScript.Shell")??throw new IOException();
+                    dynamic shell=Activator.CreateInstance(check)??throw new IOException();
+                    if(!File.Exists(source) || !File.Exists(Environment.ProcessPath)) throw new IOException();
+                    dynamic target=shell.CreateShortcut(source);
+                    if(!string.Equals((string)target.TargetPath,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase) ||
+                        !string.IsNullOrEmpty((string)target.Arguments)) throw new IOException();
+                    File.Copy(source,Path.Combine(desk,name),false);
+                    PageHint.Text="Desktop shortcut created. It stays until you remove it.";
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException) {PageHint.Text="Shortcut unavailable or already present [S06]. No replacement made.";}
+            };
+            panel.Children.Add(shortcut);
             panel.Children.Insert(1,ReportText("Save edits before switching pages. Unsaved changes will be discarded."));
         }
         panel.Children.Add(exclusions);
