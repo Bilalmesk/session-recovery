@@ -4,6 +4,12 @@ internal static class DesktopPreferencesContracts
 {
     internal static void Run(string parent, Action<bool, string> check)
     {
+        var limits=new DesktopTuning { LaunchOrder="brave.exe, 3\r\nnotepad.exe", IdleMinutes=10,KeepDays=3 };
+        check(limits.IsValid() && limits.RuleFor(new(0,ApprovedRestoreKind.Application,@"C:\Browser\Brave.exe"))==(0,3)
+            && limits.RuleFor(new(1,ApprovedRestoreKind.Folder,@"C:\brave.exe"))==(int.MaxValue,0),"Launch order only matches approved applications");
+        check(!(limits with {LaunchOrder="a.exe\nA.exe"}).IsValid() && !(limits with {LaunchOrder="a.exe, 16"}).IsValid()
+            && !(limits with {LaunchOrder=@"C:\test.exe"}).IsValid(),"Reject repeated, out of range and path-based timing rules");
+        check(new DesktopProtection {Minutes=240,Tuning=limits}.Valid && !new DesktopProtection {Minutes=240,Tuning=limits with { FreeMiB=-1 }}.Valid,"Extended protection controls");
         byte[] text=System.Text.Encoding.UTF8.GetBytes(new string('x',8000));
         var packed=LocalCaptureStore.Pack(text);
         check(packed.Length<text.Length && LocalCaptureStore.Unpack(packed).SequenceEqual(text),"Compressed record round trip");

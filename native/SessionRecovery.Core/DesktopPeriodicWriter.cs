@@ -17,14 +17,15 @@ internal static class DesktopConditions
     }
     [DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out PowerStatus status);
 
-    internal static bool MayCapture()
+    internal static bool MayCapture()=>MayCapture(null);
+    internal static bool MayCapture(DesktopTuning? tuning)
     {
         if (!OperatingSystem.IsWindows() || !Environment.UserInteractive ||
-            !GetSystemPowerStatus(out var power) || (power.Ac == 0 && (power.Percent <= 20 || power.Saver == 1)))
+            !GetSystemPowerStatus(out var power) || (power.Ac == 0 && (power.Percent <= (tuning?.BatteryPercent??20) || power.Saver == 1)))
             return false;
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (Path.GetPathRoot(local) is not { Length: 3 } root ||
-            new DriveInfo(root).AvailableFreeSpace < 200L * 1024 * 1024) return false;
+            new DriveInfo(root).AvailableFreeSpace < (tuning?.FreeMiB??200) * 1024L * 1024) return false;
         var input = OpenInputDesktop(0, false, 1);
         if (input == 0) return false;
         try
