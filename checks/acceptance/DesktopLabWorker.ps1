@@ -132,7 +132,11 @@ try {
             Stage 'checked capture UI verified and closed'
             Check (@(RunningApps).Count -eq 0) 'performance preexisting app'
             $probe = Join-Path $PSScriptRoot 'perf\AcceptancePerf.exe'
-            & $probe 2>&1 | ForEach-Object { if ($_ -match '^PERF (sample=[123] startup_ms=[0-9]+ working_mib=[0-9.]+ idle_cpu_pct=[0-9.]+|PASS|FAIL [a-zA-Z0-9-]+)
+            & $probe 2>&1 | ForEach-Object { if ($_ -match '^PERF (sample=[123] startup_ms=[0-9]+ working_mib=[0-9.]+ idle_cpu_pct=[0-9.]+|PASS|FAIL [a-zA-Z0-9-]+)$') { Stage $_ } }
+            Check ($LASTEXITCODE -eq 0) 'native performance probe'
+            Check (@(RunningApps).Count -eq 0) 'performance app remains'
+            Check-Retention
+            Stage 'PASS three native Capture UI launches within acceptance budgets'
         } else {
             Start-Sleep -Seconds 4
             Check (@(RunningApps).Count -eq 0) 'unexpected launch'
@@ -173,32 +177,6 @@ try {
     }
     Check-Retention
     Stage 'PASS final protected data and legacy sentinels retained'
-    Stage 'complete'
-} catch {
-    Stage ("FAIL worker line " + $_.InvocationInfo.ScriptLineNumber + " " + $_.Exception.GetType().Name)
-    exit 1
-}
-) { Stage $_ } }
-            Check ($LASTEXITCODE -eq 0) 'native performance probe'
-            Check (@(RunningApps).Count -eq 0) 'performance app remains'
-            Check-Retention
-            Stage 'PASS three native Capture UI launches within acceptance budgets'
-        } else {
-            Start-Sleep -Seconds 4
-            Check (@(RunningApps).Count -eq 0) 'unexpected launch'
-            Stage "$choice no running app"
-        }
-        if ($choice -eq 'silent') { Add-Sentinel $data }
-        Check ((Digest $setup) -eq $Expected) 'changed setup'
-        $uninstaller = Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
-        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'uninstall exit'
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
-        Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
-        Check-Retention
-        Check ($null -eq (StartupValue)) 'startup removal'
-        Stage "$choice removal and retention verified"
-    }
     Stage 'complete'
 } catch {
     Stage ("FAIL worker line " + $_.InvocationInfo.ScriptLineNumber + " " + $_.Exception.GetType().Name)
