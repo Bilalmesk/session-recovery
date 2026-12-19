@@ -361,7 +361,10 @@ internal static partial class HostedFinishSmoke
         Click("PrimaryButton");
         File.WriteAllText(Path.Combine(results,"stop"),"");
         Signal("closed");
-        Click("DashboardRestoreLatest");
+        Console.WriteLine("W02 AutomaticTabs 2");
+        // The dashboard shortcut collapses on narrow screens. Choose the latest history row.
+        Choose("LocalCaptureHistory");
+        Click("LocalCaptureOpenRestore");
         SelectionItemPattern? browserRow=null;
         Until(app,"browser row",()=>{
             if(Find("LocalRestoreChoices") is not { } list) return false;
@@ -387,6 +390,7 @@ internal static partial class HostedFinishSmoke
         Click("LocalRestoreOpen");
         Until(app,"browser acknowledged",()=>Find("LocalRestoreStatus")?.Current.Name.Contains("Windows acknowledged 1 requests.")==true);
         Signal("observed");
+        Console.WriteLine("W02 RestoredTabs 2");
         Require(actor.WaitForExit(10000) && actor.ExitCode==0,"Reopened tabs not verified.");
         Click("LocalRestoreBack");
     }
