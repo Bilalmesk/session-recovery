@@ -113,6 +113,24 @@ internal static class CaptureDataProfileContracts
             check(rejected, "reject ambiguous or unsafe rules");
         }
 
+        foreach(var (image,relative) in new (string,string)[] {
+            ("chrome.exe",@"Google\Chrome\User Data"),("msedge.exe",@"Microsoft\Edge\User Data"),
+            ("brave.exe",@"BraveSoftware\Brave-Browser\User Data"),("vivaldi.exe",@"Vivaldi\User Data"),
+            (@"C:\Opera\opera.exe",@"Opera Software\Opera Stable"),(@"C:\Opera GX\opera.exe",@"Opera Software\Opera GX Stable"),
+            (@"C:\Chromium\chrome.exe",@"Chromium\User Data"),("firefox.exe",@"Mozilla\Firefox\Profiles") })
+        {
+            bool firefox=image=="firefox.exe";
+            var profile=Path.Combine(scratch,"browser-test",relative,firefox?"fixture.default-release":"Default");
+            var folder=Path.Combine(profile,firefox?"sessionstore-backups":"Sessions");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder,firefox?"recovery.jsonlz4":"Session_13510440000000000"),
+                firefox?FirefoxSessionContracts.BrowserFixture():ChromiumSessionContracts.BrowserFixture());
+            var files=BrowserProfiles.Sessions(image,Path.Combine(scratch,"browser-test"));
+            var captured=BrowserProfiles.Collect(image,[],true,files,BrowserProfiles.ReadBounded);
+            check(captured=="0\thttps://reader.test/item" && new AppContextData(null,false,1,captured,0).Valid(image),
+                "browser profile discovery and redacted capture for "+relative);
+        }
+
         var original = new DesktopEnvironment(new string('A',64),2,3840,1080,144,"fr-FR");
         check(original.Differences(original).Length==0 &&
             original.Differences(original with { Displays=1, Dpi=96, Language="de-DE", Machine=new string('B',64) }).Length==4,

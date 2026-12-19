@@ -22,6 +22,10 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        Until(app,"live dashboard",()=>Find("DesktopPageTitle")?.Current.Name=="Dashboard" &&
+            Find("BrowserControl")?.Current.Name.Contains("Smart")==true && Find("AutoControl") is {Current.IsEnabled:true});
+        foreach(var item in new[]{"Snapshots","Workspaces","Exclusions","Kit","Settings","Diagnostics","About","Protection","Restore"})
+            Require(Find("DesktopNav"+item)!=null,"Missing sidebar destination.");
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Bilalmesk", "Session Recovery Desktop Test Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
@@ -111,11 +115,13 @@ internal static partial class HostedFinishSmoke
         Until(app, "read back checkpoint", () => Find("ScheduleStatus")?.Current.Name.Contains("Saved") == true);
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
+        Until(app,"visible reviewed checkpoint",()=>Find("DesktopStats")?.Current.Name.StartsWith("2 snapshots")==true);
         Click("DesktopCompare");
         Click("DesktopCompareApply");
         Until(app,"compare matching workspace",()=>Find("DesktopComparisonSummary")?.Current.Name=="+ 0   − 0");
         Click("CloseButton");
-        Click("DesktopProtection");
+        Until(app,"restore enabled after save",()=>Find("LocalCaptureOpenRestore") is {Current.IsEnabled:true});
+        Click("AutoControl");
         void Enable(string id)
         {
             Until(app, id, () => Find(id) is { Current.IsEnabled: true });
@@ -124,6 +130,25 @@ internal static partial class HostedFinishSmoke
             toggle.Toggle();
             Until(app, id, () => toggle.Current.ToggleState == ToggleState.On);
         }
+        Enable("ProtectionActive");
+        var switches=(TogglePattern)Find("ProtectionChanges")!.GetCurrentPattern(TogglePattern.Pattern);
+        if(switches.Current.ToggleState==ToggleState.On) switches.Toggle();
+        Click("PrimaryButton");
+        Until(app,"protection countdown",()=>Find("ProtectionClock")?.Current.Name.Contains("Next automatic snapshot")==true);
+        timer.Restart();
+        while(timer.Elapsed<TimeSpan.FromSeconds(220) && Directory.GetFiles(records,"capture-*.srse").Length==2)
+        {
+            Require(!app.HasExited,"Recorder exited early.");
+            Thread.Sleep(1000);
+        }
+        Require(timer.Elapsed.TotalSeconds>165 && Directory.GetFiles(records,"capture-*.srse").Length==3,
+            "Expected a separate automatic snapshot even with an unchanged workspace.");
+        Until(app,"visible automatic snapshot",()=>Find("DesktopStats")?.Current.Name.StartsWith("3 snapshots")==true);
+        Click("DesktopProtection");
+        Until(app,"enabled automatic protection",()=>Find("ProtectionActive")!=null);
+        var enabled=(TogglePattern)Find("ProtectionActive")!.GetCurrentPattern(TogglePattern.Pattern);
+        Require(enabled.Current.ToggleState==ToggleState.On,"Automatic setting lost.");
+        enabled.Toggle();
         Enable("ProtectionStartup");
         Enable("ProtectionUndo");
         Click("PrimaryButton");
@@ -232,7 +257,7 @@ internal static partial class HostedFinishSmoke
             reopened.CloseMainWindow() && reopened.WaitForExit(15000), "Could not close the reopened fixture.");
         Click("LocalRestoreBack");
         Until(app, "undo checkpoint read back", () => Find("DesktopUndo") is { Current.IsEnabled: true } &&
-            Directory.GetFiles(records, "capture-*.srse").Length == 3);
+            Directory.GetFiles(records, "capture-*.srse").Length == 4);
         Require(undoFixture.CloseMainWindow() && undoFixture.WaitForExit(15000), "Failed to close safety fixture.");
         Click("DesktopInsights");
         Until(app,"local outcome",()=>root.FindFirst(TreeScope.Descendants,

@@ -8,6 +8,14 @@ internal static class ChromiumSessionContracts
 
     public static void Run(Action<bool, string> check)
     {
+        var live = File(Window(1),Marker(),Open(1,1,0,0,"https://docs.test/item?secret=removed"),
+            Open(2,1,1,0,"https://docs.test/item"),Open(3,1,2,0,"https://private.test/hidden"));
+        foreach(var image in new[]{"chrome.exe","msedge.exe","brave.exe","opera.exe","opera_gx.exe","vivaldi.exe","chromium.exe"})
+        {
+            var found=BrowserProfiles.Collect(image,["private.test"],true,["synthetic"],(_,_)=>live);
+            check(DesktopPreferences.Fresh().Protection.Browser==1 && BrowserProfiles.Supported(image) &&
+                found=="0\thttps://docs.test/item","Smart browser profile projection for "+image);
+        }
         var strictInput = Read(File(Window(1), Marker(),
             Open(1, 1, 0, 2, "https://docs.test/section/../lesson"),
             Nav(1, 1, "https://never.test/previous"),
@@ -155,6 +163,7 @@ internal static class ChromiumSessionContracts
     private static void Verify(BrowserSessionReadResult value, BrowserSessionReadStatus status, string label,
         Action<bool, string> check) => check(value.Status == status && value.Tabs.Count == 0, label);
 
+    internal static byte[] BrowserFixture() => File(Window(1),Marker(),Open(1,1,0,0,"https://reader.test/item?discard=1"));
     private static byte[] File(params byte[][] commands) => FileWithVersion(3, commands);
     private static byte[] FileWithVersion(int version, params byte[][] commands) =>
         [.. "SNSS"u8, .. Ints(version), .. commands.SelectMany(x => x)];

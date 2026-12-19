@@ -68,7 +68,10 @@ public sealed partial class StudioCapture
             var shown = row with { Title = title, Details = details };
             if (shown.AccessibleName.Contains(query, StringComparison.CurrentCultureIgnoreCase)) visible.Add(shown);
         }
+        var selected=RowKey(History.SelectedItem as CaptureHistoryRow);
         History.ItemsSource = visible.ToArray();
+        History.SelectedItem=visible.FirstOrDefault(r=>r.CanRestore && RowKey(r)==selected)
+            ?? visible.FirstOrDefault(r=>r.CanRestore);
         UpdateOrganizer();
     }
 
@@ -125,12 +128,16 @@ public sealed partial class StudioCapture
         }
         ApplyPalette(_preferences);
         ApplyHistoryFilter();
+        UpdateDashboard();
+        _=RefreshScoreAsync();
     }
 
     private async void EditPreferences(object sender, RoutedEventArgs args)
     {
         if (!MayReviewDesktopReport || _editing || _preferences is not { } prefs || XamlRoot is not { } root) return;
-        var key = RowKey(History.SelectedItem as CaptureHistoryRow);
+        bool onlyExclusions=sender is "Exclusions";
+        bool global=onlyExclusions || sender is "Settings";
+        var key = global?null:RowKey(History.SelectedItem as CaptureHistoryRow);
         var old = prefs.Items.GetValueOrDefault(key ?? "") ?? new DesktopAnnotation(false, "", "");
         var theme = new ComboBox { Header = L("Capture appearance", "مظهر الالتقاط"),
             ItemsSource = new[] { L("System", "النظام"), L("Light", "فاتح"), L("Dark", "داكن") }, SelectedIndex = prefs.Theme };
@@ -159,12 +166,13 @@ public sealed partial class StudioCapture
             Text = string.Join("\r", prefs.Exclusions)
         };
         AutomationProperties.SetAutomationId(exclusions, "DesktopExclusions");
+        if(onlyExclusions) panel.Children.Clear();
         panel.Children.Add(exclusions);
         panel.Children.Add(ReportText(L("Hide matching app names and everything under listed folders from future manual and periodic captures. Use up to 64 lines. Existing history stays unchanged.",
             "استبعد أسماء التطبيقات المطابقة وكل ما بداخل المجلدات المحددة من عمليات الالتقاط اليدوية والدورية القادمة. الحد الأقصى 64 سطرًا. لن يتغير السجل الحالي.")));
         panel.Children.Add(ReportText(L("Saved for this Windows account only. Earlier protected revisions are retained.",
             "تُحفظ لهذا الحساب فقط مع الاحتفاظ بالإصدارات السابقة المحمية.")));
-        var dialog = new ContentDialog { XamlRoot = root, Title = _organize?.Content,
+        var dialog = new ContentDialog { XamlRoot = root, Title = onlyExclusions?"Exclusions":global?"Settings":_organize?.Content,
             Content = new ScrollViewer { Content = panel, MaxHeight = 360 },
             PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
             DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
@@ -172,13 +180,13 @@ public sealed partial class StudioCapture
         try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport ||
-                !ReferenceEquals(_preferences, prefs) || key != RowKey(History.SelectedItem as CaptureHistoryRow)) return;
+                !ReferenceEquals(_preferences, prefs) || (!global && key != RowKey(History.SelectedItem as CaptureHistoryRow))) return;
             var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
             var rules = exclusions.Text.Replace('\r', '\n').Split('\n',
                 StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Length > 3 && line.EndsWith('\\') ? line[..^1] : line)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var updated = prefs.Edit(theme.SelectedIndex, key, entry, rules) with {Palette=palette.SelectedIndex,Language=language.SelectedIndex};
+            var updated = prefs.Edit(onlyExclusions?prefs.Theme:theme.SelectedIndex, key, entry, rules) with {Palette=onlyExclusions?prefs.Palette:palette.SelectedIndex,Language=onlyExclusions?prefs.Language:language.SelectedIndex};
             using (var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
                 ?? throw new IOException())
                 DesktopPreferenceStore.ForCurrentUser().Write(updated);

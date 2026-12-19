@@ -107,10 +107,16 @@ public sealed partial class StudioCapture
             {
                 var status = await Task.Run(() => host.WakeAsync(token), token);
                 if (_host != host || token.IsCancellationRequested) break;
-                ShowScheduleControls();
                 if (status.LastResult == CheckpointResult.Saved && MayReviewDesktopReport &&
-                    _desktopSupportDialog is null && !_editing && History.SelectedItem is null && _request is null)
+                    _desktopSupportDialog is null && !_editing && _request is null)
+                {
+                    var selected=RowKey(History.SelectedItem as CaptureHistoryRow);
                     await RefreshHistoryAsync();
+                    if(selected!=null && MayReviewDesktopReport &&
+                        History.Items.OfType<CaptureHistoryRow>().FirstOrDefault(row=>RowKey(row)==selected) is { } prior)
+                        History.SelectedItem=prior;
+                }
+                ShowScheduleControls();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

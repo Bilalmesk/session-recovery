@@ -26,6 +26,9 @@ public sealed partial class TimelineWindow
             HomeDestination.Visibility = Visibility.Collapsed;
             StudioDestination.Visibility = Visibility.Collapsed;
             ConfigureCapture();
+#if SESSION_RECOVERY_DESKTOP_TEST
+            ConfigureDesktopNavigation();
+#endif
             SelectDestination(CaptureDestination);
             return;
         }
