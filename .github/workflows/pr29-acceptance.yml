@@ -9,6 +9,7 @@ env:
   DOTNET_NOLOGO: '1'
   POWERSHELL_TELEMETRY_OPTOUT: '1'
   PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
 jobs:
   desktop-acceptance:
     if: github.repository == 'Bilalmesk/session-recovery' && github.ref == 'refs/heads/acceptance/pr29-windows-20261219'
