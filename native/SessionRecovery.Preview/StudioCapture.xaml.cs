@@ -43,7 +43,8 @@ public sealed partial class StudioCapture : UserControl
     {
         _culture = DesktopTestBuild.Active ? NativeLanguage.Load() : culture;
         _profile = profile;
-        _openService = () => LocalCaptureService.OpenForReview(profile);
+        _openService = () => profile==CaptureDataProfile.DesktopTest
+            ? LocalCaptureService.OpenForReview(profile) : LocalCaptureService.OpenProfile(profile);
         _readHistory = token => LocalCaptureStore.OpenProfile(profile).List(token);
         InitializeComponent();
         if (DesktopTestBuild.Active)

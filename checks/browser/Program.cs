@@ -69,13 +69,19 @@ if(saved.Split('\n').Length!=2)
     Console.WriteLine("Observed two persisted tabs after normal exit.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
-var request = BrowserProfiles.Requests(image,snapshot).Single();
-var urls=request.Skip(1).Where(v=>v!="-new-tab").ToArray();
-if(!snapshot.Valid(image) || request[0]!=(firefox?"-new-window":"--new-window") || !urls.SequenceEqual(examples)) return 3;
-await using(var after=await Start(Path.Combine(root,"replay")))
+var requests=BrowserProfiles.Requests(image,snapshot).ToArray();
+var groups=saved.Split('\n').Select(line=>line.Split('\t')).GroupBy(parts=>parts[0]).ToArray();
+if(!snapshot.Valid(image) || groups.Length!=requests.Length ||
+    !groups.SelectMany(group=>group.Select(p=>p[1])).Order().SequenceEqual(examples.Order())) return 3;
+for(int i=0;i<requests.Length;i++)
 {
+    var request=requests[i];
+    var urls=request.Skip(1).Where(v=>v!="-new-tab").ToArray();
+    if(request[0]!=(firefox?"-new-window":"--new-window") ||
+        !urls.SequenceEqual(groups[i].Select(p=>p[1]))) return 4;
+    await using var after=await Start(Path.Combine(root,$"replay{i}"));
     foreach(var url in urls) await (await after.NewPageAsync()).GotoAsync(url);
-    if(!after.Pages.Skip(1).Select(p=>p.Url).SequenceEqual(examples)) return 4;
-    Console.WriteLine("Observed both restored pages in a second browser context using the native request and Playwright navigation.");
+    if(!after.Pages.Skip(1).Select(p=>p.Url).SequenceEqual(urls)) return 5;
 }
+Console.WriteLine($"Observed both restored pages across {groups.Length} window groups using native requests and Playwright navigation.");
 return 0;

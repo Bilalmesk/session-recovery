@@ -9,12 +9,13 @@ namespace SessionRecovery.Preview;
 public sealed partial class StudioCapture
 {
     private TaskCompletionSource<ContentDialogResult>? _pageResult;
+    private Func<bool>? _canAccept;
     internal event Action<string>? SectionChanged;
     private Window? _reviewWindow;
     private StudioCaptureRestore? _review;
     private RestoreStage _reviewStage;
 
-    private Task<ContentDialogResult> ShowPageAsync(ContentDialog model)
+    private Task<ContentDialogResult> ShowPageAsync(ContentDialog model,Func<bool>? canAccept=null)
     {
         var body = model.Content as UIElement ?? throw new InvalidOperationException();
         model.Content = null;
@@ -33,6 +34,7 @@ public sealed partial class StudioCapture
         StudioPage.Visibility = Visibility.Visible;
         PageBody.ChangeView(null,0,null,true);
         PageCancel.Focus(FocusState.Programmatic);
+        _canAccept=canAccept;
         _pageResult = new();
         return _pageResult.Task;
     }
@@ -40,6 +42,8 @@ public sealed partial class StudioCapture
     private void EndPage(ContentDialogResult result = ContentDialogResult.None)
     {
         if (_pageResult is not { } pending) return;
+        if(result==ContentDialogResult.Primary && _canAccept?.Invoke()==false) return;
+        _canAccept=null;
         _pageResult = null;
         PageBody.Content = null;
         StudioPage.Visibility = Visibility.Collapsed;

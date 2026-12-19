@@ -44,7 +44,14 @@ public sealed partial class StudioCapture
         bool importing = false;
         try
         {
-            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport) return;
+            bool ValidKit()
+            {
+                if(format.SelectedIndex!=0 || pass.Password.Length>=12 && (action.SelectedIndex!=0 || pass.Password==confirm.Password)) return true;
+                PageHint.Text=L("Use 12 or more characters and matching passwords [K01]","تحقق من كلمة المرور [K01]");
+                (pass.Password.Length<12?pass:confirm).Focus(FocusState.Programmatic);
+                return false;
+            }
+            if (await ShowPageAsync(dialog,ValidKit) != ContentDialogResult.Primary || !MayReviewDesktopReport) return;
             var store = LocalCaptureStore.OpenProfile(_profile);
             string? password = format.SelectedIndex == 0 ? pass.Password : null;
             if (password != null && (password.Length < 12 || action.SelectedIndex == 0 && password != confirm.Password))

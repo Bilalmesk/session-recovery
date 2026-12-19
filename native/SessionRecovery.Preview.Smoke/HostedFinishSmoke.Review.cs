@@ -48,6 +48,12 @@ internal static partial class HostedFinishSmoke
             editor.SetValue(next);
             Until(app, "exclusion edit", () => editor.Current.Value == next);
         }
+        Click("DesktopTransfer");
+        Until(app,"recovery kit page",()=>Find("StudioPageTitle")?.Current.Name=="Recovery Kit");
+        Click("PrimaryButton");
+        Until(app,"empty password keeps editor open",()=>Find("StudioPageHint")?.Current.Name.Contains("[K01]")==true &&
+            Find("StudioPageTitle")?.Current.Name=="Recovery Kit" && Find("CloseButton") is {Current.IsEnabled:true});
+        Click("CloseButton");
         ChangeRule("", fixtureName);
         Click("PrimaryButton");
         Until(app, "protected preference saved", () => File.Exists(preferences) &&

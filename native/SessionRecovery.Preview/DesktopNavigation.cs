@@ -130,6 +130,16 @@ public sealed partial class StudioCapture
             };
             AutoControl.Click+=EditProtection;
             SizeChanged+=(_,_)=>SizeDashboard();
+            ShowHistory.Click+=(_,_)=>{ if(OpenSection("Snapshots")) SectionChanged?.Invoke("Snapshots"); };
+            ShowRestore.Click+=(_,_)=>_reviewWindow?.Activate();
+            OpenFolder.Click+=async (_,_)=>{
+                try
+                {
+                    var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(LocalCaptureService.DesktopSnapshotsFolder());
+                    if(MayReviewDesktopReport && !await Windows.System.Launcher.LaunchFolderAsync(folder)) throw new IOException();
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="Snapshots folder unavailable [D07]"; }
+            };
             DiagnosticAction.Click+=InsightsClicked;
             UndoAction.Click+=UndoClicked;
             LatestAction.Click+=(_,_)=>{
@@ -142,12 +152,13 @@ public sealed partial class StudioCapture
             BrowserControl.Click+=EditProtection;
             _boundDashboard=true;
         }
+        ShowRestore.Visibility=_phase==Phase.Restoring?Visibility.Visible:Visibility.Collapsed;
         bool show=_phase==Phase.History;
         CaptureBanner.Visibility=show?Visibility.Collapsed:Visibility.Visible;
         DesktopBoard.Visibility=show?Visibility.Visible:Visibility.Collapsed;
         SizeDashboard();
         if(!show) return;
-        LatestAction.IsEnabled=_latestSummary!=null;
+        OpenFolder.IsEnabled=LatestAction.IsEnabled=_latestSummary!=null;
         UndoAction.IsEnabled=_preferences?.UndoKey!=null;
         var policy=_preferences?.Protection;
         AutoControl.IsEnabled=BrowserControl.IsEnabled=policy!=null;
@@ -167,6 +178,7 @@ public sealed partial class StudioCapture
 
     private void SizeDashboard()
     {
+        ScoreDial.Visibility=_section=="Dashboard" && ActualWidth>=760 ? Visibility.Visible:Visibility.Collapsed;
         Metrics.Visibility=_section=="Dashboard" && ActualWidth>=760 && ActualHeight>=620 ? Visibility.Visible:Visibility.Collapsed;
         QuickPanel.Visibility=_section=="Dashboard" && _phase==Phase.History && ActualWidth>=760
             ? Visibility.Visible : Visibility.Collapsed;
@@ -180,7 +192,7 @@ public sealed partial class StudioCapture
         {
             var report=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).Overview(_windowToken),_windowToken);
             if(version!=_scoreRevision || _windowToken.IsCancellationRequested) return;
-            ScoreValue.Text=$"{report.Score} / 100";
+            ScoreValue.Text=report.Score.ToString(_culture);
             ScoreGauge.Value=report.Score;
             LocalSize.Text=report.Bytes>=1048576?$"{report.Bytes/1048576.0:N1} MB":$"{report.Bytes/1024.0:N1} KB";
             StorageValue.Text=$"{report.Bytes/1024.0:N1} KiB local · {report.Unreadable} unreadable";
@@ -188,7 +200,7 @@ public sealed partial class StudioCapture
         }
         catch(Exception ex) when(ex is not OutOfMemoryException)
         {
-            if(version==_scoreRevision && !_windowToken.IsCancellationRequested) ScoreValue.Text="Unavailable [D03]";
+            if(version==_scoreRevision && !_windowToken.IsCancellationRequested) ScoreValue.Text="—";
         }
     }
 

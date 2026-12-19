@@ -2,6 +2,13 @@ namespace SessionRecovery.Core;
 
 public sealed partial class LocalCaptureService
 {
+    public static string DesktopSnapshotsFolder()
+    {
+        var folder=CaptureProfilePaths.ForCurrentWindowsUser(CaptureDataProfile.DesktopTest).Captures;
+        if(!LocalCapturePath.VerifyLocalTarget(new(LocalCaptureTargetKind.Folder,folder))) throw new IOException();
+        return folder;
+    }
+
     public Task<LocalCaptureDraft> RetryBrowserTabsAsync(LocalCaptureDraft draft,CancellationToken token)
     {
         if(!ReferenceEquals(draft.Owner,this) || preferences==null || !store.IsDesktopTest)
