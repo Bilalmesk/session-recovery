@@ -88,6 +88,7 @@ internal static class ProtectionHost
         if(!tray.Active) window.Activate();
         else tray.Notice("Studio closed. Protection is running. Use the tray menu to pause or stop.");
         using var cancel=new CancellationTokenSource();
+        _=StudioUpdates.WatchAsync(tray.Notice,cancel.Token);
         var wait=ThreadPool.RegisterWaitForSingleObject(stop,(_,_)=>cancel.Cancel(),null,Timeout.Infinite,true);
         var next=DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
         var last=DateTimeOffset.UtcNow;
@@ -128,7 +129,7 @@ internal static class ProtectionHost
             }
         }
         catch(OperationCanceledException) when(cancel.IsCancellationRequested) { }
-        finally { wait.Unregister(null); }
+        finally { wait.Unregister(null); cancel.Cancel(); }
     }
 }
 #endif

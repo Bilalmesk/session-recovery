@@ -110,6 +110,11 @@ public sealed partial class StudioCapture
             }
         }
         _ = WatchProtectionAsync(_windowToken);
+        _ = StudioUpdates.WatchAsync(message=>{
+            if(_windowToken.IsCancellationRequested) return;
+            Status.Text=message;
+            _tray?.Notice(message);
+        },_windowToken);
         if (_preferences?.Protection.CrashPrompt == true) _ = OfferRecoveryAsync(_windowToken);
     }
 
@@ -262,6 +267,7 @@ public sealed partial class StudioCapture
             panel.Children.Add(age);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
             var background=Option("CloseToTray","Keep protection running when I close the dashboard. Choose Quit in the tray to stop.",policy.CloseToTray);
+            var updates=Option("AutomaticUpdates","Automatically check GitHub and download verified updates at startup and daily while running. Review and install from About.",policy.AutomaticUpdates);
             var separate=Option("ProtectAfterExit","Continue after Studio exits using a separate protection process. Use its tray menu to stop. Overrides close to tray.",policy.ProtectAfterExit);
             var active = Option("ProtectionActive", L("Automatic protection · save all eligible apps, regular browser sessions and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
@@ -361,7 +367,7 @@ public sealed partial class StudioCapture
             if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
             SaveProtection(prefs, policy with
             {
-                ProtectAfterExit=separate.IsChecked==true, BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,
+                AutomaticUpdates=updates.IsChecked==true, ProtectAfterExit=separate.IsChecked==true, BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,
                 Tuning=advanced==new DesktopTuning()?null:advanced,
                 PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
                 CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,

@@ -6,6 +6,25 @@ if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" || !Operating
 if(LiveTabs.IsConnector(args)) { await LiveTabs.RunAsync(args[0]); return 0; }
 var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
+if(channel=="updates")
+{
+    using var client=new HttpClient();
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudioTest/5.1");
+    var metadata=await client.GetByteArrayAsync("https://api.github.com/repos/Bilalmesk/session-recovery/releases/tags/v5.0.0");
+    var release=StudioRelease.Read(metadata,new Version(4,0,1));
+    if(release==null || release.Version!=new Version(5,0,0) ||
+        release.Digest!="ec73da818dfbbef3eb0ea8a88a1e0d1a1e51443644db4907b0ef083c8580d5f5") return 35;
+    await release.SaveAsync(root,default);
+    await release.SaveAsync(root,default);
+    if(StudioRelease.Read(metadata,new Version(5,1,0))!=null) return 36;
+    _=await StudioRelease.CheckAsync(new Version(5,1,0),default);
+    string testFile=Path.Combine(root,release.FileName);
+    using(var changed=new FileStream(testFile,FileMode.Open,FileAccess.Write)) changed.SetLength(512);
+    try { await release.SaveAsync(root,default); return 37; }
+    catch(InvalidDataException) { }
+    Console.WriteLine("Official installer downloaded, SHA-256 verified, downgrade and damaged file rejected. No installer executed.");
+    return 0;
+}
 Console.WriteLine($"Browser fixture {channel}");
 bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
 bool installed=channel=="installed";

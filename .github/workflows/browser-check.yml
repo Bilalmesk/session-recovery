@@ -21,6 +21,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet build -c Release
+          dotnet run -c Release --no-build -- updates
           ./bin/Release/net10.0/playwright.ps1 install chromium firefox
           $archive=Join-Path $env:RUNNER_TEMP 'BraveTest.zip'
           Invoke-WebRequest 'https://github.com/brave/brave-browser/releases/download/v1.101.67/brave-v1.101.67-win32-x64.zip' -OutFile $archive
