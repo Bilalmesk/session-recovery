@@ -140,6 +140,9 @@ internal static class NativeBrowserTabs
                         var legacy=bar.Property(30093) as string ?? "";
                         trace?.Invoke($"Browser frame address present={value.Length>0} scheme={value.Contains("://")} legacy scheme={legacy.Contains("://")}");
                         if(!value.Contains("://") && legacy.Contains("://")) value=legacy;
+                        // Chromium elides HTTP for local development pages, including the port.
+                        if(value.StartsWith("127.0.0.1:",StringComparison.Ordinal) &&
+                            value.Split('/')[0][10..].All(char.IsAsciiDigit)) value="http://"+value;
                         if(!value.Contains("://") && !value.Any(char.IsWhiteSpace) && value.Split('/')[0].Contains('.') &&
                             !value.Contains('@') && !value.Contains(':')) value="https://"+value;
                         if(!BrowserSessionUrl.TryProject(value,out var url) || BrowserProfiles.Excluded(url,blocked) ||

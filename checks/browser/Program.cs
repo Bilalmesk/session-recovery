@@ -47,6 +47,13 @@ var image=manual && brave?Environment.GetEnvironmentVariable("BRAVE_TEST_BINARY"
 var profile=Path.Combine(root,relative);
 Directory.CreateDirectory(profile);
 var examples = new[]{"https://example.org/one","https://example.org/two"};
+using var listener=installed ? new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0) : null;
+if(installed)
+{
+    listener.Server.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,0));
+    var address="http://"+listener.Server.LocalEndPoint+"/"+Guid.NewGuid().ToString("N");
+    examples=[address+"/one",address+"/two"];
+}
 using var playwright = await Playwright.CreateAsync();
 if(manual && !brave)
 {
@@ -65,7 +72,7 @@ async Task<IBrowserContext> Start(string folder)
         Args=brave && !manual?new[]{"--disable-extensions-except="+connector,"--load-extension="+connector}:null,
         Channel=channel is "chrome" or "msedge"?channel:null
     });
-    await browser.RouteAsync("https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
+    await browser.RouteAsync(installed ? "http://"+listener.Server.LocalEndPoint+"/**" : "https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
 }
 var started=DateTime.UtcNow;
@@ -129,17 +136,37 @@ if(installed)
 {
     for(int i=0;i<40 && BrowserProfiles.Running(image);i++) await Task.Delay(250);
     if(BrowserProfiles.Running(image)) return 13;
+    // Playwright fulfilled the initial pages. Only a new browser can reach the listener now.
+    listener.Server.Listen(8);
     File.WriteAllText("closed","");
-    for(int i=0;i<75;i++)
+    var expected=examples.Select(url=>"GET "+new Uri(url).AbsolutePath+" HTTP/1.1").ToHashSet();
+    using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(48));
+    try
     {
-        await Task.Delay(1000);
-        if(!BrowserProfiles.Running(image)) continue;
-        var observed=NativeBrowserTabs.Read(image,[],true,default).Split('\n').Select(line=>line.Split('\t').Last()).ToArray();
-        if(!examples.All(observed.Contains)) continue;
-        File.WriteAllText("observed","");
-        return 0;
+        while(expected.Count>0)
+        {
+            using var client=await listener.AcceptTcpClientAsync(deadline.Token);
+            using var stream=client.GetStream();
+            using var read=new StreamReader(stream);
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            limit.CancelAfter(2000);
+            try
+            {
+                var request=await read.ReadLineAsync(limit.Token);
+                if(request==null) continue;
+                for(int i=0;i<64 && !string.IsNullOrEmpty(await read.ReadLineAsync(limit.Token));i++) { }
+                var response=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                await stream.WriteAsync(response,limit.Token);
+                expected.Remove(request);
+            }
+            catch(OperationCanceledException) when(!deadline.IsCancellationRequested) { }
+            catch(IOException) { }
+        }
     }
-    return 14;
+    catch(OperationCanceledException) { return (BrowserProfiles.Running(image)?20:30)+expected.Count; }
+    if(!BrowserProfiles.Running(image)) return 17;
+    File.WriteAllText("observed","");
+    return 0;
 }
 if(saved.Split('\n').Length!=2)
 {
