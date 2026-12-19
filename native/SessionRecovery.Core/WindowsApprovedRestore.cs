@@ -237,11 +237,34 @@ internal static class WindowsApprovedRestore
 
     private sealed class RequestedWindow(Process process, string expected, WindowBox? saved) : IRequestedWindow
     {
+        private nint candidate;
+        private long firstSeen;
         public int LayoutStatus { get; private set; }
         public bool HasWindow()
         {
-            if (!WindowsLocalCapture.HasRequestedWindow(process, expected)) return false;
-            if (saved != null) LayoutStatus=WindowRecovery.Apply(process,saved);
+            // The first visible HWND can be a startup window. Each observation
+            // rechecks the original process, executable, session, user and owner.
+            if (!WindowsLocalCapture.HasRequestedWindow(process, expected))
+            {
+                candidate=0;
+                return false;
+            }
+            if (saved == null) return true;
+            var handle=process.MainWindowHandle;
+            if (handle==0 || handle!=candidate)
+            {
+                candidate=handle;
+                firstSeen=Stopwatch.GetTimestamp();
+                return false;
+            }
+            if (Stopwatch.GetElapsedTime(firstSeen)<TimeSpan.FromMilliseconds(750)) return false;
+            LayoutStatus=WindowRecovery.Apply(process,saved);
+            if (LayoutStatus==7 || !WindowsLocalCapture.HasRequestedWindow(process,expected) ||
+                process.MainWindowHandle!=candidate)
+            {
+                candidate=0;
+                return false;
+            }
             return true;
         }
         public void Dispose() => process.Dispose();
