@@ -13,5 +13,6 @@
   },
   "action": {
     "default_title": "Connect live tabs to Session Recovery"
-  }
+  },
+  "options_page": "pair.html"
 }

@@ -27,7 +27,7 @@ async function badge(text, title) {
   await chrome.action.setBadgeText({text});
 }
 
-async function connectStudio() {
+async function connectStudio(choice) {
   if (await chrome.action.getBadgeText({}) === "ON") return;
   const port = chrome.runtime.connectNative("com.bilalmesk.session_recovery_studio");
   const stop = async () => {
@@ -52,11 +52,23 @@ async function connectStudio() {
   });
   const brave = await navigator.brave?.isBrave?.();
   const browser = brave ? "brave.exe" : navigator.userAgent.includes("Edg/") ? "msedge.exe" : "chrome.exe";
-  port.postMessage(browser);
+  port.postMessage(["brave.exe","chrome.exe","msedge.exe","chromium.exe"].includes(choice) ? choice : browser);
 }
 chrome.action.onClicked.addListener(async tab => {
   if (!tab.incognito) {
     try { await connectStudio(); }
     catch { await badge("ERR","Check pairing in Studio"); }
   }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("pair.html")) return;
+  async function pair() {
+    try {
+      await connectStudio(message.browser);
+      respond(true);
+    } catch { respond(false); }
+  }
+  void pair();
+  return true;
 });
