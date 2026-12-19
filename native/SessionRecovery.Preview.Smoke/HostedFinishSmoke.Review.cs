@@ -137,16 +137,26 @@ internal static partial class HostedFinishSmoke
         Click("CloseButton");
         Until(app,"restore enabled after save",()=>Find("LocalCaptureOpenRestore") is {Current.IsEnabled:true});
         Click("AutoControl");
+        TogglePattern ReadyToggle(string id)
+        {
+            TogglePattern? found=null;
+            Until(app,id,()=>{
+                if(Find(id) is not {Current.IsEnabled:true} element || element.Current.ProcessId!=app.Id ||
+                    !element.TryGetCurrentPattern(TogglePattern.Pattern,out var raw) || raw is not TogglePattern toggle) return false;
+                found=toggle;
+                return true;
+            });
+            return found!;
+        }
         void Enable(string id)
         {
-            Until(app, id, () => Find(id) is { Current.IsEnabled: true });
-            var toggle = (TogglePattern)Find(id)!.GetCurrentPattern(TogglePattern.Pattern);
+            var toggle=ReadyToggle(id);
             Require(toggle.Current.ToggleState == ToggleState.Off, "Unexpected automatic opt-in.");
             toggle.Toggle();
             Until(app, id, () => toggle.Current.ToggleState == ToggleState.On);
         }
         Enable("ProtectionActive");
-        var switches=(TogglePattern)Find("ProtectionChanges")!.GetCurrentPattern(TogglePattern.Pattern);
+        var switches=ReadyToggle("ProtectionChanges");
         if(switches.Current.ToggleState==ToggleState.On) switches.Toggle();
         Click("PrimaryButton");
         Until(app,"protection countdown",()=>Find("ProtectionClock")?.Current.Name.Contains("Next automatic snapshot")==true);
@@ -161,7 +171,7 @@ internal static partial class HostedFinishSmoke
         Until(app,"visible automatic snapshot",()=>Find("DesktopStats")?.Current.Name.StartsWith("3 snapshots")==true);
         Click("DesktopProtection");
         Until(app,"enabled automatic protection",()=>Find("ProtectionActive")!=null);
-        var enabled=(TogglePattern)Find("ProtectionActive")!.GetCurrentPattern(TogglePattern.Pattern);
+        var enabled=ReadyToggle("ProtectionActive");
         Require(enabled.Current.ToggleState==ToggleState.On,"Automatic setting lost.");
         enabled.Toggle();
         Enable("ProtectionStartup");
@@ -333,14 +343,15 @@ internal static partial class HostedFinishSmoke
         Enable("ProtectionActive");
         void Disable(string id)
         {
-            Until(app,id,()=>Find(id) is {Current.IsEnabled:true});
-            var option=(TogglePattern)Find(id)!.GetCurrentPattern(TogglePattern.Pattern);
+            var option=ReadyToggle(id);
             Require(option.Current.ToggleState==ToggleState.On,"Expected enabled option.");
             option.Toggle();
             Until(app,id,()=>option.Current.ToggleState==ToggleState.Off);
         }
         Disable("ProtectionUndo");
-        var minutes=Find("ProtectionInterval")!;
+        AutomationElement? interval=null;
+        Until(app,"interval selector",()=>(interval=Find("ProtectionInterval")) is {Current.IsEnabled:true});
+        var minutes=interval!;
         ((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
         Until(app,"one minute option",()=>minutes.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.NameProperty,"1"))!=null);
