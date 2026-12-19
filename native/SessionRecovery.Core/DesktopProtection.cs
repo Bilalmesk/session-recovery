@@ -2,6 +2,8 @@ namespace SessionRecovery.Core;
 
 public sealed record DesktopProtection
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DesktopTuning? Tuning { get; init; }
     public bool Layout { get; init; } = true;
     public bool Documents { get; init; }
     public bool Unsaved { get; init; } = true;
@@ -35,10 +37,10 @@ public sealed record DesktopProtection
     public int Keep { get; init; } = 48;
     public bool BeforeRestore { get; init; }
     public bool Paused(DateTimeOffset now) => PauseUntil is { } until && until > now;
-    internal bool Valid => Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
+    internal bool Valid => Tuning?.IsValid()!=false && Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
         BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
             BrowserProfiles.ValidRule(host)) &&
-        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 15 or 30 && Keep is 24 or 48 or 96 &&
+        MaxAgeHours is 6 or 24 or 72 or 168 && Minutes is 1 or 3 or 5 or 10 or 15 or 30 or 60 or 120 or 240 && Keep is 24 or 48 or 96 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 
@@ -52,6 +54,7 @@ public sealed partial class LocalCaptureStore
     {
         var plan = new HashSet<Guid>();
         if (!prefs.Protection.Archive) return plan;
+        var tuning=prefs.Protection.Tuning??new DesktopTuning();
         var hours = new HashSet<long>();
         var days = new HashSet<long>();
         int rank = 0;
@@ -62,9 +65,9 @@ public sealed partial class LocalCaptureStore
             var key = DesktopPreferences.Key(row.Id, row.SourceSha256);
             if (key == prefs.UndoKey || prefs.Items.ContainsKey(key)) continue;
             var age = now - date;
-            bool hourly = age < TimeSpan.FromDays(7) && hours.Add(date.UtcTicks / TimeSpan.TicksPerHour);
-            bool daily = age < TimeSpan.FromDays(30) && days.Add(date.UtcTicks / TimeSpan.TicksPerDay);
-            if (++rank > prefs.Protection.Keep && !hourly && !daily) plan.Add(row.Id);
+            bool hourly = age < TimeSpan.FromDays(tuning.HourlyDays) && hours.Add(date.UtcTicks / TimeSpan.TicksPerHour);
+            bool daily = age < TimeSpan.FromDays(tuning.DailyDays) && days.Add(date.UtcTicks / TimeSpan.TicksPerDay);
+            if (++rank > prefs.Protection.Keep && age >= TimeSpan.FromDays(tuning.KeepDays) && !hourly && !daily) plan.Add(row.Id);
         }
         return plan;
     }
@@ -103,7 +106,7 @@ public sealed partial class LocalCaptureStore
         int old = Directory.Exists(archive) ? Directory.EnumerateFiles(archive, "capture-*.srse").Count() : 0;
         return new(valid.Length, records.Count - valid.Length, valid.Sum(x => x.Apps), valid.Sum(x => x.Folders),
             prefs.Items.Values.Count(x => x.Pinned), valid.FirstOrDefault()?.CapturedAt, old,
-            records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture());
+            records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture(prefs.Protection.Tuning));
     }
 
     public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false)
@@ -115,12 +118,12 @@ public sealed partial class LocalCaptureStore
         var prefs = settings.Read();
         var policy = prefs.Protection;
         var now = DateTimeOffset.UtcNow;
-        if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
+        if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture(prefs.Protection.Tuning))
             return CheckpointResult.Blocked;
         var service = safety || hibernate ? LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest) : LocalCaptureService.OpenForProtection();
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);
         if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
-        if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture())
+        if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture(prefs.Protection.Tuning))
             return CheckpointResult.Blocked;
         if (hibernate)
         {
@@ -129,10 +132,10 @@ public sealed partial class LocalCaptureStore
             string key = DesktopPreferences.Key(checkpoint.Id,checkpoint.SourceSha256);
             var next = prefs.Edit(prefs.Theme,key,new DesktopAnnotation(true,"","Hibernate checkpoint"));
             var automatic = new[]{key}.Concat(prefs.SleepKeys).Distinct().ToArray();
-            foreach (var previous in automatic.Skip(3))
+            foreach (var previous in automatic.Skip(policy.Tuning?.SleepCount??3))
                 if (next.Items.GetValueOrDefault(previous) == new DesktopAnnotation(true,"","Hibernate checkpoint"))
                     next.Items.Remove(previous);
-            settings.Write(next with {SleepKeys=automatic.Take(3).ToArray()});
+            settings.Write(next with {SleepKeys=automatic.Take(policy.Tuning?.SleepCount??3).ToArray()});
             return CheckpointResult.Saved;
         }
         if (safety)

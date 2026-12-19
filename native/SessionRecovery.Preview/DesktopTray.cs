@@ -19,7 +19,7 @@ internal sealed class DesktopTray : IDisposable
     internal static void SetSignIn(bool enabled)
     {
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 4 App", "SessionRecovery.DesktopTest.exe");
+            "Bilalmesk", "Session Recovery Studio 5 App", "SessionRecovery.DesktopTest.exe");
         if (!string.Equals(installed, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
             Command.Length > 260) throw new IOException();
         using var key = Registry.CurrentUser.CreateSubKey(AutoKey);
@@ -74,10 +74,10 @@ internal sealed class DesktopTray : IDisposable
     private const int CaptureKey=4702;
     internal bool ShortcutActive { get; private set; }
 
-    internal static bool Idle()
+    internal static bool Idle(int minutes=15)
     {
         var last=new LastInput {Size=(uint)Marshal.SizeOf<LastInput>()};
-        return GetLastInputInfo(ref last) && unchecked((uint)Environment.TickCount-last.Time)>=900000;
+        return GetLastInputInfo(ref last) && unchecked((uint)Environment.TickCount-last.Time)>=minutes*60000L;
     }
 
     internal static bool Fullscreen() => SHQueryUserNotificationState(out var state)==0 && state is 2 or 3 or 4 or 7;

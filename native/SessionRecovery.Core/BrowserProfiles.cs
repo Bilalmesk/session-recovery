@@ -167,6 +167,9 @@ internal static class BrowserProfiles
             var urls = group.Select(item => item[1]).Where(url=>details.KeepDuplicates ? !existing.Contains(url) : existing.Add(url)).ToArray();
             if (urls.Length == 0) continue;
             var args = new List<string> { firefox ? "-new-window" : "--new-window" };
+            // A fresh installation can route startup to onboarding instead of the approved URLs.
+            // Limit this to explicit Chrome / Brave web restores. Do not change session-only mode.
+            if(!running && Leaf(image) is ("chrome.exe" or "brave.exe")) args.Add("--no-first-run");
             foreach (var url in urls)
             {
                 if (firefox && args.Count > 1) args.Add("-new-tab");

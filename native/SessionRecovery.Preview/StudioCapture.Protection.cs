@@ -11,7 +11,7 @@ public sealed partial class StudioCapture
     private DesktopTray? _tray;
     private Button? _protection, _hide, _undo;
     private StackPanel? _utilities;
-    private static readonly int[] Intervals = [1,3,5,15,30];
+    private static readonly int[] Intervals = [1,3,5,10,15,30,60,120,240];
     private static readonly int[] Limits = [24,48,96];
     private bool _firstLoad = true;
     private bool _protecting;
@@ -118,7 +118,7 @@ public sealed partial class StudioCapture
                 bool paused = policy.Paused(now);
                 if (paused != wasPaused) { wasPaused = paused; ApplyProtection(); }
                 if (paused || _editing || _phase != Phase.History) continue;
-                if(policy.PauseIdle && DesktopTray.Idle() || policy.PauseFullscreen && DesktopTray.Fullscreen())
+                if(policy.PauseIdle && DesktopTray.Idle(policy.Tuning?.IdleMinutes??15) || policy.PauseFullscreen && DesktopTray.Fullscreen())
                 {
                     ProtectionClock.Text="Automatic capture is waiting for desktop activity.";
                     continue;
@@ -255,12 +255,12 @@ public sealed partial class StudioCapture
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
             panel.Children.Insert(1,ReportText("Leave Studio open or hide it in the tray. Closing Studio stops automatic capture. Choose browser settings below."));
-            var idle=Option("PauseIdle","Pause automatic capture after 15 minutes idle",policy.PauseIdle);
+            var idle=Option("PauseIdle","Pause automatic capture when idle",policy.PauseIdle);
             var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
             var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
             var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
-            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","15","30");
+            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","10","15","30","60","120","240");
             AutomationProperties.SetAutomationId(interval,"ProtectionInterval");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
             panel.Children.Add(interval);
@@ -315,13 +315,18 @@ public sealed partial class StudioCapture
             panel.Children.Add(keep);
             panel.Children.Add(ReportText(L("Exclusions apply. Close exits Studio. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
                 "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
+            var tuning=new TuningPanel(policy.Tuning??new DesktopTuning());
+            panel.Children.Add(tuning.View);
             var dialog = new ContentDialog { XamlRoot = root, Title = L("Protection and recovery", "الحماية والاستعادة"),
                 Content = new ScrollViewer { Content = panel, MaxHeight = 400 },
                 PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
                 DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
             if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
+            var advanced=tuning.Read();
+            if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
             SaveProtection(prefs, policy with
             {
+                Tuning=advanced==new DesktopTuning()?null:advanced,
                 PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
                 CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,

@@ -40,6 +40,7 @@ public sealed class ApprovedRestore
     private readonly Func<Guid, string, Capture?> read;
     private readonly Func<ApprovedRestoreTarget, CancellationToken, ITargetLease> pin;
     private readonly RestoreRequestJournal journal;
+    internal DesktopTuning Timing { get; private init; } = new();
 
     private ApprovedRestore(Func<Guid, string, Capture?> read, Func<ApprovedRestoreTarget, CancellationToken, ITargetLease> pin,
         RestoreRequestJournal journal)
@@ -68,7 +69,11 @@ public sealed class ApprovedRestore
                     _ => throw new IOException("Unsupported captured target.")
                 }, x.Path) { Context = x.Context }).ToArray()));
         }, WindowsApprovedRestore.Pin,
-            new RestoreRequestJournal(paths.RestoreRequests));
+            new RestoreRequestJournal(paths.RestoreRequests))
+        {
+            Timing=profile==CaptureDataProfile.DesktopTest ?
+                DesktopPreferenceStore.ForCurrentUser().Read().Protection.Tuning??new DesktopTuning() : new DesktopTuning()
+        };
     }
 
     /// <summary>Builds a fresh review; this never launches or creates a receipt.</summary>
@@ -149,8 +154,10 @@ public sealed class ApprovedRestore
                     }
                     checks.Add((binding, guard));
                 }
-                foreach (var (binding, lease) in checks.OrderByDescending(c => c.Binding.View.Context?.Unsaved == true))
+                foreach (var (binding, lease) in checks.OrderBy(c=>Timing.RuleFor(c.Binding.View).Rank).ThenByDescending(c => c.Binding.View.Context?.Unsaved == true))
                 {
+                    int delay=Timing.RuleFor(binding.View).Delay;
+                    if(delay>0) Task.Delay(TimeSpan.FromSeconds(delay),token).GetAwaiter().GetResult();
                     if (!SameScope(plan, token)) return Result(ApprovedRestoreStatus.CaptureChanged);
                     int index = binding.View.Index;
                     token.ThrowIfCancellationRequested();
@@ -214,6 +221,9 @@ public sealed partial class ApprovedRestorePlan
     internal IReadOnlyList<Binding> Bindings { get; }
     public string ReviewId { get; }
     public IReadOnlyList<ApprovedRestoreTarget> Targets { get; }
+    public IEnumerable<ApprovedRestoreTarget> LaunchSequence =>
+        Targets.OrderBy(t=>engine.Timing.RuleFor(t).Rank).ThenByDescending(t=>t.Context?.Unsaved==true);
+    public int DelaySeconds(ApprovedRestoreTarget item)=>engine.Timing.RuleFor(item).Delay;
 
     internal ApprovedRestorePlan(ApprovedRestore engine, Guid snapshotId, string sourceSha256, Binding[] bindings)
     {

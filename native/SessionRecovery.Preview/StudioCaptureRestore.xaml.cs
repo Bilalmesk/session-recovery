@@ -338,7 +338,7 @@ public sealed partial class StudioCaptureRestore : UserControl
 
     private void ShowExactItems(ApprovedRestorePlan plan, IReadOnlyDictionary<int, PriorRestoreOutcome> prior,
         bool showUnrequested = false) =>
-        RestoreExactItems.ItemsSource = plan.Targets.Select(item => new LocalRestoreRow(item.Index,
+        RestoreExactItems.ItemsSource = plan.LaunchSequence.Select(item => new LocalRestoreRow(item.Index,
             (DesktopTestBuild.Active ? $"{item.Index+1} · " : "") + Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
             ((prior.TryGetValue(item.Index, out var evidence) ? evidence : PriorRestoreOutcome.Unknown) switch
             {
@@ -346,7 +346,7 @@ public sealed partial class StudioCaptureRestore : UserControl
                 PriorRestoreOutcome.Unknown => " · " + L("Outcome unclear", "النتيجة غير واضحة"),
                 _ when showUnrequested => " · " + L("Not requested", "لم يُطلب الفتح"),
                 _ => ""
-            }) + ContextLabel(item.Context), item.Path)).ToArray();
+            }) + (plan.DelaySeconds(item)>0 ? $" · Wait {plan.DelaySeconds(item)} s" : "") + ContextLabel(item.Context), item.Path)).ToArray();
 
     private void ApplyPatternsClicked(object sender, RoutedEventArgs args)
     {
