@@ -101,10 +101,12 @@ internal static class NativeBrowserTabs
                 Visit(frame,0,false);
                 trace?.Invoke($"Browser frame controls={nodes} tabs={tabs.Count} address={bar!=null} excluded={excluded}");
                 if(excluded || bar==null || tabs.Count is 0 or >150 || nodes>=800) continue;
-                var initial=tabs.SingleOrDefault(t=>t.Property(30079) is true);
+                static bool Active(Element tab)=>tab.Property(30079) is true || tab.Property(30096) is int flags && (flags&2)!=0;
+                var initial=tabs.SingleOrDefault(Active);
+                trace?.Invoke($"Browser frame initial={initial!=null}");
                 if(initial==null) continue;
                 static void Select(Element tab)=>((Selection)tab.Pattern(10010)).Select();
-                string Address()=>bar.Property(30045) as string ?? "";
+                string Address()=>bar.Property(30045) as string ?? bar.Property(30093) as string ?? "";
                 int before=count;
                 try
                 {
@@ -113,17 +115,22 @@ internal static class NativeBrowserTabs
                         token.ThrowIfCancellationRequested();
                         if(!Current() || watch.Elapsed.TotalSeconds>18 || count>=150) break;
                         string previous=Address();
-                        if(tab.Property(30079) is not true)
+                        if(!Active(tab))
                         {
                             Select(tab);
                             for(int i=0;i<16;i++)
                             {
                                 Thread.Sleep(25);
-                                if(tab.Property(30079) is true && Address()!=previous) break;
+                                if(Active(tab) && Address()!=previous) break;
                             }
-                            if(tab.Property(30079) is not true) break;
+                            if(!Active(tab)) break;
                         }
                         string value=Address();
+                        var legacy=bar.Property(30093) as string ?? "";
+                        trace?.Invoke($"Browser frame address present={value.Length>0} scheme={value.Contains("://")} legacy scheme={legacy.Contains("://")}");
+                        if(!value.Contains("://") && legacy.Contains("://")) value=legacy;
+                        if(!value.Contains("://") && !value.Any(char.IsWhiteSpace) && value.Split('/')[0].Contains('.') &&
+                            !value.Contains('@') && !value.Contains(':')) value="https://"+value;
                         if(!BrowserSessionUrl.TryProject(value,out var url) || BrowserProfiles.Excluded(url,blocked) ||
                             dedup && !seen.Add(url)) continue;
                         if(output.Length+url.Length>20000) break;
@@ -131,7 +138,7 @@ internal static class NativeBrowserTabs
                         count++;
                     }
                 }
-                finally {if(Current() && initial.Property(30079) is not true) Select(initial);}
+                finally {if(Current() && !Active(initial)) Select(initial);}
                 if(count>before) group++;
             }
             catch(Exception ex) when(ex is not (OutOfMemoryException or OperationCanceledException))

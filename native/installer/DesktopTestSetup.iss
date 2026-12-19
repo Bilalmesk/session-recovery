@@ -373,7 +373,7 @@ var
   Key, Expected, Actual: String;
 begin
   Key := 'Software\' + Vendor + '\NativeMessagingHosts\com.bilalmesk.session_recovery_studio';
-  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Desktop Test Data\Connector\studio3.json');
+  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 3 Connector\studio3.json');
   if RegQueryStringValue(HKCU, Key, '', Actual) then
     if CompareText(Actual, Expected) = 0 then
       RegDeleteValue(HKCU, Key, '');

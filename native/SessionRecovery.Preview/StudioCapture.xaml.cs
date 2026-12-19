@@ -349,7 +349,7 @@ public sealed partial class StudioCapture : UserControl
             : L($"Selected: {count.ToString(_culture)}", $"العناصر المحددة: {count.ToString(_culture)}")) +
             ExcludedSummary(_draft) +
             (_draft?.Limited == true ? L(" Some eligible items may be missing.", " قد لا تظهر بعض العناصر المؤهلة.") : "");
-        if(retry) Status.Text+=" [B10] Select your browser and choose Read open tabs. Use regular windows only. Tabs will switch briefly and return to the original.";
+        if(retry) Status.Text+=" [B10] Select your browser and choose Read open tabs. Use regular windows only. Tabs switch briefly. Review addresses before restore. Hidden schemes default to HTTPS.";
     }
 
     private void Present(Phase phase)
