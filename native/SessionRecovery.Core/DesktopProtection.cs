@@ -117,7 +117,7 @@ public sealed partial class LocalCaptureStore
         var now = DateTimeOffset.UtcNow;
         if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture())
             return CheckpointResult.Blocked;
-        var service = LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest);
+        var service = safety || hibernate ? LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest) : LocalCaptureService.OpenForProtection();
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);
         if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
         if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture())
@@ -143,6 +143,9 @@ public sealed partial class LocalCaptureStore
                 UndoKey = DesktopPreferences.Key(saved.Id, saved.SourceSha256) });
             return CheckpointResult.Saved;
         }
+        // A pause or updated exclusion while reading tabs invalidates this scan.
+        if(settings.Read().Revision != prefs.Revision || policy.Paused(DateTimeOffset.UtcNow))
+            return CheckpointResult.Blocked;
         // A periodic checkpoint is also proof of freshness when the desktop is unchanged.
         store.ArchiveOlder(prefs, now, token);
         return store.SaveDesktopCheckpoint(current.Targets, now, token);

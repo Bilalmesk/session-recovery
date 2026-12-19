@@ -70,6 +70,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon Glyph="&#xE774;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
                                 <TextBlock x:Name="TabCount" Text="—" FontSize="21" FontWeight="SemiBold" />
+                                <Polyline x:Name="TabTrend" Width="64" Height="24" Stroke="{ThemeResource StudioMint}" StrokeThickness="2" StrokeLineJoin="Round" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

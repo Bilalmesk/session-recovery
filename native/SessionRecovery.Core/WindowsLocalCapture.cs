@@ -86,6 +86,13 @@ public sealed partial class LocalCaptureService
             profile == CaptureDataProfile.DesktopTest ? DesktopPreferenceStore.ForCurrentUser().Read : null);
     }
 
+    internal static LocalCaptureService OpenForProtection()
+    {
+        if(!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        return new(LocalCaptureStore.OpenProfile(CaptureDataProfile.DesktopTest),WindowsLocalCapture.ScanProtected,
+            LocalCapturePath.VerifyLocalTarget,DesktopPreferenceStore.ForCurrentUser().Read);
+    }
+
     public static LocalCaptureService OpenForReview(CaptureDataProfile profile)
     {
         if(profile!=CaptureDataProfile.DesktopTest) return OpenProfile(profile);
@@ -305,11 +312,13 @@ internal static class WindowsLocalCapture
         Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read());
 
     [SupportedOSPlatform("windows")]
+    internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanProtected(CancellationToken token) =>
+        Inspect(token,DesktopPreferenceStore.ForCurrentUser().Read(),automatic:true);
     internal static (IReadOnlyList<LocalCaptureTarget>, bool) ScanForReview(CancellationToken token) =>
         Inspect(token, DesktopPreferenceStore.ForCurrentUser().Read(),true);
 
     [SupportedOSPlatform("windows")]
-    private static (IReadOnlyList<LocalCaptureTarget>, bool) Inspect(CancellationToken token, DesktopPreferences? preferences,bool manual=false)
+    private static (IReadOnlyList<LocalCaptureTarget>, bool) Inspect(CancellationToken token, DesktopPreferences? preferences,bool manual=false,bool automatic=false)
     {
         if (!Environment.UserInteractive || !ProcessIdToSessionId((uint)Environment.ProcessId, out uint session) || session == 0)
             throw new IOException("An interactive Windows session is required.");
@@ -367,7 +376,7 @@ internal static class WindowsLocalCapture
             if (!distinct.Add(path) || !LocalCapturePath.VerifyLocalTarget(target)) continue;
             if (preferences is not null && !preferences.Excludes(target))
             {
-                var context = AppContextData.Inspect(path, hwnd, preferences,pid,manual ? null : token);
+                var context = AppContextData.Inspect(path, hwnd, preferences,pid,automatic ? token : null);
                 if (BrowserProfiles.Supported(path) && context.Browser == 0)
                 {
                     if(!manual || preferences.Protection.Browser is not (1 or 2)) continue;

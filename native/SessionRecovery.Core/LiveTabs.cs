@@ -34,7 +34,7 @@ public static class LiveTabs
 
     public static string[] Inventory()
     {
-        string[] names=["brave.exe","chrome.exe","msedge.exe","firefox.exe","chromium.exe","vivaldi.exe","opera.exe"];
+        string[] names=["brave.exe","chrome.exe","msedge.exe","firefox.exe","waterfox.exe","librewolf.exe","chromium.exe","vivaldi.exe","opera.exe"];
         var result=new List<string>();
         foreach(var name in names)
         {

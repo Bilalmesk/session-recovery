@@ -70,10 +70,12 @@ async Task<IBrowserContext> Start(string folder)
 }
 var started=DateTime.UtcNow;
 string saved="";
+byte[] geckoFixture=null;
 await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
+    if(manual) await before.Pages[1].Mouse.ClickAsync(100,100);
     if(installed)
     {
         File.WriteAllText("ready","");
@@ -83,7 +85,7 @@ await using(var before=await Start(profile))
     else if(manual)
     {
         await Task.Delay(2000);
-        saved=BrowserProfiles.Automatic(image,[],true,default);
+        saved=BrowserProfiles.Automatic(image,[],true,default,Console.WriteLine);
         Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
         if(saved.Split('\n').Length!=2) return 9;
         if(BrowserProfiles.Automatic(image,["example.org"],true,default)!="") return 10;
@@ -115,7 +117,11 @@ await using(var before=await Start(profile))
     {
         await Task.Delay(1000);
         saved=BrowserProfiles.Collect(image,[],true,BrowserProfiles.Sessions(image,root),BrowserProfiles.ReadBounded);
-        if(saved.Split('\n').Length==2) break;
+        if(saved.Split('\n').Length==2)
+        {
+            if(firefox) geckoFixture=File.ReadAllBytes(BrowserProfiles.Sessions(image,root).First(File.Exists));
+            break;
+        }
     }
     Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live browser capture.":"Live file unavailable. Checking persistence after normal exit.");
 }
@@ -159,6 +165,19 @@ if(saved.Split('\n').Length!=2)
         return 1;
     }
     Console.WriteLine("Observed two persisted tabs after normal exit.");
+}
+if(firefox)
+{
+    geckoFixture??=File.ReadAllBytes(BrowserProfiles.Sessions(image,root,started).First(File.Exists));
+    foreach(var family in new[]{"Waterfox","LibreWolf"})
+    {
+        var folder=Directory.CreateDirectory(Path.Combine(root,family,"Profiles","test.default","sessionstore-backups"));
+        File.WriteAllBytes(Path.Combine(folder.FullName,"recovery.jsonlz4"),geckoFixture);
+        var variant=Path.Combine(root,family.ToLowerInvariant()+".exe");
+        var replay=BrowserProfiles.Collect(variant,[],true,BrowserProfiles.Sessions(variant,root),BrowserProfiles.ReadBounded);
+        if(replay!=saved || !BrowserProfiles.Gecko(variant)) return 15;
+    }
+    Console.WriteLine("Waterfox and LibreWolf layouts parsed the Firefox sample.");
 }
 var snapshot = new AppContextData(null,false,2,saved,0);
 if(brave || manual)

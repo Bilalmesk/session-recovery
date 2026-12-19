@@ -10,9 +10,11 @@ internal static class BrowserProfiles
         ["chrome.exe"]=@"Google\Chrome\User Data", ["msedge.exe"]=@"Microsoft\Edge\User Data",
         ["brave.exe"]=@"BraveSoftware\Brave-Browser\User Data", ["vivaldi.exe"]=@"Vivaldi\User Data",
         ["chromium.exe"]=@"Chromium\User Data", ["opera.exe"]=@"Opera Software\Opera Stable",
-        ["opera_gx.exe"]=@"Opera Software\Opera GX Stable", ["firefox.exe"]=@"Mozilla\Firefox\Profiles"
+        ["opera_gx.exe"]=@"Opera Software\Opera GX Stable", ["firefox.exe"]=@"Mozilla\Firefox\Profiles",
+        ["waterfox.exe"]=@"Waterfox\Profiles", ["librewolf.exe"]=@"LibreWolf\Profiles"
     };
     internal static string Leaf(string path) => path[(path.LastIndexOf('\\')+1)..].ToLowerInvariant();
+    internal static bool Gecko(string image) => Leaf(image) is "firefox.exe" or "waterfox.exe" or "librewolf.exe";
     internal static bool Supported(string path) => Roots.ContainsKey(Leaf(path));
     internal static bool ValidRule(string rule)
     {
@@ -62,7 +64,7 @@ internal static class BrowserProfiles
     internal static IEnumerable<string> Sessions(string image,string? profileBase=null,DateTime? retrySince=null)
     {
         string leaf = Leaf(image);
-        bool firefox = leaf == "firefox.exe", opera = leaf.StartsWith("opera",StringComparison.Ordinal);
+        bool firefox = Gecko(image), opera = leaf.StartsWith("opera",StringComparison.Ordinal);
         string relative = Roots[leaf];
         if (leaf == "chrome.exe" && image.Contains(@"\Chromium\",StringComparison.OrdinalIgnoreCase)) relative = Roots["chromium.exe"];
         if (opera && image.Contains("Opera GX",StringComparison.OrdinalIgnoreCase)) relative = Roots["opera_gx.exe"];
@@ -96,14 +98,14 @@ internal static class BrowserProfiles
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal static string Automatic(string image,string[] blocked,bool deduplicate,CancellationToken token)
+    internal static string Automatic(string image,string[] blocked,bool deduplicate,CancellationToken token,Action<string>? trace=null)
     {
         token.ThrowIfCancellationRequested();
         if (LiveTabs.TryRead(image,blocked,deduplicate) is { } connected) return connected;
-        if (Leaf(image) != "firefox.exe")
+        if (!Gecko(image))
         {
             // A locked file or an older profile must not take priority over an open frame.
-            var current = Task.Run(() => NativeBrowserTabs.Read(image,blocked,deduplicate,token),token)
+            var current = Task.Run(() => NativeBrowserTabs.Read(image,blocked,deduplicate,token,trace),token)
                 .GetAwaiter().GetResult();
             if (current.Length != 0) return current;
         }
@@ -128,7 +130,7 @@ internal static class BrowserProfiles
                 index++;
                 try
                 {
-                    bool firefox = Leaf(image) == "firefox.exe";
+                    bool firefox = Gecko(image);
                     var bytes = read(file,firefox ? FirefoxSessionReader.MaxFileBytes : ChromiumSessionReader.MaxFileBytes);
                     var result = firefox ? FirefoxSessionReader.Read(bytes) :
                         ChromiumSessionReader.Read(bytes,Leaf(image)=="msedge.exe" ? ChromiumSessionScope.EdgeRegularSessionService : ChromiumSessionScope.RegularSessionService);
@@ -152,7 +154,7 @@ internal static class BrowserProfiles
 
     internal static IEnumerable<string[]> Requests(string image, AppContextData details)
     {
-        bool running = Running(image), firefox = Leaf(image) == "firefox.exe";
+        bool running = Running(image), firefox = Gecko(image);
         if (details.Browser == 3 || details.Browser == 1 && details.Resources.Length == 0)
         {
             if (!running) yield return new[]{firefox ? "-restore" : "--restore-last-session"};

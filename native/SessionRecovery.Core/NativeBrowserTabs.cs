@@ -49,7 +49,7 @@ internal static class NativeBrowserTabs
 
     internal static string Read(string image,string[] blocked,bool dedup,CancellationToken token,Action<string>? trace=null)
     {
-        if(!BrowserProfiles.Supported(image) || BrowserProfiles.Leaf(image)=="firefox.exe") return "";
+        if(!BrowserProfiles.Supported(image) || BrowserProfiles.Gecko(image)) return "";
         var output=new StringBuilder();
         var seen=new HashSet<string>(StringComparer.Ordinal);
         var handles=new List<nint>();
@@ -103,7 +103,7 @@ internal static class NativeBrowserTabs
                 if(excluded || bar==null || tabs.Count is 0 or >150 || nodes>=800) continue;
                 static bool Active(Element tab)=>tab.Property(30079) is true || tab.Property(30096) is int flags && (flags&2)!=0;
                 var initial=tabs.SingleOrDefault(Active);
-                trace?.Invoke($"Browser frame initial={initial!=null}");
+                trace?.Invoke($"Browser frame initial={initial!=null} editing={bar.Property(30008) is true}");
                 if(initial==null || bar.Property(30008) is true) continue;
                 static void Select(Element tab)=>((Selection)tab.Pattern(10010)).Select();
                 string Address()=>bar.Property(30045) as string ?? bar.Property(30093) as string ?? "";

@@ -81,7 +81,10 @@ jobs:
         run: |
           $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
           if(Test-Path -LiteralPath $destination) { throw 'Unexpected fixture directory' }
-          dotnet publish checks/browser -c Release -o $destination
+          $fixture=Join-Path $env:RUNNER_TEMP 'BrowserSource'
+          git worktree add --detach $fixture $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare isolated source' }
+          dotnet publish (Join-Path $fixture 'checks/browser') -c Release -o $destination
       - name: Compile once and exercise the same installer as a disposable standard user
         shell: pwsh
         run: |
