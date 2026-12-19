@@ -44,7 +44,7 @@ public sealed partial class StudioCapture
         bool importing = false;
         try
         {
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport) return;
+            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport) return;
             var store = LocalCaptureStore.OpenProfile(_profile);
             string? password = format.SelectedIndex == 0 ? pass.Password : null;
             if (password != null && (password.Length < 12 || action.SelectedIndex == 0 && password != confirm.Password))

@@ -23,7 +23,8 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Border x:Name="DesktopBoard" Visibility="Collapsed" Padding="16,12" CornerRadius="14"
+        <StackPanel x:Name="DesktopBoard" Visibility="Collapsed" Spacing="10">
+        <Border Padding="16,12" CornerRadius="14"
                 Background="{ThemeResource StudioSpotlight}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                 <StackPanel Spacing="6">
@@ -37,6 +38,45 @@
                 </StackPanel>
             </Grid>
         </Border>
+            <Grid x:Name="Metrics" ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="SNAPSHOTS" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE81C;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
+                                <TextBlock x:Name="SnapshotCount" Text="—" FontSize="21" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="APPS CAPTURED" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE71D;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
+                                <TextBlock x:Name="AppCount" Text="—" FontSize="21" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="BROWSER TABS" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE774;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
+                                <TextBlock x:Name="TabCount" Text="—" FontSize="21" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="LOCAL STORAGE" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xEDA2;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
+                                <TextBlock x:Name="LocalSize" Text="—" FontSize="21" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+            </Grid>
+        </StackPanel>
         <Border x:Name="CaptureActions" Grid.Row="1" Padding="12,8" CornerRadius="10" Background="{ThemeResource StudioCard}"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <StackPanel Spacing="7">
@@ -65,6 +105,7 @@
                         <TextBlock x:Name="ScoreValue" FontSize="24" FontWeight="SemiBold" Text="—" />
                         <ProgressBar x:Name="ScoreGauge" Minimum="0" Maximum="100" />
                         <TextBlock x:Name="StorageValue" TextWrapping="Wrap" FontSize="12" />
+                        <TextBlock Text="QUICK ACTIONS" FontSize="11" Margin="0,6,0,0" CharacterSpacing="80"/>
                         <Button x:Name="LatestAction" Content="Restore latest snapshot" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="DashboardRestoreLatest" />
                         <Button x:Name="UndoAction" Content="Undo last restore" HorizontalAlignment="Stretch" />
                         <Button x:Name="DiagnosticAction" Content="Run diagnostics" HorizontalAlignment="Stretch" />
@@ -99,6 +140,16 @@
                 </ListView>
             </Grid>
         </Border>
+        <Grid Grid.RowSpan="3" x:Name="StudioPage" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="14" Background="{ThemeResource StudioCanvas}">
+            <TextBlock x:Name="PageCaption" FontSize="26" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="StudioPageTitle"/>
+            <Border Grid.Row="1" CornerRadius="14" Padding="20,14" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+                <ScrollViewer x:Name="PageBody" Padding="0,0,14,0" HorizontalContentAlignment="Stretch" />
+            </Border>
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+                <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
+                <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
+            </StackPanel>
+        </Grid>
         <Border Grid.Row="1" Grid.RowSpan="2" x:Name="RestorePanel" Visibility="Collapsed" Padding="12"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12"
                 Background="{ThemeResource StudioCard}">

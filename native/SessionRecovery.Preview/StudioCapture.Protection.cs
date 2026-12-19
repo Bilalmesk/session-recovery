@@ -175,7 +175,7 @@ public sealed partial class StudioCapture
             return;
         }
         Present(Phase.Restoring);
-        await RestoreSurface.EnterAsync(_culture, _profile, row.Id, digest, _windowToken);
+        await ShowReviewWindowAsync(row.Id, digest, _windowToken);
     }
 
     private void TogglePause()
@@ -281,7 +281,7 @@ public sealed partial class StudioCapture
                 Content = new ScrollViewer { Content = panel, MaxHeight = 400 },
                 PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
                 DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
+            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
             SaveProtection(prefs, policy with
             {
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true, OfferLatest = offer.IsChecked == true,

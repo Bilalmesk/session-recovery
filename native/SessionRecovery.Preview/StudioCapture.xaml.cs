@@ -92,6 +92,8 @@ public sealed partial class StudioCapture : UserControl
     {
         _visiblePage = false;
 #if SESSION_RECOVERY_DESKTOP_TEST
+        EndPage();
+        _reviewWindow?.Close();
         StopSchedule();
 #endif
         RestoreSurface.Leave();
@@ -105,6 +107,10 @@ public sealed partial class StudioCapture : UserControl
 
     internal bool HandleEscape()
     {
+#if SESSION_RECOVERY_DESKTOP_TEST
+        if (_pageResult!=null) { EndPage(); return true; }
+        if (_review!=null) return _review.HandleEscape();
+#endif
         if (_phase == Phase.Restoring) return RestoreSurface.HandleEscape();
         if (_phase == Phase.Writing) return true; // Commit already confirmed.
         if (_phase == Phase.History) return false;
@@ -176,7 +182,11 @@ public sealed partial class StudioCapture : UserControl
             History.SelectedItem is not CaptureHistoryRow { CanRestore: true, Digest: { } digest } row) return;
         _request?.Cancel();
         Present(Phase.Restoring);
+#if SESSION_RECOVERY_DESKTOP_TEST
+        await ShowReviewWindowAsync(row.Id,digest,_windowToken);
+#else
         await RestoreSurface.EnterAsync(_culture, _profile, row.Id, digest, _windowToken);
+#endif
     }
 
     private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -334,7 +344,7 @@ public sealed partial class StudioCapture : UserControl
                 "اختر ما تريد حفظه. تتحكم الحماية في تخطيط النوافذ وجلسات المتصفح ومراجع الملفات.");
         CaptureActions.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
         CaptureList.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
-        RestorePanel.Visibility = restoring ? Visibility.Visible : Visibility.Collapsed;
+        RestorePanel.Visibility = restoring && !DesktopTestBuild.Active ? Visibility.Visible : Visibility.Collapsed;
         OpenRestore.Visibility = phase == Phase.History ? Visibility.Visible : Visibility.Collapsed;
         OpenRestore.IsEnabled = phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };
         bool choosing = phase is Phase.Review or Phase.Writing;

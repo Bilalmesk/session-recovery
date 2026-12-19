@@ -21,7 +21,7 @@ public sealed partial class TimelineWindow
         void Add(string key,string en,string ar,string icon)
         {
             var item=new NavigationViewItem {Content=Local(en,ar),Tag=key,Icon=new FontIcon {Glyph=icon},
-                SelectsOnInvoked=key is "Snapshots" or "Workspaces"};
+                SelectsOnInvoked=key != "Restore"};
             AutomationProperties.SetAutomationId(item,"DesktopNav"+key);
             Destinations.MenuItems.Add(item);
         }
@@ -34,6 +34,10 @@ public sealed partial class TimelineWindow
         Add("About","About","حول","\uE946");
         Add("Protection","Automatic protection","الحماية التلقائية","\uEA18");
         Add("Restore","Restore a session","استعادة جلسة","\uE777");
+        if(_capturePage!=null) _capturePage.SectionChanged+=key=>{
+            if(Destinations.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i=>i.Tag as string==key) is { } tab)
+                SelectDestination(tab);
+        };
         Destinations.ItemInvoked+=(_,args)=>
         {
             if(args.InvokedItemContainer is not NavigationViewItem {Tag:string key} || _capturePage==null) return;
@@ -50,6 +54,13 @@ public sealed partial class StudioCapture
 
     internal bool OpenSection(string key)
     {
+        if(_reviewWindow!=null) { _reviewWindow.Activate(); return false; }
+        if(_pageResult!=null)
+        {
+            EndPage();
+            DispatcherQueue.TryEnqueue(()=>{ if(OpenSection(key) && key!="Restore") SectionChanged?.Invoke(key); });
+            return true;
+        }
         if (!MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || _filter==null || _view==null) return false;
         switch(key)
         {
@@ -91,7 +102,7 @@ public sealed partial class StudioCapture
             var dialog=new ContentDialog {XamlRoot=root,Title="Session Recovery",
                 Content=ReportText($"Native C# · x64 · {typeof(StudioCapture).Assembly.GetName().Version}\n\nLocal storage for this Windows account. Previous installations keep their own snapshots.\n\nUse Support report to preview diagnostic information before copying it."),
                 CloseButtonText=L("Close","إغلاق")};
-            await dialog.ShowAsync();
+            await ShowPageAsync(dialog);
         }
         catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="About unavailable [D06]"; }
         finally { _editing=false; }
@@ -99,9 +110,11 @@ public sealed partial class StudioCapture
 
     private void UpdateDashboard()
     {
-        if(!DesktopTestBuild.Active || !_ready) return;
+        if(!DesktopTestBuild.Active || !_ready || _pageResult!=null) return;
         if(!_boundDashboard)
         {
+            PageAccept.Click+=(_,_)=>EndPage(ContentDialogResult.Primary);
+            PageCancel.Click+=(_,_)=>EndPage();
             AutoControl.Click+=EditProtection;
             SizeChanged+=(_,_)=>SizeDashboard();
             DiagnosticAction.Click+=InsightsClicked;
@@ -129,6 +142,9 @@ public sealed partial class StudioCapture
         BrowserControl.Content=policy?.Browser switch {1=>"Browser tabs · Smart",2=>"Browser tabs · Captured",3=>"Browser · Native",_=>"Enable browser tabs"};
         PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Dashboard","لوحة التحكم")};
         var latest=_latestSummary;
+        SnapshotCount.Text=_allRows.Count(r=>r.CanRestore).ToString(_culture);
+        AppCount.Text=(latest?.Apps??0).ToString(_culture);
+        TabCount.Text=(latest?.Tabs??0).ToString(_culture);
         PageStats.Text=latest==null?"No snapshots yet · Capture now to get started":
             $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs" + (latest.Browsers>0 && latest.Tabs==0?" · Browser session only":"");
         Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
@@ -137,6 +153,7 @@ public sealed partial class StudioCapture
 
     private void SizeDashboard()
     {
+        Metrics.Visibility=_section=="Dashboard" && ActualWidth>=760 && ActualHeight>=620 ? Visibility.Visible:Visibility.Collapsed;
         QuickPanel.Visibility=_section=="Dashboard" && _phase==Phase.History && ActualWidth>=760
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -151,6 +168,7 @@ public sealed partial class StudioCapture
             if(version!=_scoreRevision || _windowToken.IsCancellationRequested) return;
             ScoreValue.Text=$"{report.Score} / 100";
             ScoreGauge.Value=report.Score;
+            LocalSize.Text=report.Bytes>=1048576?$"{report.Bytes/1048576.0:N1} MB":$"{report.Bytes/1024.0:N1} KB";
             StorageValue.Text=$"{report.Bytes/1024.0:N1} KiB local · {report.Unreadable} unreadable";
             ToolTipService.SetToolTip(ScoreValue,string.Join("\n",report.Findings));
         }

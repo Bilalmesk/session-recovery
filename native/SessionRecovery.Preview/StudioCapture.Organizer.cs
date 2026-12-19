@@ -179,7 +179,7 @@ public sealed partial class StudioCapture
         _editing = true;
         try
         {
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport ||
+            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport ||
                 !ReferenceEquals(_preferences, prefs) || (!global && key != RowKey(History.SelectedItem as CaptureHistoryRow))) return;
             var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
             var rules = exclusions.Text.Replace('\r', '\n').Split('\n',
