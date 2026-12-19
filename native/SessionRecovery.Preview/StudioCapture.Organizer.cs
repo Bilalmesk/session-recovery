@@ -166,27 +166,67 @@ public sealed partial class StudioCapture
             Text = string.Join("\r", prefs.Exclusions)
         };
         AutomationProperties.SetAutomationId(exclusions, "DesktopExclusions");
+        var sites = new TextBox { Header=L("Excluded domains or exact web addresses","المواقع المستبعدة"),
+            PlaceholderText="example.org", Text=string.Join("\r",prefs.Protection.BlockedSites),
+            AcceptsReturn=true, TextWrapping=TextWrapping.Wrap,MinHeight=96 };
+        AutomationProperties.SetAutomationId(sites,"StudioExcludedSites");
         if(onlyExclusions) panel.Children.Clear();
+        if(global && !onlyExclusions)
+        {
+            var protect=new Button {Content=L("Snapshot timing, restore, browser and storage settings","إعدادات الحماية والاستعادة")};
+            protect.Click+=(_,_)=>OpenSection("Protection");
+            panel.Children.Insert(0,protect);
+            panel.Children.Insert(1,ReportText("Save edits before switching pages. Unsaved changes will be discarded."));
+        }
         panel.Children.Add(exclusions);
+        if(onlyExclusions)
+        {
+            panel.Children.Add(sites);
+            panel.Children.Add(ReportText("One domain or exact web address per line, without queries or fragments. Site exclusions require Smart or Captured mode for browser recovery."));
+        }
         panel.Children.Add(ReportText(L("Hide matching app names and everything under listed folders from future manual and periodic captures. Use up to 64 lines. Existing history stays unchanged.",
             "استبعد أسماء التطبيقات المطابقة وكل ما بداخل المجلدات المحددة من عمليات الالتقاط اليدوية والدورية القادمة. الحد الأقصى 64 سطرًا. لن يتغير السجل الحالي.")));
         panel.Children.Add(ReportText(L("Saved for this Windows account only. Earlier protected revisions are retained.",
             "تُحفظ لهذا الحساب فقط مع الاحتفاظ بالإصدارات السابقة المحمية.")));
-        var dialog = new ContentDialog { XamlRoot = root, Title = onlyExclusions?"Exclusions":global?"Settings":_organize?.Content,
+        if(sender is "NewWorkspace")
+        {
+            panel.Children.Clear();
+            panel.Children.Add(ReportText("Your snapshot is saved. Give it a unique name to keep it under Workspaces. Cancel leaves it in Snapshots."));
+            panel.Children.Add(name);
+            panel.Children.Add(note);
+            panel.Children.Add(pin);
+        }
+        var dialog = new ContentDialog { XamlRoot = root, Title = sender is "NewWorkspace"?"Name this workspace":onlyExclusions?"Exclusions":global?"Settings":_organize?.Content,
             Content = new ScrollViewer { Content = panel, MaxHeight = 360 },
             PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
             DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
         _editing = true;
         try
         {
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !MayReviewDesktopReport ||
+            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport ||
                 !ReferenceEquals(_preferences, prefs) || (!global && key != RowKey(History.SelectedItem as CaptureHistoryRow))) return;
+            if(sender is "NewWorkspace" && string.IsNullOrWhiteSpace(name.Text))
+            {
+                Status.Text="Snapshot saved without a name. Use Snapshots → Edit capture to name it.";
+                return;
+            }
             var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
             var rules = exclusions.Text.Replace('\r', '\n').Split('\n',
                 StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Length > 3 && line.EndsWith('\\') ? line[..^1] : line)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var updated = prefs.Edit(onlyExclusions?prefs.Theme:theme.SelectedIndex, key, entry, rules) with {Palette=onlyExclusions?prefs.Palette:palette.SelectedIndex,Language=onlyExclusions?prefs.Language:language.SelectedIndex};
+            if(onlyExclusions)
+            {
+                var domains=sites.Text.Replace('\r','\n').Split('\n',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if(domains.Length>0 && prefs.Protection.Browser==3)
+                {
+                    Status.Text="Switch Native browser recovery to Smart before adding site rules. No changes saved. [S04]";
+                    return;
+                }
+                updated=updated with {Protection=prefs.Protection with {BlockedSites=domains}};
+            }
             using (var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
                 ?? throw new IOException())
                 DesktopPreferenceStore.ForCurrentUser().Write(updated);
@@ -203,7 +243,12 @@ public sealed partial class StudioCapture
         {
             Status.Text = L("Could not save. Reopen history and try again. [S03]", "تعذر الحفظ. أعد فتح السجل وحاول مجددًا. [S03]");
         }
-        finally { _editing = false; UpdateOrganizer(); }
+        finally
+        {
+            _editing=false;
+            if(sender is "NewWorkspace" && _view!=null && _section=="Workspaces") _view.SelectedIndex=2;
+            UpdateOrganizer();
+        }
     }
 }
 #endif

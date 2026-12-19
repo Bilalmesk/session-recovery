@@ -37,6 +37,10 @@ public sealed partial class TimelineWindow
             _capturePage = new StudioCapture(_culture, DesktopTestBuild.Profile);
             CaptureHost.Content = _capturePage;
 #if SESSION_RECOVERY_DESKTOP_TEST
+        _capturePage.SectionChanged+=key=>{
+            if(Destinations.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i=>i.Tag as string==key) is { } tab)
+                SelectDestination(tab);
+        };
             _capturePage.ConnectProtection(this);
 #endif
         }

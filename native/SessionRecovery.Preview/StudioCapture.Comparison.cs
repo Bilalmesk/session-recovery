@@ -66,7 +66,7 @@ public sealed partial class StudioCapture
             };
             var dialog=new ContentDialog {Title=L("Compare captures","مقارنة اللقطات"),Content=panel,
                 XamlRoot=root,CloseButtonText=L("Close","إغلاق")};
-            await dialog.ShowAsync();
+            await ShowPageAsync(dialog);
         }
         catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="Comparison unavailable [D05]"; }
         finally { _editing=false; }

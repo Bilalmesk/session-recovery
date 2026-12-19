@@ -1,0 +1,27 @@
+name: Isolated browser round trip
+on:
+  pull_request:
+    branches: [main]
+    paths: ['native/**','checks/browser/**','.github/workflows/browser-check.yml']
+permissions:
+  contents: read
+jobs:
+  browser-round-trip:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
+      - shell: pwsh
+        working-directory: checks/browser
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build -c Release
+          ./bin/Release/net10.0/playwright.ps1 install chromium firefox
+          foreach ($browser in 'chromium','chrome','msedge','firefox') {
+            dotnet run -c Release --no-build -- $browser
+          }

@@ -13,8 +13,16 @@ internal static partial class HostedFinishSmoke
     private static void ReviewReport(Process app)
     {
         var root = AutomationElement.FromHandle(app.MainWindowHandle);
-        AutomationElement? Find(string id) => root.FindFirst(TreeScope.Descendants,
-            new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        AutomationElement? Find(string id)
+        {
+            var condition = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
+            if (!id.StartsWith("LocalRestore",StringComparison.Ordinal)) return root.FindFirst(TreeScope.Descendants,condition);
+            foreach(AutomationElement window in AutomationElement.RootElement.FindAll(TreeScope.Children,
+                new PropertyCondition(AutomationElement.ProcessIdProperty,app.Id)))
+                if(window.Current.NativeWindowHandle!=root.Current.NativeWindowHandle &&
+                    window.FindFirst(TreeScope.Descendants,condition) is { } match) return match;
+            return null;
+        }
         void Click(string id)
         {
             Until(app, id, () => Find(id) is { Current.IsEnabled: true });
@@ -40,6 +48,12 @@ internal static partial class HostedFinishSmoke
             editor.SetValue(next);
             Until(app, "exclusion edit", () => editor.Current.Value == next);
         }
+        Click("DesktopTransfer");
+        Until(app,"recovery kit page",()=>Find("StudioPageTitle")?.Current.Name=="Recovery Kit");
+        Click("PrimaryButton");
+        Until(app,"empty password keeps editor open",()=>Find("StudioPageHint")?.Current.Name.Contains("[K01]")==true &&
+            Find("StudioPageTitle")?.Current.Name=="Recovery Kit" && Find("CloseButton") is {Current.IsEnabled:true});
+        Click("CloseButton");
         ChangeRule("", fixtureName);
         Click("PrimaryButton");
         Until(app, "protected preference saved", () => File.Exists(preferences) &&

@@ -149,7 +149,7 @@ public sealed partial class StudioCapture
                     DesktopTestVisibleObservation.NothingOpened, DesktopTestVisibleObservation.SomeOpened,
                     DesktopTestVisibleObservation.ExpectedOpened));
             reviewed = reportReview.Generate(typeof(App).Assembly, DesktopTestReportRuntime.Current(), notes,
-                LastCaptureStage, RestoreSurface.LastRestoreStage);
+                LastCaptureStage, _reviewStage);
             if (reviewed is null) return;
             reportText.Text = reviewed.Text;
             copy.IsEnabled = true;

@@ -20,29 +20,29 @@
                         <SolidColorBrush x:Key="StudioPill" Color="#DDF5EE" />
 
                         <LinearGradientBrush x:Key="StudioSpotlight" StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#30265F" Offset="0" />
-                            <GradientStop Color="#172741" Offset=".53" />
-                            <GradientStop Color="#124451" Offset="1" />
+                            <GradientStop Color="#101F31" Offset="0" />
+                            <GradientStop Color="#102335" Offset=".53" />
+                            <GradientStop Color="#103444" Offset="1" />
                         </LinearGradientBrush>
                         <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
                         <SolidColorBrush x:Key="StudioAccent" Color="#4A3595" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
-                        <SolidColorBrush x:Key="StudioCanvas" Color="#111827" />
-                        <SolidColorBrush x:Key="StudioCard" Color="#182336" />
-                        <SolidColorBrush x:Key="StudioStroke" Color="#354462" />
+                        <SolidColorBrush x:Key="StudioCanvas" Color="#080D14" />
+                        <SolidColorBrush x:Key="StudioCard" Color="#101924" />
+                        <SolidColorBrush x:Key="StudioStroke" Color="#253E54" />
                         <SolidColorBrush x:Key="StudioInk" Color="#F0F4FF" />
                         <SolidColorBrush x:Key="StudioMuted" Color="#AFBFDE" />
-                        <SolidColorBrush x:Key="StudioRail" Color="#111A30" />
+                        <SolidColorBrush x:Key="StudioRail" Color="#0B1119" />
                         <SolidColorBrush x:Key="StudioOnRail" Color="#F4F5FF" />
                         <SolidColorBrush x:Key="StudioMint" Color="#9BF4D4" />
                         <SolidColorBrush x:Key="StudioPill" Color="#244341" />
 
                         <LinearGradientBrush x:Key="StudioSpotlight" StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#30265F" Offset="0" />
-                            <GradientStop Color="#172741" Offset=".53" />
-                            <GradientStop Color="#124451" Offset="1" />
+                            <GradientStop Color="#101F31" Offset="0" />
+                            <GradientStop Color="#102335" Offset=".53" />
+                            <GradientStop Color="#103444" Offset="1" />
                         </LinearGradientBrush>
                         <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />

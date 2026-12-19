@@ -35,7 +35,7 @@ public sealed partial class StudioCapture
                     PrimaryButtonText=L("Review","مراجعة"),CloseButtonText=L("Skip","تخطي"),DefaultButton=ContentDialogButton.Close};
                 if(await dialog.ShowAsync()!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
                 Present(Phase.Restoring);
-                await RestoreSurface.EnterAsync(_culture,_profile,candidate.Id,hash,token);
+                await ShowReviewWindowAsync(candidate.Id,hash,token);
             }
             finally { _editing=false; }
         }
@@ -126,7 +126,7 @@ public sealed partial class StudioCapture
             var dialog = new ContentDialog { XamlRoot=root, Title=L("Diagnostics","التشخيص"),
                 Content=new ScrollViewer {Content=panel,MaxHeight=430}, CloseButtonText=L("Close","إغلاق"),
                 PrimaryButtonText=L("Apply exclusions","تطبيق الاستثناءات"),DefaultButton=ContentDialogButton.Close };
-            cleanup.Click+=(_,_)=>{quarantine=true;dialog.Hide();};
+            cleanup.Click+=(_,_)=>{quarantine=true;EndPage();};
             foreach (var outcome in report.History)
             {
                 string observed = outcome.Visible is int seen ? $"{seen}/{outcome.Applications}" : "unknown";
@@ -143,7 +143,7 @@ public sealed partial class StudioCapture
                         string.Join(", ",outcome.AbsentIndices.Select(i=>i+1)));
                 if (outcome.Undo is not { } key || !_allRows.Any(r=>RowKey(r)==key)) continue;
                 var button=new Button {Content=L("Review this undo checkpoint","مراجعة نقطة التراجع")};
-                button.Click+=(_,_)=>{undo=key;dialog.Hide();};
+                button.Click+=(_,_)=>{undo=key;EndPage();};
                 panel.Children.Add(button);
             }
             if (report.History.Length==0) Line(L("No recorded restores yet.","لا استعادة مسجلة بعد."));
@@ -153,7 +153,7 @@ public sealed partial class StudioCapture
             else foreach (var change in report.Events) Line($"{change.Time.ToLocalTime():g} · {change.Meaning} · {change.Code}");
             Line($"Session Recovery · {typeof(StudioCapture).Assembly.GetName().Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
             Line("Local profile. No automatic sharing. A window observation does not verify unsaved work.");
-            var result=await dialog.ShowAsync();
+            var result=await ShowPageAsync(dialog);
             if (!MayReviewDesktopReport) return;
             if (quarantine)
             {
@@ -169,7 +169,7 @@ public sealed partial class StudioCapture
             else if (undo != null && _allRows.FirstOrDefault(r=>RowKey(r)==undo) is {Digest:{ } hash} row)
             {
                 Present(Phase.Restoring);
-                await RestoreSurface.EnterAsync(_culture,_profile,row.Id,hash,_windowToken);
+                await ShowReviewWindowAsync(row.Id,hash,_windowToken);
             }
             else if (result == ContentDialogResult.Primary && _preferences is { } prefs)
             {

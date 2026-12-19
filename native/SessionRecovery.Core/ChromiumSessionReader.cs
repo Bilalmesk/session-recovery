@@ -8,6 +8,7 @@ internal enum ChromiumSessionScope
 {
     Unknown,
     RegularSessionService,
+    EdgeRegularSessionService,
     PrivateOrOther
 }
 
@@ -27,7 +28,7 @@ internal static class ChromiumSessionReader
     // admission must establish this context independently; it is not a file flag.
     public static BrowserSessionReadResult Read(ReadOnlySpan<byte> file, ChromiumSessionScope scope)
     {
-        if (scope != ChromiumSessionScope.RegularSessionService) return Empty(BrowserSessionReadStatus.Unsupported);
+        if (scope is not (ChromiumSessionScope.RegularSessionService or ChromiumSessionScope.EdgeRegularSessionService)) return Empty(BrowserSessionReadStatus.Unsupported);
         if (file.Length > MaxFileBytes) return Empty(BrowserSessionReadStatus.LimitExceeded);
         if (file.Length < HeaderBytes) return Empty(BrowserSessionReadStatus.Invalid);
         if (!file[..4].SequenceEqual("SNSS"u8) || I32(file[4..]) != Version)
@@ -50,6 +51,11 @@ internal static class ChromiumSessionReader
             {
                 if (foundMarker || !body.IsEmpty) return Empty(BrowserSessionReadStatus.Invalid);
                 foundMarker = true;
+            }
+            else if (scope == ChromiumSessionScope.EdgeRegularSessionService && command is 131 or 132 && body.Length <= 64)
+            {
+                // Edge-specific metadata seen on regular windows in the hosted fixture.
+                // Never use opaque records as a source of tab membership or URLs.
             }
             else
             {
