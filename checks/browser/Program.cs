@@ -8,6 +8,14 @@ var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 Console.WriteLine($"Browser fixture {channel}");
 bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
+bool installed=channel=="installed";
+if(installed)
+{
+    if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
+        !System.Text.RegularExpressions.Regex.IsMatch(Environment.UserName,"^srLab[0-9a-f]{8}$")) return 11;
+    manual=true;
+    channel="chrome-native";
+}
 if(manual) channel=channel[..^7];
 bool brave=channel=="brave";
 var connector=Path.GetFullPath("connector");
@@ -66,13 +74,19 @@ await using(var before=await Start(profile))
 {
     await before.Pages[0].GotoAsync(examples[0]);
     await (await before.NewPageAsync()).GotoAsync(examples[1]);
-    if(manual)
+    if(installed)
+    {
+        File.WriteAllText("ready","");
+        for(int i=0;i<270 && !File.Exists("stop");i++) await Task.Delay(1000);
+        if(!File.Exists("stop") || !before.Pages.Select(p=>p.Url).SequenceEqual(examples)) return 12;
+    }
+    else if(manual)
     {
         await Task.Delay(2000);
-        saved=await Task.Run(()=>NativeBrowserTabs.Read(image,[],true,default,Console.WriteLine));
+        saved=BrowserProfiles.Automatic(image,[],true,default);
         Console.WriteLine($"Without extension live tabs={saved.Split('\n',StringSplitOptions.RemoveEmptyEntries).Length}");
         if(saved.Split('\n').Length!=2) return 9;
-        if(await Task.Run(()=>NativeBrowserTabs.Read(image,["example.org"],true,default))!="") return 10;
+        if(BrowserProfiles.Automatic(image,["example.org"],true,default)!="") return 10;
         Console.WriteLine("Observed two open tabs and exclusion with no connector.");
     }
     else if(brave)
@@ -104,6 +118,22 @@ await using(var before=await Start(profile))
         if(saved.Split('\n').Length==2) break;
     }
     Console.WriteLine(saved.Split('\n').Length==2?"Observed two tabs during live browser capture.":"Live file unavailable. Checking persistence after normal exit.");
+}
+if(installed)
+{
+    for(int i=0;i<40 && BrowserProfiles.Running(image);i++) await Task.Delay(250);
+    if(BrowserProfiles.Running(image)) return 13;
+    File.WriteAllText("closed","");
+    for(int i=0;i<75;i++)
+    {
+        await Task.Delay(1000);
+        if(!BrowserProfiles.Running(image)) continue;
+        var observed=NativeBrowserTabs.Read(image,[],true,default).Split('\n').Select(line=>line.Split('\t').Last()).ToArray();
+        if(!examples.All(observed.Contains)) continue;
+        File.WriteAllText("observed","");
+        return 0;
+    }
+    return 14;
 }
 if(saved.Split('\n').Length!=2)
 {

@@ -312,6 +312,82 @@ internal static partial class HostedFinishSmoke
             new PropertyCondition(AutomationElement.NameProperty, undoImage, PropertyConditionFlags.IgnoreCase)) != null);
         Require(Process.GetProcessesByName("SRUndoFixture").Length == 0, "Undo review issued a launch.");
         Click("LocalRestoreBack");
+        Until(app,"return to dashboard",()=>Find("DesktopProtection") is {Current.IsEnabled:true});
+        var results=Environment.GetEnvironmentVariable("SR_BROWSER_RESULTS")!;
+        var check=Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"StudioBrowserFixture","SessionRecovery.BrowserCheck.exe"));
+        using var actor=Process.Start(new ProcessStartInfo(check,"installed"){
+            WorkingDirectory=results,UseShellExecute=false,CreateNoWindow=true
+        }) ?? throw new InvalidOperationException();
+        void Signal(string name)
+        {
+            Until(app,"browser fixture",()=>{
+                if(File.Exists(Path.Combine(results,name))) return true;
+                if(actor.HasExited) Console.WriteLine($"W02 BrowserExit {actor.ExitCode}");
+                Require(!actor.HasExited,"Browser test failed.");
+                return false;
+            });
+        }
+        Signal("ready");
+        Click("DesktopProtection");
+        Enable("ProtectionActive");
+        void Disable(string id)
+        {
+            Until(app,id,()=>Find(id) is {Current.IsEnabled:true});
+            var option=(TogglePattern)Find(id)!.GetCurrentPattern(TogglePattern.Pattern);
+            Require(option.Current.ToggleState==ToggleState.On,"Expected enabled option.");
+            option.Toggle();
+            Until(app,id,()=>option.Current.ToggleState==ToggleState.Off);
+        }
+        Disable("ProtectionUndo");
+        var minutes=Find("ProtectionInterval")!;
+        ((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+        Until(app,"one minute option",()=>minutes.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty,"1"))!=null);
+        var firstMinute=minutes.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,"1"));
+        ((SelectionItemPattern)firstMinute.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        if(((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Current.ExpandCollapseState==ExpandCollapseState.Expanded)
+            ((ExpandCollapsePattern)minutes.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse();
+        Click("PrimaryButton");
+        timer.Restart();
+        while(timer.Elapsed.TotalSeconds<235 && Directory.GetFiles(records,"capture-*.srse").Length==4)
+        {
+            Require(!app.HasExited && !actor.HasExited,"Fixture unavailable.");
+            Thread.Sleep(1000);
+        }
+        Require(Directory.GetFiles(records,"capture-*.srse").Length==5,"Automatic capture missing.");
+        Until(app,"live count",()=>Find("DesktopStats")?.Current.Name.Contains("2 browser tabs")==true);
+        Click("DesktopProtection");
+        Disable("ProtectionActive");
+        Click("PrimaryButton");
+        File.WriteAllText(Path.Combine(results,"stop"),"");
+        Signal("closed");
+        Click("DashboardRestoreLatest");
+        SelectionItemPattern? browserRow=null;
+        Until(app,"browser row",()=>{
+            if(Find("LocalRestoreChoices") is not { } list) return false;
+            foreach(AutomationElement item in list.FindAll(TreeScope.Descendants,Condition.TrueCondition))
+            {
+                if(!item.Current.Name.Contains("chrome.exe",StringComparison.OrdinalIgnoreCase)) continue;
+                for(var node=item;node!=null && !node.Equals(list);node=TreeWalker.ControlViewWalker.GetParent(node))
+                    if(node.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var pattern))
+                    {
+                        browserRow=(SelectionItemPattern)pattern;
+                        return true;
+                    }
+            }
+            return false;
+        });
+        browserRow!.Select();
+        Click("LocalRestoreNext");
+        Until(app,"review browser",()=>Find("LocalRestoreExactItems")?.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty,Environment.GetEnvironmentVariable("SR_TEST_BROWSER")!,
+                PropertyConditionFlags.IgnoreCase))!=null);
+        Require(Find("LocalRestoreOpen") is {Current.IsEnabled:false},"Browser consent gate.");
+        Enable("LocalRestoreConsentCheck");
+        Click("LocalRestoreOpen");
+        Until(app,"browser acknowledged",()=>Find("LocalRestoreStatus")?.Current.Name.Contains("Windows acknowledged 1 requests.")==true);
+        Signal("observed");
+        Require(actor.WaitForExit(10000) && actor.ExitCode==0,"Reopened tabs not verified.");
+        Click("LocalRestoreBack");
     }
-
 }

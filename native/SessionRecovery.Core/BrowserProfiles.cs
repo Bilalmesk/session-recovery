@@ -95,6 +95,21 @@ internal static class BrowserProfiles
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static string Automatic(string image,string[] blocked,bool deduplicate,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (LiveTabs.TryRead(image,blocked,deduplicate) is { } connected) return connected;
+        if (Leaf(image) != "firefox.exe")
+        {
+            // A locked file or an older profile must not take priority over an open frame.
+            var current = Task.Run(() => NativeBrowserTabs.Read(image,blocked,deduplicate,token),token)
+                .GetAwaiter().GetResult();
+            if (current.Length != 0) return current;
+        }
+        return Collect(image,blocked,deduplicate,Sessions(image),ReadBounded);
+    }
+
     internal static string Capture(string image, string[] blocked,bool deduplicate=true)
         => (OperatingSystem.IsWindows() ? LiveTabs.TryRead(image,blocked,deduplicate) : null)
             ?? Collect(image,blocked,deduplicate,Sessions(image),ReadBounded);

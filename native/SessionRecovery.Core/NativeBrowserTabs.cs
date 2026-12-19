@@ -5,7 +5,7 @@ using System.Text;
 
 namespace SessionRecovery.Core;
 
-// Explicit manual review only. Stay in the browser frame, never descend into a web document.
+// Manual review and enabled automatic protection. Stay in the browser frame, never descend into a web document.
 [SupportedOSPlatform("windows")]
 internal static class NativeBrowserTabs
 {
@@ -104,7 +104,7 @@ internal static class NativeBrowserTabs
                 static bool Active(Element tab)=>tab.Property(30079) is true || tab.Property(30096) is int flags && (flags&2)!=0;
                 var initial=tabs.SingleOrDefault(Active);
                 trace?.Invoke($"Browser frame initial={initial!=null}");
-                if(initial==null) continue;
+                if(initial==null || bar.Property(30008) is true) continue;
                 static void Select(Element tab)=>((Selection)tab.Pattern(10010)).Select();
                 string Address()=>bar.Property(30045) as string ?? bar.Property(30093) as string ?? "";
                 int before=count;
@@ -113,7 +113,7 @@ internal static class NativeBrowserTabs
                     foreach(var tab in tabs)
                     {
                         token.ThrowIfCancellationRequested();
-                        if(!Current() || watch.Elapsed.TotalSeconds>18 || count>=150) break;
+                        if(!Current() || bar.Property(30008) is true || watch.Elapsed.TotalSeconds>18 || count>=150) break;
                         string previous=Address();
                         if(!Active(tab))
                         {
@@ -125,6 +125,7 @@ internal static class NativeBrowserTabs
                             }
                             if(!Active(tab)) break;
                         }
+                        if(bar.Property(30008) is true) break;
                         string value=Address();
                         var legacy=bar.Property(30093) as string ?? "";
                         trace?.Invoke($"Browser frame address present={value.Length>0} scheme={value.Contains("://")} legacy scheme={legacy.Contains("://")}");

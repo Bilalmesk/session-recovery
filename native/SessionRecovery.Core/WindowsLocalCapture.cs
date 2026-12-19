@@ -108,6 +108,8 @@ public sealed partial class LocalCaptureService
         token.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref discovering, 1, 0) != 0)
             throw new InvalidOperationException("A capture inspection is already running.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var scanToken = timeout.Token;
         var completion = new TaskCompletionSource<LocalCaptureDraft>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
@@ -116,7 +118,7 @@ public sealed partial class LocalCaptureService
             {
                 try
                 {
-                    var (targets, limited) = discover(token);
+                    var (targets, limited) = discover(scanToken);
                     token.ThrowIfCancellationRequested();
                     var rules = preferences?.Invoke();
                     int excluded = 0;
@@ -147,7 +149,8 @@ public sealed partial class LocalCaptureService
             Interlocked.Exchange(ref discovering, 0);
             throw;
         }
-        return await completion.Task.WaitAsync(TimeSpan.FromSeconds(12), token).ConfigureAwait(false);
+        try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(35), token).ConfigureAwait(false); }
+        finally { timeout.Cancel(); }
     }
 
     public Task<LocalCaptureSnapshot> SaveAsync(LocalCaptureDraft draft, IReadOnlyCollection<int> selection,
@@ -364,7 +367,7 @@ internal static class WindowsLocalCapture
             if (!distinct.Add(path) || !LocalCapturePath.VerifyLocalTarget(target)) continue;
             if (preferences is not null && !preferences.Excludes(target))
             {
-                var context = AppContextData.Inspect(path, hwnd, preferences,pid);
+                var context = AppContextData.Inspect(path, hwnd, preferences,pid,manual ? null : token);
                 if (BrowserProfiles.Supported(path) && context.Browser == 0)
                 {
                     if(!manual || preferences.Protection.Browser is not (1 or 2)) continue;

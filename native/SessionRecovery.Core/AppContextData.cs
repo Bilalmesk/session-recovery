@@ -49,7 +49,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
             Lines.All(path => !prefs.Excludes(new(LocalCaptureTargetKind.Folder,path)));
     }
 
-    internal static AppContextData Inspect(string image,nint window,DesktopPreferences prefs,uint processId)
+    internal static AppContextData Inspect(string image,nint window,DesktopPreferences prefs,uint processId,CancellationToken? automatic=null)
     {
         var policy = prefs.Protection;
         bool browser = BrowserProfiles.Supported(image);
@@ -61,7 +61,10 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         if (browser)
         {
             if (policy.Browser == 0 || policy.Browser == 3 && policy.BlockedSites.Length > 0) return value;
-            var tabs = policy.Browser == 3 ? "" : BrowserProfiles.Capture(image,policy.BlockedSites,policy.DeduplicateTabs);
+            var tabs = policy.Browser == 3 ? "" :
+                automatic is { } token && policy.Enabled && !policy.Paused(DateTimeOffset.UtcNow) && OperatingSystem.IsWindows()
+                    ? BrowserProfiles.Automatic(image,policy.BlockedSites,policy.DeduplicateTabs,token)
+                    : BrowserProfiles.Capture(image,policy.BlockedSites,policy.DeduplicateTabs);
             if (tabs.Length == 0 && (policy.Browser == 2 || policy.BlockedSites.Length > 0)) return value;
             return value with {Browser=policy.Browser,Resources=tabs,KeepDuplicates=!policy.DeduplicateTabs};
         }
