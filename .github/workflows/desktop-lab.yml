@@ -132,7 +132,7 @@ jobs:
             '~~~text'
             "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
             "Windows x64 build $([Environment]::OSVersion.Version.Build)"
-            "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+            "Test Setup SHA-256 $($receipt.SetupSha256)"
             '01 Standard user, clean install, payload hashes matched'
             '02 Silent install and unchecked Finish, no launch observed'
             '03 Checked Finish, one installed application launch'
@@ -143,8 +143,124 @@ jobs:
             '08 Report generated without clipboard change, explicit copy matched preview'
             '09 Uninstall removed application and registration, data hashes unchanged'
             '10 Sign-in registration opt-in and removal verified, safety checkpoint reviewed without launch'
+            '11 Separate source test on the same app tree ran ordinary live web tabs with Brave, Edge, Chrome, Chromium and Firefox.'
+            '12 The test used Playwright for page navigation with native restore requests. Brave also passed with the optional extension.'
             'Error code NONE'
             'Not run | Windows 10, restart, power loss, owner recovery'
-            'Validation only. No installer retained'
+            'Test download requires the separate encrypted transfer step'
             '~~~'
           ) >> $env:GITHUB_STEP_SUMMARY
+
+          "TEST_VERSION=$($receipt.OutputAssemblyVersion)" >> $env:GITHUB_ENV
+          "TEST_SETUP=$setup" >> $env:GITHUB_ENV
+          "TEST_DIGEST=$($receipt.SetupSha256)" >> $env:GITHUB_ENV
+      - name: Seal only the exact tested executable and owner documentation
+        if: github.head_ref == 'codex/native-protection' && github.event.pull_request.base.sha == '32ce0f3ce2786d4dca6223004ed87362462564e7'
+        shell: pwsh
+        env:
+          TRANSFER_KEY: ${{ secrets.SR_HANDOFF_32CE0F3C_20261220 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:TRANSFER_KEY -cnotmatch '^[0-9A-F]{48}$') { throw 'Missing one-time handoff key.' }
+          $base = '32ce0f3ce2786d4dca6223004ed87362462564e7'
+          $changes = @(git diff --name-only $base HEAD)
+          if ($changes.Count -ne 1 -or $changes[0] -cne '.github/workflows/desktop-lab.yml') { throw 'Source differs from the reviewed build.' }
+          if ($env:TEST_VERSION -cne '5.3.0.0') { throw 'Unexpected Studio version' }
+          $dir = Join-Path $env:RUNNER_TEMP 'owner-transfer'
+          $verify = Join-Path $env:RUNNER_TEMP 'verify-transfer'
+          $archive = Join-Path $env:RUNNER_TEMP 'Session-Recovery-Windows-x64.zip'
+          $seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if (Test-Path -LiteralPath $archive) { throw 'Unexpected previous archive.' }
+          New-Item -ItemType Directory -Path $dir,$verify | Out-Null
+          Copy-Item -LiteralPath $env:TEST_SETUP -Destination (Join-Path $dir 'Setup.exe')
+          $extension = Join-Path $dir 'Optional-Live-Tabs.zip'
+          Compress-Archive -LiteralPath @('checks/browser/connector/manifest.json','checks/browser/connector/worker.js','checks/browser/connector/pair.html','checks/browser/connector/pair.js') -DestinationPath $extension
+          Copy-Item -LiteralPath 'native/Desktop-Test-Support-Report.md' -Destination $dir
+          @'
+          # Session Recovery Studio for Windows 10 x64
+          
+          Private owner test. Keep the previous installation. Close the earlier C# Desktop Test before opening the new Studio build. Studio 5.3.0 uses a separate data folder. Use only one C# build at a time. Version 4.0.1 data stays separate. No old data is imported. Use harmless documents and pages, save open work first and avoid forced shutdowns.
+          
+          ## Compare Studio with v4.0.1
+          
+          | Page | What to look for in the C# build | Remaining differences or checks |
+          |---|---|---|
+          | Dashboard | Recovery score, four counts, recent snapshots, quick actions and a countdown | Cards adapt to window size. Saved tab counts show the last 12 readable snapshots. Protection can continue in a separate process when enabled. |
+          | Snapshots | Search, pin, add notes, compare and review a snapshot | Check long histories and storage limits. Opt in to manual window previews and select a snapshot to see them. |
+          | Workspaces | Save the current desktop, select items and name the result | Runs from named snapshots. Check naming, filtering and reopening. |
+          | Exclusions | App and folder rules, domains and exact addresses | A site rule requires Smart or Captured mode for browser recovery. |
+          | Recovery Kit | Encrypted export, import review, optional JSON and inline password validation | C# kits only. JSON contains private data. Keep it local. |
+          | Settings | Appearance, language, shortcut to protection and recovery | Review the separate Automatic protection page for timing, browser, file references, smart pause and tray features. Compression and virtual desktop placement are optional. Placement is best effort. |
+          | Diagnostics | Score, checks, storage, events and restore history | The support report is a separate optional preview. Look for browser registrations, live connection indicators and recent capture activity. |
+          | About | Version, Windows build and local privacy information | Use Check for updates to request version information from GitHub. |
+          | Restore a session | A separate review window opens on request. Select, review and confirm. | Real applications may control which files, tabs and windows they reopen. |
+          | Automatic protection | Three-minute option, pause, changes, startup, tray, idle and presentation settings | Set capture limits, retention and launch order under Capture limits and launch order. To fully close Studio and continue recording, enable Continue after Studio exits. Leave editors and restore review before timing a capture. |
+          
+          ## Optional live connector
+
+          Keep the unpacked extension in a permanent folder. Extract Optional-Live-Tabs.zip. In Brave, open Extensions, enable developer mode and choose Load unpacked for the folder containing manifest.json. Review the requested permissions. Open the extension options, copy its extension ID, and pair it in Automatic protection in Studio. Return to options, choose your browser and select Connect to Studio. Expect ON on the toolbar. Save Smart mode and try a capture with Brave open. The connector responds only to local requests. No history, cookies, passwords or page bodies are read. Only pair the supplied folder. To stop, click the extension icon, remove pairing in Studio, and remove the extension. Remove pairing before uninstalling Studio. Only one paired extension ID at a time.
+
+          ## Numbered retest with expected results
+          
+          1. Compare the SHA-256 of Setup.exe with Setup.exe.sha256. Expect all 64 digits to match. Stop on a mismatch.
+          2. Run Setup as a standard user. Expect a branded icon and no conflict with the original Desktop Test. Keep the default location. A second install over this same Studio version is guarded. Do not remove folders manually.
+          3. Finish with launch checked. Expect one dashboard, no automatic restore window. Check each sidebar destination. Expect a full page. Save edits before switching.
+          4. Without installing an extension, open two harmless web pages in a regular Brave window. Close private windows and avoid any sensitive pages for this test. Set browser sessions to Smart. Choose Capture now, select Brave, then Read open tabs if offered. Expect the browser to stay open, tabs to switch briefly, the original tab to return and a count of two tabs. Reselect the browser and save. Test a separate restore from that snapshot. Use View saved tabs to check each browser window before restore. When the address bar hides the scheme, Studio assumes HTTPS. Only ordinary web addresses are supported. Query strings and fragments are stripped, which can change the destination. Extension pages, unsaved messages and video playback state are outside this test.
+          5. With no connector, enable automatic protection at three minutes in Smart mode. Leave the two regular Brave pages open and visible. Keep focus away from the address bar and return to Dashboard. Expect another snapshot with two browser tabs after the interval, without using Read open tabs. Tab selection may change briefly. Check the original selection returns. Pause and verify the countdown stops. Resume and check it restarts.
+          6. Select the new automatic snapshot, close the disposable apps, then choose Restore a session. Expect a separate review window. Cancel once and expect no launch. Repeat, confirm the exact items and expect both ordinary pages and the chosen applications. Check placement, size and maximized state. Try a fresh capture with Chrome, then repeat the same restore checks. Record which results were actually observed. A browser-managed session can differ from saved tabs.
+          7. Save a named workspace. Expect the name under Workspaces and the original capture under Snapshots. Add a harmless app exclusion and verify it disappears from the next capture. Remove the rule when done.
+          8. Open Recovery Kit and try empty passwords. Expect K01 with the form still open. Cancel. Open Diagnostics and the support report. Expect a local preview, safe codes and no personal details. Copy only if you choose.
+          9. Stop background protection from the tray if active. Uninstall only Session Recovery Studio 5.3 (C#). Expect the previous app, C# data and legacy files to remain. Reinstall with launch unchecked. Expect no launch. Open Studio manually and check saved history.
+          10. In Automatic protection, expand Capture limits and launch order. Set the idle threshold to 10 minutes, choose an interval and save. Reopen and check both values. For launch order, put notepad.exe on one line and brave.exe, 3 on the next. Expect the confirmation to show that order and a three-second delay for Brave when both are selected. Clear rules after testing.
+          11. Enable automatic protection, select three minutes and Continue after Studio exits. Save and close Studio using X. Expect the Studio process to end and SessionRecovery.Protection.exe to remain. Leave an eligible test window visible for four minutes. Reopen Studio and check for a new snapshot from that interval. Close again and choose Stop background protection from the tray before uninstalling.
+          12. Enable automatic downloads in Automatic protection. About should reflect the change. Check for updates. With 5.0.0 still the latest stable version, expect no newer version and no downgrade. Installation always requires you to open the checked file yourself.
+          13. In Automatic protection, turn on Start at sign-in and Continue after Studio exits, enable automatic capture and set the interval to three minutes. Enable interruption recovery and leave every-sign-in review off. Restart normally when ready. After signing in, leave an eligible test window open for four minutes. Expect the background worker and another snapshot. Windows may delay startup.
+          14. Close Studio and end only the 5.3 protection process with Task Manager after saving your work. Start Studio. Expect a prompt for the last recent local capture. Choose Review and cancel. Expect no launch. Start Studio again and check that the same prompt does not repeat.
+          15. Open Recovery Kit, close it and switch between Snapshots, Workspaces and Dashboard. Expect the highlight to follow the visible page. Open Restore a session. Expect a separate window. Choose the items, select Review selected items to restore, check the exact locations and then select Restore selected items. A blocked app should show its own reason and be deselected. Review the remaining selection before confirming.
+          16. Capture Codex, RustyFiles and OpenCode. Save work and quit them. Review locations and confirm restore. Expect visible windows. Quit the apps and restore the same capture again with fresh consent. Record the result separately for each app.
+          17. Mark each item passed, failed or not run. Share only the redacted report and safe error codes. No screenshots of private data are needed.
+          '@ | Set-Content -LiteralPath (Join-Path $dir 'Windows10-Acceptance.md') -Encoding utf8
+          Get-Content -LiteralPath 'native/Studio-5.3.md' | Add-Content -LiteralPath (Join-Path $dir 'Windows10-Acceptance.md') -Encoding utf8
+          if ((Get-FileHash -LiteralPath (Join-Path $dir 'Setup.exe')).Hash -ine $env:TEST_DIGEST) { throw 'Transfer hash mismatch.' }
+          "$env:TEST_DIGEST  Setup.exe" | Set-Content -Encoding ascii -LiteralPath (Join-Path $dir 'Setup.exe.sha256')
+          @(
+            'Session Recovery | hosted synthetic test'
+            "Version $env:TEST_VERSION | revision $($env:GITHUB_SHA.Substring(0,12)) | Windows x64 $([Environment]::OSVersion.Version.Build)"
+            "Installer SHA-256 $env:TEST_DIGEST"
+            '01 Clean standard user install and binary inventory matched'
+            '02 Silent and unchecked Finish with no launch'
+            '03 Checked Finish with one launch'
+            '04 Exclusion, fresh capture, three-minute checkpoint and pause controls verified'
+            '05 Verified sidebar controls, inline Recovery Kit validation, separate restore window, a separate three-minute automatic snapshot and dashboard refresh. Compared matching captures and cancelled review with no launch'
+            '06 Confirmed fixture reopened with observed window bounds'
+            '07 Local history, diagnostic preview and explicit copy verified'
+            '08 Safety checkpoint review, uninstall and data retention verified'
+            '09 Chrome, Brave and Chromium each passed automatic capture and confirmed restore through installed Studio without extensions. Both synthetic page requests arrived for each browser.'
+            '10 Studio process exited, protection worker ran, another protected record appeared and the worker stopped'
+            '11 Registered sign-in command resumed timed protection without dashboard'
+            '12 Interrupted worker triggered a recovery prompt. Separate review opened and was cancelled.'
+            'Desktop apps. RustyFiles and OpenCode opened visible windows twice after capture, closure and fresh approval. Codex package identity checked separately. Its launch was not tested.'
+            '13 Recovery Kit selection cleared on close. A file lock produced an item warning, then the unlocked fixture was reviewed and restored after consent.'
+            'Error code NONE'
+            'Not run | full Windows reboot, owner recovery, Windows 10, media launches, power events'
+          ) | Set-Content -LiteralPath (Join-Path $dir 'Hosted-test.txt') -Encoding utf8
+          Push-Location $dir
+          try {
+            & $seven a -tzip -mem=AES256 -mx=0 "-p$env:TRANSFER_KEY" $archive Setup.exe Setup.exe.sha256 Windows10-Acceptance.md Desktop-Test-Support-Report.md Hosted-test.txt Optional-Live-Tabs.zip | Out-Null
+            & $seven x "-p$env:TRANSFER_KEY" "-o$verify" $archive | Out-Null
+            if ((Get-FileHash -LiteralPath (Join-Path $verify 'Setup.exe')).Hash -ine $env:TEST_DIGEST) { throw 'Extracted file mismatch.' }
+            $listing = & $seven l -slt $archive
+            if (@($listing | Where-Object { $_ -eq 'Encrypted = +' }).Count -ne 6 -or
+                @($listing | Where-Object { $_ -eq 'Encrypted = -' }).Count -ne 0) { throw 'Archive encryption check failed.' }
+            Write-Host "Verified encrypted owner transfer. Setup SHA256=$env:TEST_DIGEST"
+          } finally { Pop-Location }
+      - name: Retain encrypted owner transfer for three days
+        if: github.head_ref == 'codex/native-protection' && github.event.pull_request.base.sha == '32ce0f3ce2786d4dca6223004ed87362462564e7'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Session-Recovery-encrypted-handoff
+          path: ${{ runner.temp }}/Session-Recovery-Windows-x64.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
