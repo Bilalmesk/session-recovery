@@ -55,6 +55,17 @@ internal static class ApprovedRestoreContracts
     internal static async Task RunAsync(string root, Action<bool, string> check)
     {
         string Receipts(string name) => Path.Combine(root, "restore-requests-" + name);
+        var partialScope=new Mock { Identity=t=>t.Index switch
+        {
+            0=>throw new UnauthorizedAccessException(),2=>throw new FileNotFoundException(),_=>Sha(t.Path)
+        }};
+        var issueReview=partialScope.Engine(Receipts("mixed-check")).Review(partialScope.Id,Mock.Fingerprint,[0,1,2]);
+        check(issueReview.Plan==null && issueReview.Issues.Count==2 && issueReview.Issues[0]==RestoreIssue.Access &&
+            issueReview.Issues[2]==RestoreIssue.Missing && partialScope.Requests.Count==0,
+            "blocked items identified by original index, no implicit partial approval");
+        var remaining=partialScope.Plan(Receipts("mixed-check"),1);
+        check(remaining.Execute(remaining.Approve(remaining.ReviewId)).AcknowledgedRequests==1 &&
+            partialScope.Requests.SequenceEqual([1]),"only separately confirmed remaining item requested");
         int polls = 0;
         var appearance = new TestWindow(() => ++polls == 2);
         var sample = new Mock { ObserveWindow = () => appearance };

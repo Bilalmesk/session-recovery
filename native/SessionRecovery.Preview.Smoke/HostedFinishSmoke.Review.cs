@@ -53,7 +53,7 @@ internal static partial class HostedFinishSmoke
             "Bilalmesk", "Session Recovery Studio 5.2 Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
-        var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
+        var fixturePath=MakeDisposableTarget(fixtureName);
         void ChangeRule(string expected, string next)
         {
             Click("DesktopOrganize");
@@ -63,12 +63,17 @@ internal static partial class HostedFinishSmoke
             editor.SetValue(next);
             Until(app, "exclusion edit", () => editor.Current.Value == next);
         }
+        bool Highlighted(string key)=>Find("DesktopNav"+key) is { } tab &&
+            tab.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var p) && ((SelectionItemPattern)p).Current.IsSelected;
         Click("DesktopTransfer");
         Until(app,"recovery kit page",()=>Find("StudioPageTitle")?.Current.Name=="Recovery Kit");
+        Until(app,"kit highlighted",()=>Highlighted("Kit"));
         Click("PrimaryButton");
         Until(app,"empty password keeps editor open",()=>Find("StudioPageHint")?.Current.Name.Contains("[K01]")==true &&
             Find("StudioPageTitle")?.Current.Name=="Recovery Kit" && Find("CloseButton") is {Current.IsEnabled:true});
         Click("CloseButton");
+        Until(app,"kit highlight cleared",()=>!Highlighted("Kit"));
+        Console.WriteLine("W02 NavigationReset 1");
         ChangeRule("", fixtureName);
         Click("PrimaryButton");
         Until(app, "protected preference saved", () => File.Exists(preferences) &&
@@ -229,6 +234,8 @@ internal static partial class HostedFinishSmoke
             Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("Window position"))==true);
         string reviewedWindow = Find("LocalRestoreChoices")!.FindAll(TreeScope.Descendants,Condition.TrueCondition)
             .Cast<AutomationElement>().Select(node=>node.Current.Name).First(name=>name.Contains("Window position"));
+        CheckMissing(app,Find,Click,NoLaunch,fixturePath);
+        Choose("LocalRestoreChoices");
         bool savedSize=reviewedWindow.Contains(FormattableString.Invariant($"{(int)expectedBounds.Width}×{(int)expectedBounds.Height}"));
         bool savedOrigin=reviewedWindow.Contains(FormattableString.Invariant($"({(int)expectedBounds.Left},{(int)expectedBounds.Top})"));
         void Review()
@@ -237,7 +244,7 @@ internal static partial class HostedFinishSmoke
             Until(app, "reviewed exact fixture", () => Find("LocalRestoreExactItems")?.FindFirst(
                 TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, fixturePath,
                     PropertyConditionFlags.IgnoreCase)) != null && Find("LocalRestoreConsentCheck") is { Current.IsEnabled: true });
-            Require(Find("LocalRestoreOpen") is { Current.IsEnabled: false }, "Missing consent gate.");
+            Require(Find("LocalRestoreOpen") is { Current.IsEnabled: false, Current.Name: "Restore selected items" }, "Missing restore button or consent gate.");
             NoLaunch();
         }
         Review();

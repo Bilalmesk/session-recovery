@@ -9,6 +9,16 @@ namespace SessionRecovery.Preview;
 
 public sealed partial class TimelineWindow
 {
+    private void HighlightPage(string key)
+    {
+        var items=Destinations.MenuItems.OfType<NavigationViewItem>().ToArray();
+        var active=items.FirstOrDefault(tab=>tab.Tag as string==key)??CaptureDestination;
+        foreach(var tab in items)
+            if(!ReferenceEquals(tab,active) && tab.IsSelected) tab.IsSelected=false;
+        SelectDestination(active);
+        if(!active.IsSelected) active.IsSelected=true;
+    }
+
     private void ConfigureDesktopNavigation()
     {
         BrandLabel.Text="Session Recovery";
@@ -38,7 +48,8 @@ public sealed partial class TimelineWindow
         Destinations.ItemInvoked+=(_,args)=>
         {
             if(args.InvokedItemContainer is not NavigationViewItem {Tag:string key} || _capturePage==null) return;
-            if(!_capturePage.OpenSection(key)) SelectDestination(CaptureDestination);
+            _capturePage.OpenSection(key);
+            DispatcherQueue.TryEnqueue(()=>HighlightPage(_capturePage?.CurrentSection??"Dashboard"));
         };
     }
 }
@@ -46,6 +57,8 @@ public sealed partial class TimelineWindow
 public sealed partial class StudioCapture
 {
     private string _section="Dashboard";
+    private string? _inlineSection;
+    internal string CurrentSection=>_inlineSection??_section;
     private LocalCaptureSummary? _latestSummary;
     private bool _boundDashboard;
 
@@ -55,10 +68,11 @@ public sealed partial class StudioCapture
         if(_pageResult!=null)
         {
             EndPage();
-            DispatcherQueue.TryEnqueue(()=>{ if(OpenSection(key) && key!="Restore") SectionChanged?.Invoke(key); });
+            DispatcherQueue.TryEnqueue(()=>{ OpenSection(key); SectionChanged?.Invoke(CurrentSection); });
             return true;
         }
         if (!MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || _filter==null || _view==null) return false;
+        _inlineSection=key is "Exclusions" or "Kit" or "Settings" or "Diagnostics" or "About" or "Protection" ? key:null;
         switch(key)
         {
             case "Dashboard": case "Snapshots": case "Workspaces":
