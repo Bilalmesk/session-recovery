@@ -53,7 +53,7 @@ internal static partial class HostedFinishSmoke
             "Bilalmesk", "Session Recovery Studio 5.2 Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
-        var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
+        var fixturePath=MakeDisposableTarget(fixtureName);
         void ChangeRule(string expected, string next)
         {
             Click("DesktopOrganize");
@@ -234,22 +234,7 @@ internal static partial class HostedFinishSmoke
             Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("Window position"))==true);
         string reviewedWindow = Find("LocalRestoreChoices")!.FindAll(TreeScope.Descendants,Condition.TrueCondition)
             .Cast<AutomationElement>().Select(node=>node.Current.Name).First(name=>name.Contains("Window position"));
-        using(var busy=new FileStream(fixturePath,FileMode.Open,FileAccess.Read,FileShare.None))
-        {
-            Click("LocalRestoreNext");
-            int diagnostic=0;
-            Until(app,"blocked target identified",()=>{
-                var status=Find("LocalRestoreStatus")?.Current.Name??"";
-                int code=Enumerable.Range(11,7).FirstOrDefault(n=>status.Contains("[R"+n+"]"));
-                if(code==0) code=status.Contains("Nothing")?2:Find("LocalRestoreConsentCheck")!=null?3:1;
-                if(code!=diagnostic) Console.WriteLine("W02 BlockedStatus "+(diagnostic=code));
-                return code==13 && Find("LocalRestoreChoices")?.FindAll(TreeScope.Descendants,
-                    Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("[R13]"))==true;
-            });
-            Require(Find("LocalRestoreNext") is {Current.IsEnabled:false},"Blocked target retained.");
-            NoLaunch();
-        }
-        Console.WriteLine("W02 BusyTarget 1");
+        CheckMissing(app,Find,Click,NoLaunch,fixturePath);
         Choose("LocalRestoreChoices");
         bool savedSize=reviewedWindow.Contains(FormattableString.Invariant($"{(int)expectedBounds.Width}×{(int)expectedBounds.Height}"));
         bool savedOrigin=reviewedWindow.Contains(FormattableString.Invariant($"({(int)expectedBounds.Left},{(int)expectedBounds.Top})"));
