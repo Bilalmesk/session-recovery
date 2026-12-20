@@ -237,8 +237,15 @@ internal static partial class HostedFinishSmoke
         using(var busy=new FileStream(fixturePath,FileMode.Open,FileAccess.Read,FileShare.None))
         {
             Click("LocalRestoreNext");
-            Until(app,"blocked target identified",()=>Find("LocalRestoreChoices")?.FindAll(TreeScope.Descendants,
-                Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("[R13]"))==true);
+            int diagnostic=0;
+            Until(app,"blocked target identified",()=>{
+                var status=Find("LocalRestoreStatus")?.Current.Name??"";
+                int code=Enumerable.Range(11,7).FirstOrDefault(n=>status.Contains("[R"+n+"]"));
+                if(code==0) code=status.Contains("Nothing")?2:Find("LocalRestoreConsentCheck")!=null?3:1;
+                if(code!=diagnostic) Console.WriteLine("W02 BlockedStatus "+(diagnostic=code));
+                return code==13 && Find("LocalRestoreChoices")?.FindAll(TreeScope.Descendants,
+                    Condition.TrueCondition).Cast<AutomationElement>().Any(node=>node.Current.Name.Contains("[R13]"))==true;
+            });
             Require(Find("LocalRestoreNext") is {Current.IsEnabled:false},"Blocked target retained.");
             NoLaunch();
         }

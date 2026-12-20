@@ -8,7 +8,7 @@ public sealed partial class StudioCaptureRestore
     {
         // Never change the scope of a review ticket. Drop it before suggesting a new selection.
         ReturnToChoices("");
-        var rows=RestoreChoices.Items.OfType<LocalRestoreRow>().Select(row=>row with
+        var rows=_choiceRows.Select(row=>row with
         {
             Problem=issues.TryGetValue(row.Index,out var issue)?issue switch
             {
@@ -21,15 +21,14 @@ public sealed partial class StudioCaptureRestore
                 _=>"Unsupported target [R17] · Open it manually and capture again."
             }:null
         }).ToArray();
-        RestoreChoices.SelectedItems.Clear();
+        RestoreChoices.ItemsSource=null;
         RestoreChoices.ItemsSource=rows;
         var remaining=rows.Where(r=>selected.Contains(r.Index) && r.Problem==null).ToArray();
         foreach(var row in remaining) RestoreChoices.SelectedItems.Add(row);
         Present();
-        RestoreStatus.Text=remaining.Length==0
-            ?"Nothing opened. Check the reason beside each unavailable item. Select again to retry."
-            :$"Nothing opened. {issues.Count} unavailable or duplicate. Review the {remaining.Length} remaining items to continue.";
-        var first=rows.FirstOrDefault(row=>row.Problem!=null);
-        if(first!=null) RestoreChoices.ScrollIntoView(first);
+        var first=rows.First(row=>row.Problem!=null);
+        RestoreStatus.Text=$"Item {first.Index+1} · {first.Problem} "+
+            (remaining.Length==0?"Nothing opened. Select again to retry.":
+            $"Nothing opened. Review the {remaining.Length} remaining items to continue.");
     }
 }

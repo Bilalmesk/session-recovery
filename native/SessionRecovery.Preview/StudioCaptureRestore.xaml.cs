@@ -14,7 +14,7 @@ namespace SessionRecovery.Preview;
 public sealed record LocalRestoreRow(int Index, string Label, string Path)
 {
     public string? Problem {get;init;}
-    public string Caption=>Problem==null?Label:Label+"\n"+Problem;
+    public string Caption=>Problem==null?Label:Problem+"\n"+Label;
     public override string ToString() => Caption;
 }
 
@@ -35,6 +35,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     private bool _stopRequested;
     private bool _mayOpen;
     private bool _omitted;
+    private LocalRestoreRow[] _choiceRows=[];
 
     internal RestoreProgress LastRestoreStage { get; private set; }
 
@@ -82,6 +83,7 @@ public sealed partial class StudioCaptureRestore : UserControl
             AutomationProperties.SetName(IncludePattern, IncludePattern.PlaceholderText);
             AutomationProperties.SetName(ExcludePattern, ExcludePattern.PlaceholderText);
             ApplyPatterns.Content = L("Select matches","تحديد المطابقات");
+            _choiceRows=rows;
             RestoreChoices.ItemsSource = rows;
             Present();
             RestoreStatus.Text = ChoosingStatus();
@@ -118,6 +120,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         _omitted = false;
         RestoreConsentCheck.IsChecked = false;
         Comparison.Text = "";
+        _choiceRows=[];
         RestoreChoices.ItemsSource = null;
         RestoreExactItems.ItemsSource = null;
         RestoreStatus.Text = "";
