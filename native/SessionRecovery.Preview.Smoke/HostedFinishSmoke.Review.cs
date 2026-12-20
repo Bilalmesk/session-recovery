@@ -31,6 +31,11 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        if(Environment.GetEnvironmentVariable("SR_LAB_APPS")=="1")
+        {
+            PublisherApps(app,Find,Click);
+            return;
+        }
         if(Environment.GetEnvironmentVariable("SR_LAB_RECOVERY")=="1")
         {
             Until(app,"recovery after interrupted worker",()=>Find("PrimaryButton")?.Current.Name=="Review" &&
@@ -50,7 +55,7 @@ internal static partial class HostedFinishSmoke
         foreach(var item in new[]{"Snapshots","Workspaces","Exclusions","Kit","Settings","Diagnostics","About","Protection","Restore"})
             Require(Find("DesktopNav"+item)!=null,"Missing sidebar destination.");
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.2 Data", "Preferences", "preferences-0001.srp");
+            "Bilalmesk", "Session Recovery Studio 5.3 Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
         var fixturePath=MakeDisposableTarget(fixtureName);
@@ -137,7 +142,7 @@ internal static partial class HostedFinishSmoke
         Click("SchedulePause");
         Until(app, "resumed", () => Find("SchedulePause")?.Current.Name == "Pause");
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.2 Data", "Local Captures");
+            "Bilalmesk", "Session Recovery Studio 5.3 Data", "Local Captures");
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < TimeSpan.FromSeconds(220) && Directory.GetFiles(records, "capture-*.srse").Length == 1)
         {

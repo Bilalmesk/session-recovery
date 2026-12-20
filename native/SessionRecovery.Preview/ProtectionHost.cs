@@ -11,14 +11,14 @@ internal static class ProtectionHost
 {
     private const string Helper="SessionRecovery.Protection.exe";
     private const string Studio="SessionRecovery.DesktopTest.exe";
-    private const string StopName=@"Local\SessionRecovery.Studio52.StopProtection";
+    private const string StopName=@"Local\SessionRecovery.Studio53.StopProtection";
     private static readonly NamedWaitHandleOptions Scope=new() { CurrentUserOnly=true,CurrentSessionOnly=true };
     internal static bool IsWorker=>string.Equals(Path.GetFileName(Environment.ProcessPath),Helper,StringComparison.OrdinalIgnoreCase);
 
     private static void StartPeer(string name)
     {
         var directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk","Session Recovery Studio 5.2");
+            "Bilalmesk","Session Recovery Studio 5.3");
         string path=Path.Combine(directory,name);
         if(!string.Equals(Environment.ProcessPath,Path.Combine(directory,IsWorker?Helper:Studio),StringComparison.OrdinalIgnoreCase))
             throw new IOException();

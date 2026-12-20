@@ -2,7 +2,7 @@ name: Windows application compatibility
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/app-compat.yml']
+    paths: ['.github/workflows/app-compat.yml','native/**','checks/browser/**']
 permissions:
   contents: read
 jobs:
@@ -11,6 +11,12 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
       - shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -24,98 +30,13 @@ jobs:
             if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ine $digest){throw "Unexpected $name download"}
             Write-Host "Verified $name"
           }
-          Get-VerifiedApp 'rust.zip' 'https://github.com/gelenmedya/rustyfiles/releases/download/v1.3.1/rustyfiles-win-Portable.zip' '5292324070fd48de827c694cbb7fc967e5a609ad04eda9d8d73d5b694a6bddeb'
-          Get-VerifiedApp 'open.exe' 'https://github.com/anomalyco/opencode/releases/download/v1.2.27/opencode-desktop-windows-x64.exe' 'cb2d63d57cd30ca29f142093faffc7575c1336c92e153260587da2371f135250'
-          & $seven x "$root\rust.zip" "-o$root\rust" -y | Out-Null
-          & $seven x "$root\open.exe" "-o$root\open" -y | Out-Null
-          Get-ChildItem -LiteralPath $root -File -Recurse -Filter *.exe | ForEach-Object { Write-Host "App fixture $($_.Name) $($_.Length)" }
           Get-VerifiedApp 'app.msix' 'https://persistent.oaistatic.com/codex-app-prod/releases/26.1215.2850.0/ChatGPT-x64.msix' 'C784CD8F3C195F21E593A54F6B918727A4B257AF7B148655E08D5ADA595D0BF4'
           & $seven x "$root\app.msix" "-o$root\manifest" AppxManifest.xml -y | Out-Null
           [xml]$manifest=Get-Content "$root\manifest\AppxManifest.xml" -Raw
           $manifest.Package.Applications.Application | ForEach-Object {Write-Host "Package app $($_.Id) $($_.Executable)"}
           $manifest.Package.Dependencies.InnerXml
-          @'
-          #requires -Version 7.4
-          
-          $ErrorActionPreference = 'Stop'
-          Set-StrictMode -Version Latest
-          $PSNativeCommandUseErrorActionPreference = $true
-          $log = Join-Path (Get-Location) 'results\stages.txt'
-          function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
-          function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
-          function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
-          try {
-              $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-              $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-              Check ($identity.Name -match '\\srLab[0-9a-f]{8}$' -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'token'
-              Check ([Environment]::UserInteractive -and [Diagnostics.Process]::GetCurrentProcess().SessionId -gt 0) 'desktop'
-              # Bind all known folders to the loaded test account, not the parent runner.
-              $sid = $identity.User.Value
-              $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
-              $userRoot = Get-ItemPropertyValue -LiteralPath $key -Name ProfileImagePath
-              Check ((Split-Path -Leaf $userRoot) -like "$([Environment]::UserName)*" -and
-                     (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid")) 'account profile registration'
-              $env:USERPROFILE = $userRoot
-              $env:USERNAME = [Environment]::UserName
-              $env:HOME = $userRoot
-              $env:APPDATA = Join-Path $userRoot 'AppData\Roaming'
-              $env:LOCALAPPDATA = Join-Path $userRoot 'AppData\Local'
-              $env:DOTNET_ROOT = $env:DOTNET_ROOT_X64 = Join-Path $env:ProgramFiles 'dotnet'
-              $local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
-              Check ($local -ieq $env:LOCALAPPDATA) 'known folder mismatch'
-              Check ($local -like "*\$([Environment]::UserName)*\AppData\Local") 'profile'
-              $env:LOCALAPPDATA = $local
-              $env:TEMP = $env:TMP = Join-Path $local 'Temp'
-              [void][IO.Directory]::CreateDirectory($env:TEMP)
-              $env:SR_DISPOSABLE_DESKTOP = '1'
-              $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-              Stage 'standard user profile verified'
-          $source=Join-Path $env:ProgramFiles 'StudioAppFixtures'
-          $rust=Join-Path $local 'rustyfiles'
-          $open=Join-Path $local 'Programs\ai.opencode.desktop'
-          Copy-Item -LiteralPath "$source\rust" -Destination $rust -Recurse
-          New-Item -Type Directory -Path $open -Force | Out-Null
-          Copy-Item -LiteralPath "$source\open\OpenCode.exe" -Destination "$open\opencode-desktop.exe"
-          Copy-Item -LiteralPath "$source\open\opencode-cli.exe" -Destination $open
-          $env:SR_REAL_RUST=Join-Path $rust 'current\rustyfiles.exe'
-          $env:SR_REAL_OPEN=Join-Path $open 'opencode-desktop.exe'
-          $regapp=@(& powershell.exe -NoProfile -NonInteractive -Command 'try {Add-AppxPackage -Path (Join-Path $env:ProgramFiles "StudioAppFixtures\app.msix") -ErrorAction Stop; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation} catch { "Failed "+$_.Exception.HResult; $_.Exception.Message.Split([char]10)[0]; $_.FullyQualifiedErrorId }')
-          if($regapp.Count -eq 1 -and $regapp[0] -like '*\OpenAI.Codex_*__2p2nqsd0c76g0') {
-            $env:SR_REAL_PACKAGE=Join-Path $regapp[0] 'app\ChatGPT.exe'
-            Stage 'Codex registered'
-          } else { Stage ('No package registration '+$regapp.Count); foreach($line in $regapp){Stage ($line -replace '[^a-zA-Z0-9: ,.-]',' ')}; if($regapp.Count -eq 1 -and $regapp[0] -match '^Failed -[0-9]+$'){Stage $regapp[0]} }
-          
-          foreach($exe in $env:SR_REAL_RUST,$env:SR_REAL_OPEN){
-           if(!(Test-Path -LiteralPath $exe)){ Stage 'Missing desktop binary'; continue }
-           $p=Start-Process -FilePath $exe -WorkingDirectory $env:windir -PassThru
-           Stage "App $($p.ProcessName) started"
-          }
-          if($env:SR_REAL_PACKAGE){Start-Process explorer.exe 'shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App'}
-          Start-Sleep -Seconds 22
-          foreach($match in 'rustyfiles','opencode-desktop','ChatGPT'){
-           $p=@(Get-Process -Name $match -ErrorAction SilentlyContinue)
-           Stage "App $match running $($p.Count) visible $(@($p|Where-Object MainWindowHandle -NE 0).Count)"
-          }
-          } catch {Stage ("App failure "+$_.InvocationInfo.ScriptLineNumber+" "+$_.Exception.GetType().Name);exit 1}
-          '@ | Set-Content "$root\check.ps1" -Encoding utf8
-          $name = 'srLab' + [guid]::NewGuid().ToString('N').Substring(0,8)
-          $testHome = Join-Path $env:ProgramData $name
-          $results = Join-Path $testHome 'results'
-          if (Test-Path -LiteralPath $testHome) { throw 'Unexpected lab directory.' }
-          $null = New-Item -Path $results -ItemType Directory
-          $password = ConvertTo-SecureString ('A7!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
-          $user = New-LocalUser -Name $name -Password $password -AccountExpires (Get-Date).AddHours(1)
-          if (-not (Get-LocalGroupMember -SID 'S-1-5-32-545' | Where-Object { $_.SID -eq $user.SID })) {
-              Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
-          }
-          icacls $testHome /grant "$($name):(OI)(CI)RX" | Out-Null
-          icacls $results /grant "$($name):(OI)(CI)M" | Out-Null
-          $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
-          Get-Service AppXSvc,ClipSVC | Select-Object Name,Status,StartType
-          Get-AuthenticodeSignature "$root\app.msix" | Select-Object Status
-          $task=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $testHome -PassThru -ArgumentList @('-NoLogo','-NoProfile','-NonInteractive','-File',('"{0}\check.ps1"' -f $root))
-          if(!$task.WaitForExit(180000)){throw 'App probe timeout'}
-          Get-Content (Join-Path $results 'stages.txt')
-          powershell.exe -NoProfile -Command 'try {Add-AppxPackage -Path (Join-Path $env:ProgramFiles "StudioAppFixtures\app.msix") -ErrorAction Stop; (Get-AppxPackage OpenAI.Codex).Name} catch { $_.Exception.Message.Split([char]10)[0] }'
-          if($task.ExitCode -ne 0){throw 'Probe failed'}
-          
+          $PSNativeCommandUseErrorActionPreference=$true
+          if($manifest.Package.Identity.Name -cne 'OpenAI.Codex' -or
+             @($manifest.Package.Applications.Application | Where-Object { $_.Id -ceq 'App' -and $_.Executable -ceq 'app/ChatGPT.exe' }).Count -ne 1) {throw 'Unexpected app identity'}
+          if((Get-AuthenticodeSignature "$root\app.msix").Status -ne 'Valid'){throw 'Package signature check failed'}
+          Write-Host 'Verified Codex signature, published package and main application manifest only.'

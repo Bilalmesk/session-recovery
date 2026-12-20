@@ -49,7 +49,7 @@ public sealed partial class ApprovedRestorePlan
                     if (count == windows.Count) break;
                     await Task.Delay(150, token).ConfigureAwait(false);
                 }
-                while (elapsed.Elapsed < TimeSpan.FromSeconds(6));
+                while (elapsed.Elapsed < TimeSpan.FromSeconds(15));
                 result=result with { LayoutStatus=windows.Max(window=>window.LayoutStatus) };
                 return new(result, apps, windows.Count == apps ? count : null)
                 {

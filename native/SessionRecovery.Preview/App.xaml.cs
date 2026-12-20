@@ -40,7 +40,7 @@ public partial class App : Application
     {
         try
         {
-            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.Studio52");
+            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.Studio53");
             if (!_instance.IsCurrent)
             {
                 RedirectStudio(_instance);

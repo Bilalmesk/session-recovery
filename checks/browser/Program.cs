@@ -8,6 +8,10 @@ var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 if(channel=="updates")
 {
+    string sample=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        @"WindowsApps\OpenAI.Codex_26.1215.2850.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe");
+    if(!RegisteredDesktopApp.Matches(sample) || RegisteredDesktopApp.Matches(sample+".other") ||
+        RegisteredDesktopApp.Matches(sample.Replace("2p2nqsd0c76g0","otherpublisher"))) return 51;
     var siteRules=new DesktopProtection {SiteOnly=true,BlockedSites=["blocked.example.org"]};
     var siteTabs=BrowserProfiles.ApplyPrivacy("0\thttps://example.org/one\n1\thttps://example.org/two\n2\thttps://blocked.example.org/test\n",siteRules);
     if(siteTabs!="0\thttps://example.org/\n") return 39;
@@ -21,15 +25,15 @@ if(channel=="updates")
         RecoveryEvent.LastLocalBefore([later,imported,damaged],interrupted)!=null) return 38;
     Console.WriteLine("Selected pre-interruption workspace, skipping post-restart, imported and unreadable rows.");
     using var client=new HttpClient();
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudioTest/5.2");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudioTest/5.3");
     var metadata=await client.GetByteArrayAsync("https://api.github.com/repos/Bilalmesk/session-recovery/releases/tags/v5.0.0");
     var release=StudioRelease.Read(metadata,new Version(4,0,1));
     if(release==null || release.Version!=new Version(5,0,0) ||
         release.Digest!="ec73da818dfbbef3eb0ea8a88a1e0d1a1e51443644db4907b0ef083c8580d5f5") return 35;
     await release.SaveAsync(root,default);
     await release.SaveAsync(root,default);
-    if(StudioRelease.Read(metadata,new Version(5,2,0))!=null) return 36;
-    _=await StudioRelease.CheckAsync(new Version(5,2,0),default);
+    if(StudioRelease.Read(metadata,new Version(5,3,0))!=null) return 36;
+    _=await StudioRelease.CheckAsync(new Version(5,3,0),default);
     string testFile=Path.Combine(root,release.FileName);
     using(var changed=new FileStream(testFile,FileMode.Open,FileAccess.Write)) changed.SetLength(512);
     try { await release.SaveAsync(root,default); return 37; }

@@ -53,6 +53,8 @@ internal static class LocalCapturePath
             if (new DriveInfo(target.Path[..3]).DriveType != DriveType.Fixed) return false;
             var attr = File.GetAttributes(target.Path);
             if (attr.HasFlag(FileAttributes.Directory) != (target.Kind == LocalCaptureTargetKind.Folder)) return false;
+            if(target.Kind==LocalCaptureTargetKind.Application && RegisteredDesktopApp.Matches(target.Path))
+                return string.Equals(RegisteredDesktopApp.Installed(),target.Path,StringComparison.OrdinalIgnoreCase);
             CheckOrdinaryPath(target.Path, allowMissing: false);
             return true;
         }

@@ -93,6 +93,25 @@ jobs:
           if ((Get-FileHash $archive).Hash -ine '2de16e60f531ef9179bb465809e444cfc97047dd220ec19767303233d607d4d0') { throw 'Brave archive mismatch' }
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
+      - name: Verify publisher desktop binaries for installed restore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          $root=Join-Path $env:ProgramFiles 'StudioAppFixtures'
+          New-Item -Type Directory -Path $root -ErrorAction Stop | Out-Null
+          $seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          function Get-VerifiedApp($name,$url,$digest) {
+            $file=Join-Path $root $name
+            curl.exe -fsSL --retry 2 --max-time 180 --output $file $url
+            if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ine $digest){throw "Unexpected $name download"}
+            Write-Host "Verified $name"
+          }
+          Get-VerifiedApp 'rust.zip' 'https://github.com/gelenmedya/rustyfiles/releases/download/v1.3.1/rustyfiles-win-Portable.zip' '5292324070fd48de827c694cbb7fc967e5a609ad04eda9d8d73d5b694a6bddeb'
+          Get-VerifiedApp 'open.exe' 'https://github.com/anomalyco/opencode/releases/download/v1.2.27/opencode-desktop-windows-x64.exe' 'cb2d63d57cd30ca29f142093faffc7575c1336c92e153260587da2371f135250'
+          & $seven x "$root\rust.zip" "-o$root\rust" -y | Out-Null
+          & $seven x "$root\open.exe" "-o$root\open" -y | Out-Null
+          Get-ChildItem -LiteralPath $root -File -Recurse -Filter *.exe | ForEach-Object { Write-Host "App fixture $($_.Name) $($_.Length)" }
       - name: Compile once and exercise the same installer as a disposable standard user
         shell: pwsh
         run: |
@@ -100,7 +119,7 @@ jobs:
           $tree = git rev-parse 'HEAD^{tree}'
           . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
           $target=Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt'
-          foreach ($browser in 'Chrome','Brave','Chromium') {
+          foreach ($browser in 'PublisherApps','Chrome','Brave','Chromium') {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
             & (Join-Path $PSHOME 'pwsh.exe') -NonInteractive -NoProfile -File ./native/installer/Invoke-DesktopLab.ps1 -Installer $setup -Digest $receipt.SetupSha256 -Inventory $manifest -InventoryHash $inventorySha

@@ -8,7 +8,7 @@ namespace SessionRecovery.Preview;
 internal sealed class DesktopTray : IDisposable
 {
     private const string AutoKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AutoValue = "Bilalmesk.SessionRecovery.Studio52";
+    private const string AutoValue = "Bilalmesk.SessionRecovery.Studio53";
     private static string Command => "\"" + Environment.ProcessPath + "\" --sign-in";
     internal static bool AtSignIn()
     {
@@ -19,7 +19,7 @@ internal sealed class DesktopTray : IDisposable
     internal static void SetSignIn(bool enabled)
     {
         var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.2", "SessionRecovery.DesktopTest.exe");
+            "Bilalmesk", "Session Recovery Studio 5.3", "SessionRecovery.DesktopTest.exe");
         if (!string.Equals(installed, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
             Command.Length > 260) throw new IOException();
         using var key = Registry.CurrentUser.CreateSubKey(AutoKey);

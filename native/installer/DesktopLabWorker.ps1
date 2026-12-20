@@ -40,12 +40,39 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.2'
-    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.2 Data'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.3'
+    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.3 Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9140FAD2-869B-4BC0-846B-2CD7470135AA}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{91B04669-8D8C-4436-BCDE-A5E12F192866}_is1'
     function StartupValue {
-        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio52',$null)
+        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio53',$null)
+    }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'PublisherApps') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app)) 'publisher fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'publisher setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'publisher payload'}
+        $env:SR_LAB_APPS='1'
+$source=Join-Path $env:ProgramFiles 'StudioAppFixtures'
+$rust=Join-Path $local 'rustyfiles'
+$open=Join-Path $local 'Programs\ai.opencode.desktop'
+Copy-Item -LiteralPath "$source\rust" -Destination $rust -Recurse
+New-Item -Type Directory -Path $open -Force | Out-Null
+Copy-Item -LiteralPath "$source\open\OpenCode.exe" -Destination "$open\opencode-desktop.exe"
+Copy-Item -LiteralPath "$source\open\opencode-cli.exe" -Destination $open
+$env:SR_REAL_RUST=Join-Path $rust 'current\rustyfiles.exe'
+$env:SR_REAL_OPEN=Join-Path $open 'opencode-desktop.exe'
+Stage 'Real app targets 1 RustyFiles 2 OpenCode. Registered package verified separately.'
+
+        $studio=Start-Process -FilePath $exe -PassThru
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object { if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'publisher restore UI'
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'publisher uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'publisher uninstall'
+        Stage 'complete'
+        exit 0
     }
     $checks = @{}
     function Add-Sentinel([string]$Folder) {
@@ -62,7 +89,8 @@ try {
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio Data')
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data')
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1 Data')
-    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.2.lnk'
+    Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio 5.2 Data')
+    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.3.lnk'
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Preview Data')
     function RunningApps {
         Get-Process -Name SessionRecovery.DesktopTest -ErrorAction SilentlyContinue
@@ -139,7 +167,7 @@ try {
                 Start-Sleep -Seconds 1
             }
             Check ($timer.Elapsed.TotalSeconds -ge 50 -and @(RunningApps).Count -eq 0) 'closed Studio interval'
-            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio52.StopProtection')
+            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio53.StopProtection')
             [void]$stop.Set()
             $stop.Dispose()
             Check ($monitors[0].WaitForExit(15000)) 'worker exit'
@@ -176,7 +204,7 @@ try {
             Check ($LASTEXITCODE -eq 0) 'interrupted session review'
             $again=Find-ProtectionWorker
             Start-Sleep -Seconds 3
-            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio52.StopProtection')
+            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio53.StopProtection')
             [void]$stop.Set()
             $stop.Dispose()
             Check ($again.WaitForExit(15000)) 'post review worker exit'

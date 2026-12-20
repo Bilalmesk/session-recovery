@@ -28,6 +28,13 @@ internal static class WindowsApprovedRestore
         var path = ValidatePath(item.Path, item.Kind, item.Context);
         if (item.Context != null && (item.Kind != ApprovedRestoreKind.Application || !item.Context.Valid(path)))
             throw new IOException("Invalid application details.");
+        if(item.Kind==ApprovedRestoreKind.Application && RegisteredDesktopApp.Matches(path))
+        {
+            if(item.Context is {Browser:not 0} or {Resources.Length:>0} ||
+                !string.Equals(RegisteredDesktopApp.Installed(),path,StringComparison.OrdinalIgnoreCase))
+                throw new TargetReviewException(RestoreIssue.Missing);
+            return new RegisteredDesktopApp(path,item.Context?.Position);
+        }
         var pinned = new List<SafeFileHandle>();
         FileStream? exe = null;
         try
@@ -173,6 +180,24 @@ internal static class WindowsApprovedRestore
         return facts;
     }
 
+    private static bool ExistingWindow(string path,WindowBox? placement)
+    {
+        var processes=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path));
+        try
+        {
+            foreach(var process in processes)
+                try
+                {
+                    if(!WindowsLocalCapture.HasRequestedWindow(process,path)) continue;
+                    if(placement!=null) WindowRecovery.Apply(process,placement);
+                    return true;
+                }
+                catch(Exception ex) when(ex is Win32Exception or InvalidOperationException or IOException) { }
+            return false;
+        }
+        finally { foreach(var process in processes) process.Dispose(); }
+    }
+
     private sealed class WindowsLease(string absolutePath, ApprovedRestoreKind kind,
         List<SafeFileHandle> handles, FileStream? executable, string identity, AppContextData? context) : ApprovedRestore.ITargetLease
     {
@@ -187,7 +212,7 @@ internal static class WindowsApprovedRestore
                 batch = context.Arguments(absolutePath);
                 if (batch.Length == 0) return true;
                 return context.Browser == 0 && context.Resources.Length == 0 &&
-                    BrowserProfiles.Running(absolutePath);
+                    ExistingWindow(absolutePath,context.Position);
             }
         }
         public IRequestedWindow? TakeWindow()
@@ -210,7 +235,9 @@ internal static class WindowsApprovedRestore
             var request = new ProcessStartInfo
             {
                 FileName = kind == ApprovedRestoreKind.Application ? absolutePath : Path.Combine(windows, "explorer.exe"),
-                WorkingDirectory = windows,
+                WorkingDirectory = kind==ApprovedRestoreKind.Application &&
+                    Path.GetFileName(absolutePath).ToLowerInvariant() is "rustyfiles.exe" or "opencode-desktop.exe" or "opencode.exe"
+                    ? Path.GetDirectoryName(absolutePath)! : windows,
                 UseShellExecute = false,
                 ErrorDialog = false
             };
@@ -235,7 +262,7 @@ internal static class WindowsApprovedRestore
         }
     }
 
-    private sealed class RequestedWindow(Process process, string expected, WindowBox? saved) : IRequestedWindow
+    internal sealed class RequestedWindow(Process process, string expected, WindowBox? saved) : IRequestedWindow
     {
         private nint candidate;
         private long firstSeen;

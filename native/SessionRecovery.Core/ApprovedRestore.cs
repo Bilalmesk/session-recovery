@@ -75,7 +75,9 @@ public sealed class ApprovedRestore
                     LocalCaptureTargetKind.Application => ApprovedRestoreKind.Application,
                     LocalCaptureTargetKind.Folder => ApprovedRestoreKind.Folder,
                     _ => throw new IOException("Unsupported captured target.")
-                }, x.Path) { Context = x.Context }).ToArray()));
+                }, profile==CaptureDataProfile.DesktopTest && OperatingSystem.IsWindows() &&
+                    x.Kind==LocalCaptureTargetKind.Application && RegisteredDesktopApp.Matches(x.Path)
+                        ? RegisteredDesktopApp.Installed()??x.Path : x.Path) { Context = x.Context }).ToArray()));
         }, WindowsApprovedRestore.Pin,
             new RestoreRequestJournal(paths.RestoreRequests))
         {

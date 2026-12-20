@@ -41,7 +41,7 @@ public sealed class StudioRelease
     {
         var client=new HttpClient(new HttpClientHandler {UseCookies=false}) {
             MaxResponseContentBufferSize=max, Timeout=TimeSpan.FromMinutes(3) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudio/5.2");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudio/5.3");
         return client;
     }
 
@@ -53,7 +53,7 @@ public sealed class StudioRelease
     }
 
     public static string Folder=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Bilalmesk","Session Recovery Studio 5.2 Data","Updates");
+        "Bilalmesk","Session Recovery Studio 5.3 Data","Updates");
 
     private async Task VerifyFile(string file,CancellationToken token)
     {
