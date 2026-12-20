@@ -83,7 +83,7 @@ jobs:
           if($regapp.Count -eq 1 -and $regapp[0] -like '*\OpenAI.Codex_*__2p2nqsd0c76g0') {
             $env:SR_REAL_PACKAGE=Join-Path $regapp[0] 'app\ChatGPT.exe'
             Stage 'Codex registered'
-          } else { Stage ('No package registration '+$regapp.Count); if($regapp.Count -eq 1 -and $regapp[0] -match '^Failed -[0-9]+$){Stage $regapp[0]}){Stage $regapp[0]} }
+          } else { Stage ('No package registration '+$regapp.Count); if($regapp.Count -eq 1 -and $regapp[0] -match '^Failed -[0-9]+$'){Stage $regapp[0]} }
           
           foreach($exe in $env:SR_REAL_RUST,$env:SR_REAL_OPEN){
            if(!(Test-Path -LiteralPath $exe)){ Stage 'Missing desktop binary'; continue }
