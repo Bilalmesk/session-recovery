@@ -1,0 +1,36 @@
+name: Windows application compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/app-compat.yml']
+permissions:
+  contents: read
+jobs:
+  package-inventory:
+    if: github.head_ref == 'codex/native-protection' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          $root=Join-Path $env:ProgramFiles 'StudioAppFixtures'
+          New-Item -Type Directory -Path $root -ErrorAction Stop | Out-Null
+          $seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          function Get-VerifiedApp($name,$url,$digest) {
+            $file=Join-Path $root $name
+            curl.exe -fsSL --retry 2 --max-time 180 --output $file $url
+            if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ine $digest){throw "Unexpected $name download"}
+            Write-Host "Verified $name"
+          }
+          Get-VerifiedApp 'rust.zip' 'https://github.com/gelenmedya/rustyfiles/releases/download/v1.3.1/rustyfiles-win-Portable.zip' '5292324070fd48de827c694cbb7fc967e5a609ad04eda9d8d73d5b694a6bddeb'
+          Get-VerifiedApp 'open.exe' 'https://github.com/anomalyco/opencode/releases/download/v1.2.27/opencode-desktop-windows-x64.exe' 'cb2d63d57cd30ca29f142093faffc7575c1336c92e153260587da2371f135250'
+          & $seven x "$root\rust.zip" "-o$root\rust" -y | Out-Null
+          & $seven x "$root\open.exe" "-o$root\open" -y | Out-Null
+          Get-ChildItem -LiteralPath $root -File -Recurse -Filter *.exe | ForEach-Object { Write-Host "App fixture $($_.Name) $($_.Length)" }
+          Get-VerifiedApp 'app.msix' 'https://persistent.oaistatic.com/codex-app-prod/releases/26.1215.2850.0/ChatGPT-x64.msix' 'C784CD8F3C195F21E593A54F6B918727A4B257AF7B148655E08D5ADA595D0BF4'
+          & $seven x "$root\app.msix" "-o$root\manifest" AppxManifest.xml -y | Out-Null
+          [xml]$manifest=Get-Content "$root\manifest\AppxManifest.xml" -Raw
+          $manifest.Package.Applications.Application | ForEach-Object {Write-Host "Package app $($_.Id) $($_.Executable)"}
+          $manifest.Package.Dependencies.InnerXml
