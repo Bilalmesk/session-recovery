@@ -7,6 +7,10 @@ namespace SessionRecovery.Core;
 
 public sealed record RecoveryEvent(DateTimeOffset Time, int Code)
 {
+    public static LocalCaptureSummary? LastLocalBefore(IEnumerable<LocalCaptureSummary> rows,DateTimeOffset before)=>
+        rows.Where(x=>x.SourceSha256!=null && !x.Imported && x.Status==LocalCaptureStatus.Ready &&
+            x.CapturedAt is { } saved && saved<=before).OrderByDescending(x=>x.CapturedAt).FirstOrDefault();
+
     public string Meaning => Code switch
     {
         41 or 6008 => "Unexpected restart", 1001 => "System error report", 6005 => "System startup",

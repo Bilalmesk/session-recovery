@@ -11,14 +11,14 @@ internal static class ProtectionHost
 {
     private const string Helper="SessionRecovery.Protection.exe";
     private const string Studio="SessionRecovery.DesktopTest.exe";
-    private const string StopName=@"Local\SessionRecovery.Studio51.StopProtection";
+    private const string StopName=@"Local\SessionRecovery.Studio52.StopProtection";
     private static readonly NamedWaitHandleOptions Scope=new() { CurrentUserOnly=true,CurrentSessionOnly=true };
     internal static bool IsWorker=>string.Equals(Path.GetFileName(Environment.ProcessPath),Helper,StringComparison.OrdinalIgnoreCase);
 
     private static void StartPeer(string name)
     {
         var directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk","Session Recovery Studio 5.1");
+            "Bilalmesk","Session Recovery Studio 5.2");
         string path=Path.Combine(directory,name);
         if(!string.Equals(Environment.ProcessPath,Path.Combine(directory,IsWorker?Helper:Studio),StringComparison.OrdinalIgnoreCase))
             throw new IOException();
@@ -28,20 +28,21 @@ internal static class ProtectionHost
         using var started=Process.Start(new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=directory});
     }
 
-    internal static void Start()
+    internal static bool Start()
     {
-        try { StartPeer(Helper); }
-        catch(Exception e) when(e is not OutOfMemoryException) { }
+        try { StartPeer(Helper); return true; }
+        catch(Exception e) when(e is not OutOfMemoryException) { return false; }
     }
 
-    internal static void Stop()
+    internal static bool Stop()
     {
         try
         {
             if(EventWaitHandle.TryOpenExisting(StopName,Scope,out var signal))
-                using(signal) signal.Set();
+                using(signal) return signal.Set();
         }
         catch(Exception e) when(e is not OutOfMemoryException) { }
+        return false;
     }
 
     internal static async Task RunAsync()
@@ -52,6 +53,7 @@ internal static class ProtectionHost
         var prefs=settings.Read();
         var policy=prefs.Protection;
         if(!policy.Enabled || !policy.ProtectAfterExit) return;
+        RecoveryStartup.Arm();
         var window=new Window {Title="Session Recovery · Background protection"};
         var panel=new StackPanel {Spacing=10,Padding=new Thickness(20)};
         var label=new TextBlock {Text="Protection is running. Studio is closed.",TextWrapping=TextWrapping.Wrap};
@@ -129,7 +131,7 @@ internal static class ProtectionHost
             }
         }
         catch(OperationCanceledException) when(cancel.IsCancellationRequested) { }
-        finally { wait.Unregister(null); cancel.Cancel(); }
+        finally { wait.Unregister(null); cancel.Cancel(); if(stop.WaitOne(0)) RecoveryStartup.End(); }
     }
 }
 #endif

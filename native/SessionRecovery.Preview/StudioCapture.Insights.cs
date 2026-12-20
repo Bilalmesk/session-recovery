@@ -15,25 +15,24 @@ public sealed partial class StudioCapture
             var store = LocalCaptureStore.OpenProfile(_profile);
             var candidate = await Task.Run(() =>
             {
-                var events=RecoveryEvent.Recent();
-                var last=events?.FirstOrDefault(e=>e.Code is 41 or 6008 or 1001 or 6006 or 1074);
-                if(last==null || last.Code is 6006 or 1074 || last.Time>DateTimeOffset.UtcNow) return null;
-                var history=store.List(token);
-                var latest=history.FirstOrDefault(x=>x.SourceSha256!=null && !x.Imported);
-                return latest?.CapturedAt < last.Time ? latest : null;
+                var before=RecoveryStartup.Boundary??DateTimeOffset.UtcNow;
+                return RecoveryEvent.LastLocalBefore(store.List(token),before);
             }, token);
             if (candidate?.CapturedAt is not { } when || candidate.SourceSha256 is not { } hash ||
-                _preferences?.Protection is not {CrashPrompt:true} policy ||
+                _preferences?.Protection is not { } policy ||
                 DateTimeOffset.UtcNow-when > TimeSpan.FromHours(policy.MaxAgeHours) || token.IsCancellationRequested ||
                 !MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || XamlRoot is not { } root) return;
             _editing=true;
             try
             {
-                var dialog = new ContentDialog {XamlRoot=root,Title=L("Unexpected restart detected","تم اكتشاف إعادة تشغيل غير متوقعة"),
+                var dialog = new ContentDialog {XamlRoot=root,Title=RecoveryStartup.Boundary!=null?L("Recover an interrupted session","استعادة جلسة منقطعة"):L("Resume your workspace","استئناف مساحة العمل"),
                     Content=ReportText(L($"Review the workspace saved at {when.ToLocalTime():g}? Nothing opens during review.",
                         $"هل تريد مراجعة مساحة العمل المحفوظة في {when.ToLocalTime():g}؟")),
                     PrimaryButtonText=L("Review","مراجعة"),CloseButtonText=L("Skip","تخطي"),DefaultButton=ContentDialogButton.Close};
-                if(await dialog.ShowAsync()!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog,"RecoveryOffer");
+                var decision=await dialog.ShowAsync();
+                RecoveryStartup.Acknowledge();
+                if(decision!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
                 Present(Phase.Restoring);
                 await ShowReviewWindowAsync(candidate.Id,hash,token);
             }

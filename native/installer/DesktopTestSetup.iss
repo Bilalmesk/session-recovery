@@ -2,10 +2,10 @@
 ; Session Recovery Studio x64. Compile the staged inventory.
 #define DesktopTestName "Session Recovery Studio"
 #define DesktopTestExe "SessionRecovery.DesktopTest.exe"
-#define DesktopTestInstallId "72B28D93-CD16-4AED-8D9D-E77C504797D0"
+#define DesktopTestInstallId "9140FAD2-869B-4BC0-846B-2CD7470135AA"
 #define DesktopTestAppId "{{" + DesktopTestInstallId + "}"
-#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.1"
-#define DesktopTestVersion "5.1.0"
+#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.2"
+#define DesktopTestVersion "5.2.0"
 
 [Setup]
 AppId={#DesktopTestAppId}
@@ -26,7 +26,7 @@ Uninstallable=yes
 UninstallFilesDir={app}
 UninstallLogMode=new
 UninstallDisplayIcon={app}\{#DesktopTestExe}
-UninstallDisplayName=Session Recovery Studio 5.1 (C#)
+UninstallDisplayName=Session Recovery Studio 5.2 (C#)
 PrivilegesRequired=lowest
 SetupIconFile=payload\SessionRecovery.ico
 SetupArchitecture=x64
@@ -51,7 +51,7 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 
 [Messages]
 en.WelcomeLabel2=Install Session Recovery Studio for this Windows account. It starts fresh and leaves your current Session Recovery and saved files in place.%n%nIt does not create a background task or open automatically.
-en.FinishedLabel=Session Recovery Studio is installed. Choose Launch to open it now, or open Session Recovery Studio 5.1 from Start.
+en.FinishedLabel=Session Recovery Studio is installed. Choose Launch to open it now, or open Session Recovery Studio 5.2 from Start.
 en.ConfirmUninstall=Remove %1? Saved captures and any older installations and data will be kept. Close the Studio before continuing.
 en.UninstalledAll=%1 was removed. Saved captures and older installations were kept.
 ar.WelcomeLabel2=ثبّت استوديو استعادة الجلسة لحساب Windows الحالي. تبدأ هذه النسخة ببيانات منفصلة ولا تغيّر تطبيق استعادة الجلسة الحالي أو ملفاتك المحفوظة.%n%nلا تُنشئ مهمة في الخلفية ولا تفتح تلقائيًا.
@@ -81,7 +81,7 @@ ar.DesktopTestAlreadyPresent=مجلد الاختبار أو تسجيل التط�
 #include ".\DesktopTestPayloadFiles.iss"
 
 [Icons]
-Name: "{userprograms}\Session Recovery Studio 5.1"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut
+Name: "{userprograms}\Session Recovery Studio 5.2"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut
 
 [Run]
 Filename: "{code:ResolveDesktopTestLaunch}"; Description: "{cm:LaunchDesktopTest}"; WorkingDir: "{app}"; Flags: postinstall unchecked skipifsilent nowait runascurrentuser skipifdoesntexist; Check: DesktopTestMayOfferLaunch
@@ -212,7 +212,7 @@ begin
   Drive := Copy(Folder, 1, 3);
   if DriveType(Drive) <> FixedDrive then Exit;
   if not DirectDirectoryChain(Folder, Drive) then Exit;
-  Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.1.lnk');
+  Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.2.lnk');
 end;
 
 function OnlyFixedLocalInstallRoot(const Path: String): Boolean;
@@ -389,7 +389,7 @@ var
   Key, Expected, Actual: String;
 begin
   Key := 'Software\' + Vendor + '\NativeMessagingHosts\com.bilalmesk.session_recovery_studio';
-  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 5.1 Connector\studio51.json');
+  Expected := ExpandConstant('{localappdata}\Bilalmesk\Session Recovery Studio 5.2 Connector\studio52.json');
   if RegQueryStringValue(HKCU, Key, '', Actual) then
     if CompareText(Actual, Expected) = 0 then
       RegDeleteValue(HKCU, Key, '');
@@ -406,8 +406,8 @@ begin
   RemoveStudioPairing('Microsoft\Edge');
   RemoveStudioPairing('Chromium');
   RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
-  ValueName := 'Bilalmesk.SessionRecovery.Studio51';
-  Expected := '"' + ExpandConstant('{app}\{#DesktopTestExe}') + '"';
+  ValueName := 'Bilalmesk.SessionRecovery.Studio52';
+  Expected := '"' + ExpandConstant('{app}\{#DesktopTestExe}') + '" --sign-in';
   if RegQueryStringValue(HKCU, RunKey, ValueName, Actual) then
     if CompareText(Actual, Expected) = 0 then
       RegDeleteValue(HKCU, RunKey, ValueName);

@@ -18,14 +18,14 @@ public static class LiveTabs
     private const int Max=512*1024;
     private static readonly string[] Vendors=[@"Google\Chrome",@"BraveSoftware\Brave-Browser",@"Microsoft\Edge",@"Chromium"];
     private static string Reg(string vendor)=>@"Software\"+vendor+@"\NativeMessagingHosts\"+Host;
-    private static string Folder=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Bilalmesk","Session Recovery Studio 5.1 Connector");
-    private static string Manifest=>Path.Combine(Folder,"studio51.json");
+    private static string Folder=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Bilalmesk","Session Recovery Studio 5.2 Connector");
+    private static string Manifest=>Path.Combine(Folder,"studio52.json");
     private static bool ValidId(string id)=>id.Length==32 && id.All(c=>c is >= 'a' and <= 'p');
     private static string Origin(string id)=>"chrome-extension://"+id+"/";
     private static string Pipe(string leaf)
     {
         using var self=Process.GetCurrentProcess();
-        return "SessionRecovery.Studio51."+self.SessionId+"."+leaf;
+        return "SessionRecovery.Studio52."+self.SessionId+"."+leaf;
     }
     private static bool Supported(string leaf)=>leaf is "brave.exe" or "chrome.exe" or "msedge.exe" or "chromium.exe" or "vivaldi.exe" or "opera.exe";
 

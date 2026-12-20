@@ -8,16 +8,24 @@ var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 if(channel=="updates")
 {
+    var interrupted=DateTimeOffset.UtcNow;
+    var prior=new LocalCaptureSummary(Guid.NewGuid(),interrupted.AddMinutes(-3),1,0,new string('a',64),LocalCaptureStatus.Ready);
+    var later=prior with {Id=Guid.NewGuid(),CapturedAt=interrupted.AddMinutes(1)};
+    var imported=prior with {Id=Guid.NewGuid(),CapturedAt=interrupted.AddMinutes(-1),Imported=true};
+    var damaged=imported with {Imported=false,Status=LocalCaptureStatus.Unavailable};
+    if(RecoveryEvent.LastLocalBefore([later,damaged,prior,imported],interrupted)!=prior ||
+        RecoveryEvent.LastLocalBefore([later,imported,damaged],interrupted)!=null) return 38;
+    Console.WriteLine("Selected pre-interruption workspace, skipping post-restart, imported and unreadable rows.");
     using var client=new HttpClient();
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudioTest/5.1");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionRecoveryStudioTest/5.2");
     var metadata=await client.GetByteArrayAsync("https://api.github.com/repos/Bilalmesk/session-recovery/releases/tags/v5.0.0");
     var release=StudioRelease.Read(metadata,new Version(4,0,1));
     if(release==null || release.Version!=new Version(5,0,0) ||
         release.Digest!="ec73da818dfbbef3eb0ea8a88a1e0d1a1e51443644db4907b0ef083c8580d5f5") return 35;
     await release.SaveAsync(root,default);
     await release.SaveAsync(root,default);
-    if(StudioRelease.Read(metadata,new Version(5,1,0))!=null) return 36;
-    _=await StudioRelease.CheckAsync(new Version(5,1,0),default);
+    if(StudioRelease.Read(metadata,new Version(5,2,0))!=null) return 36;
+    _=await StudioRelease.CheckAsync(new Version(5,2,0),default);
     string testFile=Path.Combine(root,release.FileName);
     using(var changed=new FileStream(testFile,FileMode.Open,FileAccess.Write)) changed.SetLength(512);
     try { await release.SaveAsync(root,default); return 37; }

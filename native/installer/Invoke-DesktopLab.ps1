@@ -37,7 +37,7 @@ Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE 
 try {
     $worker = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $root -PassThru -ArgumentList @(
         '-NoLogo','-NoProfile','-NonInteractive','-File','DesktopLabWorker.ps1',$Digest,$InventoryHash)
-    $exited = $worker.WaitForExit(660000)
+    $exited = $worker.WaitForExit(840000)
     $log = Join-Path $results 'stages.txt'
     if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
     $stages = @(Get-Content -LiteralPath $log)

@@ -12,7 +12,11 @@ public sealed partial class StudioCapture
     private Button? _protection, _hide, _undo;
     private StackPanel? _utilities;
     private static readonly int[] Intervals = [1,3,5,10,15,30,60,120,240];
-    private static readonly int[] Limits = [24,48,96];
+    private static NumberBox CountField(string title,int current,int maximum)=>new()
+    {
+        Header=title,Minimum=1,Maximum=maximum,Value=current,SmallChange=1,
+        SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Compact
+    };
     private bool _firstLoad = true;
     private bool _protecting;
     private DateTimeOffset _next = DateTimeOffset.MaxValue;
@@ -69,6 +73,7 @@ public sealed partial class StudioCapture
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _tray = null; }
         window.Closed+=(_,_)=>{
+            RecoveryStartup.End();
             if(!_exitRequested && _preferences?.Protection is {Enabled:true,ProtectAfterExit:true})
                 ProtectionHost.Start();
         };
@@ -115,7 +120,7 @@ public sealed partial class StudioCapture
             Status.Text=message;
             _tray?.Notice(message);
         },_windowToken);
-        if (_preferences?.Protection.CrashPrompt == true) _ = OfferRecoveryAsync(_windowToken);
+        if (RecoveryStartup.Requested) _ = OfferRecoveryAsync(_windowToken);
     }
 
     private async Task WatchProtectionAsync(CancellationToken token)
@@ -259,12 +264,12 @@ public sealed partial class StudioCapture
                 $"تم التحقق: {health.Readable} · غير متاح: {health.Unavailable} · الأرشيف: {health.Archived} · مثبت: {health.Pins}")));
             panel.Children.Add(ReportText(health.CanRecord ? L("Recorder checks ready", "التسجيل متاح") :
                 L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
-            var startup = Option("ProtectionStartup", L("Open Studio at sign-in for review", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
+            var startup = Option("ProtectionStartup", L("Start at sign-in. With separate protection enabled, start in the background.", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
             var offer = Option("ProtectionOffer", L("Select the latest readable capture on opening", "حدد أحدث لقطة قابلة للقراءة"), policy.OfferLatest);
-            var crash = Option("ProtectionCrash",L("Offer review after an unexpected restart", "مراجعة بعد إعادة التشغيل غير المتوقعة"),policy.CrashPrompt);
-            var age = ProtectionChoice(L("Maximum age (hours)", "أقصى عمر بالساعات"), "6","24","72","168");
-            age.SelectedIndex=Array.IndexOf(new[]{6,24,72,168},policy.MaxAgeHours);
+            var crash = Option("ProtectionCrash",L("Offer recovery after an unexpected restart or interrupted protection", "مراجعة بعد إعادة التشغيل غير المتوقعة"),policy.CrashPrompt);
+            var age=CountField(L("Maximum recovery age in hours (1–8760)","أقصى عمر للاستعادة بالساعات"),policy.MaxAgeHours,8760);
             panel.Children.Add(age);
+            var always=Option("ReviewEverySignIn",L("Offer a recent workspace at every sign-in, including normal restarts","اقتراح الاستعادة عند كل تسجيل دخول"),policy.ReviewEverySignIn);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
             var background=Option("CloseToTray","Keep protection running when I close the dashboard. Choose Quit in the tray to stop.",policy.CloseToTray);
             var updates=Option("AutomaticUpdates","Automatically check GitHub and download verified updates at startup and daily while running. Review and install from About.",policy.AutomaticUpdates);
@@ -273,16 +278,22 @@ public sealed partial class StudioCapture
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
-            panel.Children.Insert(1,ReportText("Choose how to run protection. The separate process works while signed in. Turn on Open Studio at sign-in to resume after restart."));
+            panel.Children.Insert(1,ReportText("Choose how to run protection. The separate process works while signed in. Enable Start at sign-in to resume after restart. Leave both recovery options off for no prompts."));
             var idle=Option("PauseIdle","Pause automatic capture when idle",policy.PauseIdle);
             var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
             var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
             var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
-            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","10","15","30","60","120","240");
+            var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","10","15","30","60","120","240","Custom");
             AutomationProperties.SetAutomationId(interval,"ProtectionInterval");
             interval.SelectedIndex = Array.IndexOf(Intervals, policy.Minutes);
+            if(interval.SelectedIndex<0) interval.SelectedIndex=Intervals.Length;
             panel.Children.Add(interval);
+            var custom=CountField("Custom interval in minutes (1–240)",policy.Minutes,240);
+            void SetInterval()=>custom.Visibility=interval.SelectedIndex==Intervals.Length?Visibility.Visible:Visibility.Collapsed;
+            interval.SelectionChanged+=(_,_)=>SetInterval();
+            SetInterval();
+            panel.Children.Add(custom);
             var pause = ProtectionChoice(L("Pause automatic protection", "إيقاف تلقائي مؤقت"),
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
@@ -329,8 +340,7 @@ public sealed partial class StudioCapture
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
             var guard = Option("HibernateGuard", L("Save and pin a checkpoint before hibernating", "حفظ نقطة قبل الإسبات وتثبيتها"),policy.HibernateGuard);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
-            var keep = ProtectionChoice(L("Recent captures to keep", "عدد اللقطات الحديثة"), "24","48","96");
-            keep.SelectedIndex = Array.IndexOf(Limits, policy.Keep);
+            var keep=CountField(L("Recent captures to keep (1–240)","عدد اللقطات الحديثة"),policy.Keep,240);
             panel.Children.Add(keep);
             panel.Children.Add(ReportText(L("Exclusions apply. Quit in the tray stops the current session. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
                 "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
@@ -363,6 +373,8 @@ public sealed partial class StudioCapture
                 PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
                 DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
             if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
+            if(new[]{age.Value,keep.Value,custom.Value}.Any(v=>!double.IsFinite(v)||Math.Truncate(v)!=v))
+            { Status.Text="Enter whole numbers for recovery age, interval and retention [B18]. Settings unchanged."; return; }
             var advanced=tuning.Read();
             if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
             SaveProtection(prefs, policy with
@@ -372,14 +384,14 @@ public sealed partial class StudioCapture
                 PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
                 CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
                 Enabled = active.IsChecked == true, Tray = tray.IsChecked == true || background.IsChecked==true, OfferLatest = offer.IsChecked == true,
-                Changes = changes.IsChecked == true, Minutes = Intervals[interval.SelectedIndex],
-                CrashPrompt=crash.IsChecked==true, MaxAgeHours=new[]{6,24,72,168}[age.SelectedIndex],
+                Changes = changes.IsChecked == true, Minutes = interval.SelectedIndex==Intervals.Length?(int)custom.Value:Intervals[interval.SelectedIndex],
+                ReviewEverySignIn=always.IsChecked==true, CrashPrompt=crash.IsChecked==true, MaxAgeHours=(int)age.Value,
                 HibernateGuard = guard.IsChecked == true,
                 VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
                 Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                Archive = archive.IsChecked == true, Keep = Limits[keep.SelectedIndex], BeforeRestore = safety.IsChecked == true,
+                Archive = archive.IsChecked == true, Keep = (int)keep.Value, BeforeRestore = safety.IsChecked == true,
                 PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
                     2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
             }, startup.IsChecked == true);
