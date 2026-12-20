@@ -202,6 +202,7 @@ internal sealed class DesktopTray : IDisposable
     {
         try
         {
+            if(msg==0x16 && wp!=0) RecoveryStartup.End(); // WM_ENDSESSION after Windows confirms sign-out
             if(msg==0x312 && wp==CaptureKey && ShortcutActive)
             {
                 owner.DispatcherQueue.TryEnqueue(()=>{ if(!disposed && ShortcutActive) { Show(); invoke(2); } });

@@ -67,6 +67,15 @@ internal static class RecoveryStartup
                 if(previous>reviewed && previous<=now.UtcTicks && (recent==null || recent.Time.UtcTicks<previous))
                     Boundary=now;
             }
+            if(Boundary is { } before)
+            {
+                var point=RecoveryEvent.LastLocalBefore(LocalCaptureStore.OpenProfile(DesktopTestBuild.Profile).List(),before);
+                if(point?.CapturedAt is not { } saved || now-saved>TimeSpan.FromHours(policy.MaxAgeHours))
+                {
+                    Acknowledge();
+                    Boundary=null;
+                }
+            }
             Requested=Boundary!=null || signIn && policy.ReviewEverySignIn;
             if(!handedOff) Store("Protection",0);
             if(signIn && !Requested && !handedOff && policy.Enabled && policy.ProtectAfterExit &&

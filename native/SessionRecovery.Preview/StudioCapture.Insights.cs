@@ -91,6 +91,13 @@ public sealed partial class StudioCapture
             void Line(string text) => panel.Children.Add(ReportText(text));
             var grade = report.Score switch { >=90=>"Excellent", >=75=>"Good", >=55=>"Fair", >=30=>"Poor", _=>"Critical" };
             Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100"));
+            var enabled=DesktopTray.AtSignIn();
+            var plan=_preferences?.Protection;
+            Line(!enabled?"Start at sign-in is off. Open Studio manually after restarting.":
+                plan is {Enabled:true,ProtectAfterExit:true}?"Sign-in is registered for background protection. Windows startup settings may override this.":
+                "Studio is registered to open at sign-in.");
+            Line(plan?.ReviewEverySignIn==true?"Recovery review at every sign-in.":
+                plan?.CrashPrompt==true?"Recovery review after interruption.":"Recovery prompts are off.");
             foreach (var issue in report.Findings) Line("• "+issue);
             Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
@@ -156,7 +163,18 @@ public sealed partial class StudioCapture
             }
             if (report.History.Length==0) Line(L("No recorded restores yet.","لا استعادة مسجلة بعد."));
             Line(L("System events · 30 days","أحداث النظام · ٣٠ يومًا"));
-            if (report.BeforeRestart is { } before) Line($"Last readable capture before the restart event · {before.ToLocalTime():g}");
+            if(report.Events?.FirstOrDefault(e=>e.Code is 41 or 6008 or 1001) is { } incident)
+            {
+                var point=await Task.Run(()=>RecoveryEvent.LastLocalBefore(store.List(_windowToken),incident.Time),_windowToken);
+                if(point?.CapturedAt is { } before && point.SourceSha256 is { } fingerprint)
+                {
+                    Line($"Local recovery point · {before.ToLocalTime():g} · {Math.Ceiling((incident.Time-before).TotalMinutes):N0} min before the recorded event. Windows may record the event at the next boot.");
+                    var inspect=new Button {Content="Review the pre-restart workspace"};
+                    inspect.Click+=(_,_)=>{undo=DesktopPreferences.Key(point.Id,fingerprint);EndPage();};
+                    panel.Children.Add(inspect);
+                }
+                else Line("No readable local capture before this event.");
+            }
             if (report.Events == null) Line("Event log unavailable [D02]");
             else foreach (var change in report.Events) Line($"{change.Time.ToLocalTime():g} · {change.Meaning} · {change.Code}");
             Line($"Session Recovery · {typeof(StudioCapture).Assembly.GetName().Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");

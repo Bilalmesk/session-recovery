@@ -9,6 +9,8 @@ public sealed record DesktopProtection
     public bool CloseToTray { get; init; }
     public string BackupFolder { get; init; } = "";
     public bool Layout { get; init; } = true;
+    public bool Media { get; init; }
+    public bool SiteOnly { get; init; }
     public bool Documents { get; init; }
     public bool Unsaved { get; init; } = true;
     public bool DeduplicateTabs { get; init; } = true;

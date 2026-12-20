@@ -8,6 +8,10 @@ var root = Directory.CreateTempSubdirectory("StudioBrowserCheck").FullName;
 var channel=args.Single();
 if(channel=="updates")
 {
+    var siteRules=new DesktopProtection {SiteOnly=true,BlockedSites=["blocked.example.org"]};
+    var siteTabs=BrowserProfiles.ApplyPrivacy("0\thttps://example.org/one\n1\thttps://example.org/two\n2\thttps://blocked.example.org/test\n",siteRules);
+    if(siteTabs!="0\thttps://example.org/\n") return 39;
+    Console.WriteLine("Origin-only mode removed paths, excluded a blocked site and collapsed duplicates.");
     var interrupted=DateTimeOffset.UtcNow;
     var prior=new LocalCaptureSummary(Guid.NewGuid(),interrupted.AddMinutes(-3),1,0,new string('a',64),LocalCaptureStatus.Ready);
     var later=prior with {Id=Guid.NewGuid(),CapturedAt=interrupted.AddMinutes(1)};

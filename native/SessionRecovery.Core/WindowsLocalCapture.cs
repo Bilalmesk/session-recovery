@@ -181,7 +181,7 @@ public sealed partial class LocalCaptureService
         try
         {
             var rules = preferences?.Invoke();
-            return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules) == false || t.Context is {Browser:2,Resources.Length:0});
+            return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules,t.Path) == false || t.Context is {Browser:2,Resources.Length:0});
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }

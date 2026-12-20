@@ -303,7 +303,7 @@ public sealed partial class StudioCapture
             var thumbnails=Option("Thumbnails","Include small window previews in manual captures. Selected non-browser windows may show sensitive content.",policy.Thumbnails);
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
-            var files = Option("ProtectionFiles", L("Include file references from editor, project, Terminal and VLC state", "تضمين مراجع الملفات والمشاريع والطرفية والوسائط"), policy.Documents);
+            var files = Option("ProtectionFiles", L("Include editor files, developer projects and Terminal folders", "تضمين مراجع الملفات والمشاريع والطرفية"), policy.Documents);
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
@@ -331,6 +331,8 @@ public sealed partial class StudioCapture
             };
             panel.Children.Insert(4,connector);
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
+            var media=Option("ProtectionMedia","Remember VLC media files and playback positions when available",policy.Media);
+            var siteOnly=Option("ProtectionSiteOnly","Save website origins only. Restore opens the site home page instead of the original path. Applies to Smart and Captured tabs.",policy.SiteOnly);
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
                 Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
@@ -388,7 +390,7 @@ public sealed partial class StudioCapture
                 ReviewEverySignIn=always.IsChecked==true, CrashPrompt=crash.IsChecked==true, MaxAgeHours=(int)age.Value,
                 HibernateGuard = guard.IsChecked == true,
                 VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
-                Layout = layout.IsChecked == true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
+                Layout = layout.IsChecked == true, SiteOnly=siteOnly.IsChecked==true, Media=media.IsChecked==true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
                 Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Archive = archive.IsChecked == true, Keep = (int)keep.Value, BeforeRestore = safety.IsChecked == true,

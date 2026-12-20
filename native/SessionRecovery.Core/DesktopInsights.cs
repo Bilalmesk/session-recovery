@@ -150,7 +150,7 @@ public sealed partial class LocalCaptureStore
         if (outcomes.FirstOrDefault() is { } last && (last.Status != ApprovedRestoreStatus.RequestsRecorded ||
             last.Visible is int seen && seen < last.Applications)) Deduct(15,"Last restore incomplete. Review the result.");
         var crash = events?.FirstOrDefault(row=>row.Code is 41 or 6008 or 1001);
-        var before = crash == null ? null : records.FirstOrDefault(row=>row.CapturedAt < crash.Time)?.CapturedAt;
+        var before = crash == null ? null : RecoveryEvent.LastLocalBefore(records,crash.Time)?.CapturedAt;
         return new(Math.Max(0,score),findings.ToArray(),apps.Count,sites.Count,prefs.Items.Values.Count(i=>i.Note.Length!=0),
             size,failed,Directory.Exists(root) ? Directory.EnumerateFiles(root,"*.part").Count() : 0,outcomes,events,before);
     }
