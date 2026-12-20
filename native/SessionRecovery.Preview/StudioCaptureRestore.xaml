@@ -7,7 +7,7 @@
         <StackPanel Spacing="5" Padding="4,0">
             <TextBlock x:Name="RestoreHeading" Style="{StaticResource StudioLabel}"
                        AutomationProperties.HeadingLevel="Level2" />
-            <TextBlock x:Name="RestoreStatus" Style="{StaticResource StudioMeta}"
+            <TextBlock x:Name="RestoreStatus" TextWrapping="Wrap" Style="{StaticResource StudioMeta}"
                        AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="LocalRestoreStatus" />
             <TextBlock x:Name="Comparison" TextWrapping="Wrap" Visibility="Collapsed" />
             <Grid x:Name="PatternBar" ColumnDefinitions="*,*,Auto" ColumnSpacing="6" Visibility="Collapsed">
@@ -25,7 +25,7 @@
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:LocalRestoreRow">
                     <StackPanel Spacing="3" Padding="1,6">
-                        <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind Caption}" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Text="{x:Bind Path}" Style="{StaticResource StudioMeta}"
                                    FlowDirection="LeftToRight" TextAlignment="Left" />
                     </StackPanel>

@@ -20,7 +20,7 @@ internal static class WindowsApprovedRestore
     private const uint OpenExisting = 3;
     private const uint OpenReparsePoint = 0x00200000;
     private const uint BackupSemantics = 0x02000000;
-    private const long MaxExecutableBytes = 256L * 1024 * 1024;
+    private const long MaxExecutableBytes = 512L * 1024 * 1024;
 
     internal static ApprovedRestore.ITargetLease Pin(ApprovedRestoreTarget item, CancellationToken token)
     {
@@ -48,7 +48,7 @@ internal static class WindowsApprovedRestore
                 uint chars = GetFinalPathNameByHandle(handle, canonical, (uint)canonical.Capacity, 0);
                 if (chars is 0 or >= 32_768 ||
                     !string.Equals(canonical.ToString(), @"\\?\" + component, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("Restore requires the canonical filesystem path of the reviewed target.");
+                    throw new TargetReviewException(RestoreIssue.Linked);
                 if (components.Count != 0) continue;
                 var fileId = FormattableString.Invariant($"{facts.Volume:X8}:{facts.IndexHigh:X8}:{facts.IndexLow:X8}");
                 string content = "";
@@ -58,7 +58,7 @@ internal static class WindowsApprovedRestore
                     // both the PE inspection and the executable content digest.
                     exe = new FileStream(handle, FileAccess.Read);
                     if (exe.Length is <= 0 or > MaxExecutableBytes)
-                        throw new IOException("The executable is outside the restore review size limit.");
+                        throw new TargetReviewException(RestoreIssue.Large);
                     using (var pe = new PEReader(exe, PEStreamOptions.LeaveOpen))
                         if (!pe.PEHeaders.IsExe || pe.PEHeaders.PEHeader is null)
                             throw new IOException("Restore can open executable applications only.");
@@ -169,7 +169,7 @@ internal static class WindowsApprovedRestore
         if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.Device)) != 0 ||
             attributes.HasFlag(FileAttributes.Directory) != directory ||
             (facts.IndexHigh == 0 && facts.IndexLow == 0))
-            throw new IOException("A restore target is unavailable, linked or no longer the reviewed type.");
+            throw new TargetReviewException(RestoreIssue.Linked);
         return facts;
     }
 

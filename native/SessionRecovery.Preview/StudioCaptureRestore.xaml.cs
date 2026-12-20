@@ -13,7 +13,9 @@ namespace SessionRecovery.Preview;
 
 public sealed record LocalRestoreRow(int Index, string Label, string Path)
 {
-    public override string ToString() => Label;
+    public string? Problem {get;init;}
+    public string Caption=>Problem==null?Label:Label+"\n"+Problem;
+    public override string ToString() => Caption;
 }
 
 public sealed partial class StudioCaptureRestore : UserControl
@@ -69,7 +71,7 @@ public sealed partial class StudioCaptureRestore : UserControl
                 Present();
                 return;
             }
-            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (DesktopTestBuild.Active ? $"{index+1} · " : "") + (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + ContextLabel(item.Context), item.Path))
+            var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (DesktopTestBuild.Active ? $"{index+1} · " : "") + (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + (DesktopTestBuild.Active && item.Kind==LocalCaptureTargetKind.Application ? " · "+System.IO.Path.GetFileName(item.Path) : "") + ContextLabel(item.Context), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
             _omitted = rows.Length != saved.Targets.Count;
             LastRestoreStage = RestoreProgress.Choosing;
@@ -172,7 +174,9 @@ public sealed partial class StudioCaptureRestore : UserControl
                 !_consent.Present(revision, plan.ReviewId, plan.Targets.Select(item => item.Index)))
             {
                 LastRestoreStage = RestoreProgress.ReviewBlocked;
-                ReturnToChoices(ReviewFailure(reviewed.Review.Status));
+                if(DesktopTestBuild.Active && reviewed.Review.Issues.Count!=0)
+                    ExplainBlockedItems(selected,reviewed.Review.Issues);
+                else ReturnToChoices(ReviewFailure(reviewed.Review.Status));
                 return;
             }
             RestoreConsentCheck.IsChecked = false;
@@ -363,9 +367,9 @@ public sealed partial class StudioCaptureRestore : UserControl
         var stage = _consent.Stage;
         RestoreHeading.Text = stage switch
         {
-            LocalRestoreStage.Choosing => L("Choose items to open", "اختر العناصر لفتحها"),
+            LocalRestoreStage.Choosing => L("Restore a session · 1 of 2 · Choose items", "استعادة الجلسة · اختر العناصر"),
             LocalRestoreStage.Reviewing => L("Checking your selection", "التحقق من اختيارك"),
-            LocalRestoreStage.Confirming => L("Confirm these items", "أكّد هذه العناصر"),
+            LocalRestoreStage.Confirming => L("Restore a session · 2 of 2 · Confirm items", "استعادة الجلسة · أكّد العناصر"),
             LocalRestoreStage.Opening => L("Requesting Windows to open items", "طلب فتح العناصر من ويندوز"),
             _ => L("Restore request results", "نتائج طلب الاستعادة")
         };
@@ -382,7 +386,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         RestoreNext.Visibility = stage == LocalRestoreStage.Choosing ? Visibility.Visible : Visibility.Collapsed;
         RestoreNext.IsEnabled = stage == LocalRestoreStage.Choosing && !_reading &&
             RestoreChoices.SelectedItems.Count is > 0 and <= LocalRestoreConsent.MaxItems;
-        SetButton(RestoreNext, L("Review selection", "مراجعة الاختيار"));
+        SetButton(RestoreNext, L("Review selected items to restore", "مراجعة العناصر لاستعادتها"));
         RestoreConsentCheck.Visibility = stage == LocalRestoreStage.Confirming && _mayOpen
             ? Visibility.Visible : Visibility.Collapsed;
         string attest = L("I checked these exact locations", "راجعت هذه المواقع بالضبط");
@@ -390,7 +394,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         AutomationProperties.SetName(RestoreConsentCheck, attest);
         RestoreOpen.Visibility = stage == LocalRestoreStage.Confirming ? Visibility.Visible : Visibility.Collapsed;
         RestoreOpen.IsEnabled = stage == LocalRestoreStage.Confirming && _mayOpen && RestoreConsentCheck.IsChecked == true;
-        SetButton(RestoreOpen, L("Open selected items", "فتح العناصر المحددة"));
+        SetButton(RestoreOpen, L("Restore selected items", "استعادة العناصر المحددة"));
         RestoreBack.IsEnabled = stage != LocalRestoreStage.Opening || !_stopRequested;
         SetButton(RestoreBack, stage switch
         {

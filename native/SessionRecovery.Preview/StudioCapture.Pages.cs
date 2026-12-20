@@ -15,7 +15,8 @@ public sealed partial class StudioCapture
     private StudioCaptureRestore? _review;
     private RestoreStage _reviewStage;
 
-    private Task<ContentDialogResult> ShowPageAsync(ContentDialog model,Func<bool>? canAccept=null)
+    private Task<ContentDialogResult> ShowPageAsync(ContentDialog model,Func<bool>? canAccept=null,
+        [System.Runtime.CompilerServices.CallerMemberName] string source="")
     {
         var body = model.Content as UIElement ?? throw new InvalidOperationException();
         model.Content = null;
@@ -35,6 +36,16 @@ public sealed partial class StudioCapture
         PageBody.ChangeView(null,0,null,true);
         PageCancel.Focus(FocusState.Programmatic);
         _canAccept=canAccept;
+        _inlineSection=source switch
+        {
+            nameof(InsightsClicked)=>"Diagnostics",
+            nameof(EditProtection)=>"Protection",
+            nameof(TransferClicked)=>"Kit",
+            nameof(ShowAbout)=>"About",
+            nameof(EditPreferences) when _inlineSection==null && PageCaption.Text==L("Settings","الإعدادات")=>"Settings",
+            _=>_inlineSection
+        };
+        SectionChanged?.Invoke(CurrentSection);
         _pageResult = new();
         return _pageResult.Task;
     }
@@ -49,6 +60,7 @@ public sealed partial class StudioCapture
         StudioPage.Visibility = Visibility.Collapsed;
         CaptureActions.Visibility = CaptureList.Visibility = Visibility.Visible;
         UpdateDashboard();
+        _inlineSection=null;
         SectionChanged?.Invoke(_section);
         pending.TrySetResult(result);
     }

@@ -15,7 +15,15 @@ public sealed record ApprovedRestoreTarget(int Index, ApprovedRestoreKind Kind, 
     public AppContextData? Context { get; init; }
     public override string ToString() => $"{Kind} #{Index}";
 }
-public sealed record RestoreReviewResult(RestoreReviewStatus Status, ApprovedRestorePlan? Plan = null);
+public enum RestoreIssue { Missing, Access, Busy, Unsafe, Duplicate, Large, Linked }
+public sealed record RestoreReviewResult(RestoreReviewStatus Status, ApprovedRestorePlan? Plan = null)
+{
+    public IReadOnlyDictionary<int,RestoreIssue> Issues { get; init; } = new Dictionary<int,RestoreIssue>();
+}
+internal sealed class TargetReviewException(RestoreIssue issue) : IOException
+{
+    public RestoreIssue Issue { get; }=issue;
+}
 public sealed record ApprovedRestoreResult(ApprovedRestoreStatus Status, int AcknowledgedRequests,
     int? UncertainIndex = null)
 {
@@ -89,6 +97,7 @@ public sealed class ApprovedRestore
         var capture = Read(snapshotId, sourceSha256, token);
         if (capture is null) return new(RestoreReviewStatus.CaptureUnavailable);
         var targets = new List<ApprovedRestorePlan.Binding>(selected.Length);
+        var issues=new Dictionary<int,RestoreIssue>();
         var observed = new HashSet<(ApprovedRestoreKind, string)>();
         foreach (int index in selected)
         {
@@ -100,14 +109,30 @@ public sealed class ApprovedRestore
             try
             {
                 using var targetLease = pin(target, token);
-                if (!IsSha256(targetLease.Identity) || !observed.Add((target.Kind, targetLease.Identity)))
-                    return new(RestoreReviewStatus.InvalidSelection);
+                if (!IsSha256(targetLease.Identity)) return new(RestoreReviewStatus.InvalidSelection);
+                if (!observed.Add((target.Kind,targetLease.Identity)))
+                {
+                    issues[index]=RestoreIssue.Duplicate;
+                    continue;
+                }
                 targets.Add(new(target, targetLease.Identity));
             }
             catch (PlatformNotSupportedException) { return new(RestoreReviewStatus.Unsupported); }
-            catch (Exception error) when (IsExpected(error)) { return new(RestoreReviewStatus.TargetUnavailable); }
+            catch (Exception error) when (IsExpected(error))
+            {
+                issues[index]=error switch
+                {
+                    TargetReviewException reason=>reason.Issue,
+                    FileNotFoundException or DirectoryNotFoundException or System.ComponentModel.Win32Exception {NativeErrorCode:2 or 3}=>RestoreIssue.Missing,
+                    UnauthorizedAccessException or System.ComponentModel.Win32Exception {NativeErrorCode:5}=>RestoreIssue.Access,
+                    System.ComponentModel.Win32Exception {NativeErrorCode:32 or 33}=>RestoreIssue.Busy,
+                    _=>RestoreIssue.Unsafe
+                };
+            }
         }
         token.ThrowIfCancellationRequested();
+        if(issues.Count!=0) return new(issues.Values.All(v=>v==RestoreIssue.Duplicate)
+            ?RestoreReviewStatus.InvalidSelection:RestoreReviewStatus.TargetUnavailable) {Issues=issues};
         return new(RestoreReviewStatus.Ready, new ApprovedRestorePlan(this, snapshotId, sourceSha256, targets.ToArray()));
     }
 
