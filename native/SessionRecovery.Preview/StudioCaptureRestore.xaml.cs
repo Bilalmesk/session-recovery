@@ -170,6 +170,8 @@ public sealed partial class StudioCaptureRestore : UserControl
             var reviewed = await Task.Run(() =>
             {
                 var result = ApprovedRestore.OpenProfile(profile).Review(id, digest, selected, work.Token);
+                if(DesktopTestBuild.Active && result.Plan is { } prepared)
+                    result=result with {Plan=prepared.ForFreshReview(work.Token)};
                 return (Review: result, Prior: result.Plan?.ReadPriorOutcomes());
             }, work.Token);
             if (!Current(work)) return;
@@ -193,6 +195,8 @@ public sealed partial class StudioCaptureRestore : UserControl
                     "راجع كل العناصر. افتح الملفات والمشاريع والصفحات الموثوقة فقط. قد تتم استعادة مواضع النوافذ.")
                 : L("An item was already requested or its previous outcome is unclear. Check it yourself or change the selection.",
                     "طُلب فتح عنصر من قبل أو أن نتيجته السابقة غير واضحة. تحقّق منه بنفسك أو غيّر الاختيار.");
+            if(_mayOpen && plan.HasPreviousRequests)
+                RestoreStatus.Text=L("Previously restored items are marked below. Confirm only if you want to restore them again. Another window may open.","راجع العناصر السابقة قبل استعادتها مجدداً.");
             // A second Enter after clicking Review acts on Back, never Open.
             FocusWhenVisible(weakStage: LocalRestoreStage.Confirming, RestoreBack);
         }
@@ -347,6 +351,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         bool showUnrequested = false) =>
         RestoreExactItems.ItemsSource = plan.LaunchSequence.Select(item => new LocalRestoreRow(item.Index,
             (DesktopTestBuild.Active ? $"{item.Index+1} · " : "") + Kind(item.Kind == ApprovedRestoreKind.Application ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder) +
+            (plan.Repeated(item.Index)?" · "+L("Restore again","استعادة مجدداً"):"") +
             ((prior.TryGetValue(item.Index, out var evidence) ? evidence : PriorRestoreOutcome.Unknown) switch
             {
                 PriorRestoreOutcome.RequestAcknowledged => " · " + L("Request acknowledged", "تم تأكيد استلام الطلب"),
@@ -392,7 +397,7 @@ public sealed partial class StudioCaptureRestore : UserControl
         SetButton(RestoreNext, L("Review selected items to restore", "مراجعة العناصر لاستعادتها"));
         RestoreConsentCheck.Visibility = stage == LocalRestoreStage.Confirming && _mayOpen
             ? Visibility.Visible : Visibility.Collapsed;
-        string attest = L("I checked these exact locations", "راجعت هذه المواقع بالضبط");
+        string attest = _plan?.HasPreviousRequests==true?L("I checked the locations and want to restore the marked items again","أؤكد استعادة العناصر المحددة مجدداً"):L("I checked these exact locations", "راجعت هذه المواقع بالضبط");
         RestoreConsentCheck.Content = new TextBlock { Text = attest, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(RestoreConsentCheck, attest);
         RestoreOpen.Visibility = stage == LocalRestoreStage.Confirming ? Visibility.Visible : Visibility.Collapsed;

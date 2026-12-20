@@ -342,7 +342,7 @@ public sealed partial class StudioCapture
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
             var guard = Option("HibernateGuard", L("Save and pin a checkpoint before hibernating", "حفظ نقطة قبل الإسبات وتثبيتها"),policy.HibernateGuard);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
-            var keep=CountField(L("Recent captures to keep (1–240)","عدد اللقطات الحديثة"),policy.Keep,240);
+            var keep=CountField(L("Recent captures to keep (1–1000)","عدد اللقطات الحديثة"),policy.Keep,1000);
             panel.Children.Add(keep);
             panel.Children.Add(ReportText(L("Exclusions apply. Quit in the tray stops the current session. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
                 "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));

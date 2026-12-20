@@ -66,6 +66,21 @@ internal static class ApprovedRestoreContracts
         var remaining=partialScope.Plan(Receipts("mixed-check"),1);
         check(remaining.Execute(remaining.Approve(remaining.ReviewId)).AcknowledgedRequests==1 &&
             partialScope.Requests.SequenceEqual([1]),"only separately confirmed remaining item requested");
+        var another=new Mock();
+        var firstRestore=another.Plan(Receipts("repeat"),0);
+        firstRestore.Execute(firstRestore.Approve(firstRestore.ReviewId));
+        var fresh=another.Plan(Receipts("repeat"),0,1).ForFreshReview(default);
+        var racingApproval=another.Plan(Receipts("repeat"),0).ForFreshReview(default);
+        check(fresh.Repeated(0) && !fresh.Repeated(1) && another.Requests.SequenceEqual([0]) &&
+            fresh.Execute(fresh.Approve(fresh.ReviewId)).AcknowledgedRequests==2 &&
+            racingApproval.Execute(racingApproval.Approve(racingApproval.ReviewId)).Status==ApprovedRestoreStatus.PriorRequest &&
+            another.Requests.SequenceEqual([0,0,1]),"fresh review allows confirmed repeat but rejects a racing repeat");
+        var uncertainAttempt=new Mock { OnRequest=_=>throw new IOException() };
+        var failedReview=uncertainAttempt.Plan(Receipts("unclear-repeat"),0);
+        failedReview.Execute(failedReview.Approve(failedReview.ReviewId));
+        var retryReview=uncertainAttempt.Plan(Receipts("unclear-repeat"),0).ForFreshReview(default);
+        check(!retryReview.HasPreviousRequests && retryReview.ReadPriorOutcomes()[0]==PriorRestoreOutcome.Unknown,
+            "uncertain prior attempt blocks fresh approval");
         int polls = 0;
         var appearance = new TestWindow(() => ++polls == 2);
         var sample = new Mock { ObserveWindow = () => appearance };

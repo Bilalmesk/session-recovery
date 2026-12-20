@@ -82,6 +82,8 @@ internal static partial class HostedFinishSmoke
         Until(studio,"saved real apps",()=>find("LocalCaptureStatus")?.Current.Name.Contains($"Capture saved · Apps: {targets.Count} · Folders: 0")==true);
         foreach(string path in targets)Close(path);
         Mark("PublisherClosed",targets.Count);
+        for(int attempt=0;attempt<2;attempt++)
+        {
         Select("LocalCaptureHistory",null);
         click("LocalCaptureOpenRestore");
         for(int i=0;i<targets.Count;i++)Select("LocalRestoreChoices",targets[i],i!=0);
@@ -95,6 +97,7 @@ internal static partial class HostedFinishSmoke
             Require(find("LocalRestoreExactItems")!.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.NameProperty,path,PropertyConditionFlags.IgnoreCase))!=null &&
                 Window(path)==0,"Wrong publisher scope.");
+        if(attempt==1) Require(find("LocalRestoreConsentCheck")!.Current.Name.Contains("again"),"Expected new consent.");
         var agree=(TogglePattern)find("LocalRestoreConsentCheck")!.GetCurrentPattern(TogglePattern.Pattern);
         Require(agree.Current.ToggleState==ToggleState.Off,"Consent must start off.");
         agree.Toggle();
@@ -106,9 +109,11 @@ internal static partial class HostedFinishSmoke
             Mark("PublisherReopened",i+1);
         }
         Until(studio,"confirmed window count",()=>find("LocalRestoreStatus")?.Current.Name.Contains($"App windows observed: {targets.Count}/{targets.Count}")==true);
-        Mark("PublisherVerified",targets.Count);
+        Mark(attempt==0?"PublisherVerified":"PublisherRepeated",targets.Count);
+        for(int i=0;i<targets.Count;i++) originals[i]=Window(targets[i]);
         click("LocalRestoreBack");
         Until(studio,"back to history",()=>find("LocalCaptureStart") is {Current.IsEnabled:true});
         foreach(string path in targets)Close(path);
+        }
     }
 }

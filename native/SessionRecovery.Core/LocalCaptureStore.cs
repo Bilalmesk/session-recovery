@@ -92,7 +92,8 @@ public sealed partial class LocalCaptureStore
     private const string PreviewAutomaticScope = "SessionRecovery.Preview.LocalCapture.Automatic.v1";
     private static readonly TimeSpan MaximumEvidenceAge = TimeSpan.FromHours(24);
     internal const int MaxTargets = 128;
-    private const int MaxCaptures = 256;
+    private const int DesktopLimit = 1024;
+    private int MaxCaptures=>IsDesktopTest?DesktopLimit:256;
     private const int ManualCaptureReserve = 16;
     private const int MaxStored = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new()
@@ -321,7 +322,7 @@ public sealed partial class LocalCaptureStore
         token.ThrowIfCancellationRequested();
         // Count under the same writer lock as publication. No record is
         // reclaimed and even unavailable/foreign capture-shaped files count.
-        const int automaticLimit = MaxCaptures - ManualCaptureReserve;
+        int automaticLimit = MaxCaptures - ManualCaptureReserve;
         bool full = intent != WriterIntent.Manual
             ? CaptureFiles().Take(automaticLimit).Count() == automaticLimit
             : Names().Length >= MaxCaptures;

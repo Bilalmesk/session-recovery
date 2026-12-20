@@ -150,6 +150,18 @@ public sealed partial class StudioCapture
             panel.Children.Add(name);
             panel.Children.Add(note);
             panel.Children.Add(pin);
+            if(History.SelectedItem is CaptureHistoryRow {Digest:{ } savedHash} selectedRecord && sender is not "NewWorkspace")
+            {
+                var clearName=new Button {Content="Remove workspace name on Save"};
+                clearName.Click+=(_,_)=>name.Text="";
+                var clearNote=new Button {Content="Remove note on Save"};
+                clearNote.Click+=(_,_)=>note.Text="";
+                panel.Children.Add(clearName);
+                panel.Children.Add(clearNote);
+                var archive=new Button {Content="Archive snapshot…",IsEnabled=!old.Pinned && prefs.UndoKey!=key};
+                archive.Click+=async (_,_)=>await MoveHistoryAsync(archive,LocalCaptureStore.OpenProfile(_profile),selectedRecord.Id,savedHash,false);
+                panel.Children.Add(archive);
+            }
         }
         panel.Children.Add(theme);
         var palette = ProtectionChoice(L("Colour palette","لوحة الألوان"),PaletteNames);
@@ -200,6 +212,7 @@ public sealed partial class StudioCapture
                 catch(Exception ex) when(ex is not OutOfMemoryException) {PageHint.Text="Shortcut unavailable or already present [S06]. No replacement made.";}
             };
             panel.Children.Add(shortcut);
+            LocalFiles(panel);
             panel.Children.Insert(1,ReportText("Save edits before switching pages. Unsaved changes will be discarded."));
         }
         panel.Children.Add(exclusions);

@@ -10,7 +10,8 @@ internal sealed class TuningPanel
 {
     public Expander View { get; }
     private readonly TextBox order;
-    private readonly ComboBox idle,battery,disk,days,hourly,daily,sleep;
+    private readonly ComboBox idle,battery,disk,hourly,daily,sleep;
+    private readonly NumberBox days;
     internal TuningPanel(DesktopTuning value)
     {
         var content=new StackPanel { Spacing=12 };
@@ -28,7 +29,9 @@ internal sealed class TuningPanel
         battery=Choice("Pause on battery at or below (%)",value.BatteryPercent,10,15,20,25,30,40);
         disk=Choice("Minimum free storage (MiB)",value.FreeMiB,200,500,1024,2048,4096);
         content.Children.Add(new TextBlock { Text="When archiving is enabled, preserve recent snapshots and one per hour or day. Zero turns off that tier. Pinned items stay available.",TextWrapping=TextWrapping.Wrap });
-        days=Choice("Keep every snapshot for this many days",value.KeepDays,0,1,3,7,14,30);
+        days=new NumberBox {Header="Keep every snapshot for this many days (0–3650)",Minimum=0,Maximum=3650,Value=value.KeepDays,
+            SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Compact};
+        content.Children.Add(days);
         hourly=Choice("Hourly history (days)",value.HourlyDays,0,1,3,7,14);
         daily=Choice("Daily history (days)",value.DailyDays,0,7,14,30,60,90);
         sleep=Choice("Pinned hibernation checkpoints",value.SleepCount,1,2,3);
@@ -40,7 +43,7 @@ internal sealed class TuningPanel
     }
     internal DesktopTuning Read()=>new() {
         IdleMinutes=(int)idle.SelectedItem, BatteryPercent=(int)battery.SelectedItem, FreeMiB=(int)disk.SelectedItem,
-        KeepDays=(int)days.SelectedItem, HourlyDays=(int)hourly.SelectedItem, DailyDays=(int)daily.SelectedItem,
+        KeepDays=double.IsFinite(days.Value) && days.Value==Math.Truncate(days.Value)?(int)days.Value:-1, HourlyDays=(int)hourly.SelectedItem, DailyDays=(int)daily.SelectedItem,
         SleepCount=(int)sleep.SelectedItem, LaunchOrder=order.Text.Trim()
     };
 }
