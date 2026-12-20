@@ -183,7 +183,7 @@ public sealed partial class StudioCapture
             shortcut.Click+=(_,_)=>{
                 try
                 {
-                    const string name="Session Recovery Studio 5.1.lnk";
+                    const string name="Session Recovery Studio 5.2.lnk";
                     string menu=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
                     string desk=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                     if(menu.Length==0 || desk.Length==0) throw new IOException();

@@ -39,13 +39,14 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
             Lines.All(path => WorkspaceFiles.Format(name,path));
     }
 
-    internal bool Allowed(DesktopPreferences prefs)
+    internal bool Allowed(DesktopPreferences prefs,string image)
     {
         if (Position != null && !prefs.Protection.Layout || Unsaved && !prefs.Protection.Unsaved) return false;
         if (Browser > 0) return Browser == prefs.Protection.Browser &&
             (Resources.Length != 0 || prefs.Protection.BlockedSites.Length == 0) &&
+            (!prefs.Protection.SiteOnly || BrowserProfiles.ApplyPrivacy(Resources,prefs.Protection)==Resources) &&
             Lines.All(line => !BrowserProfiles.Excluded(line.Split('\t')[1],prefs.Protection.BlockedSites));
-        return Resources.Length == 0 || prefs.Protection.Documents &&
+        return Resources.Length == 0 || (BrowserProfiles.Leaf(image)=="vlc.exe" ? prefs.Protection.Media : prefs.Protection.Documents) &&
             Lines.All(path => !prefs.Excludes(new(LocalCaptureTargetKind.Folder,path)));
     }
 
@@ -65,10 +66,11 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
                 automatic is { } token && policy.Enabled && !policy.Paused(DateTimeOffset.UtcNow) && OperatingSystem.IsWindows()
                     ? BrowserProfiles.Automatic(image,policy.BlockedSites,policy.DeduplicateTabs,token)
                     : BrowserProfiles.Capture(image,policy.BlockedSites,policy.DeduplicateTabs);
+            tabs=BrowserProfiles.ApplyPrivacy(tabs,policy);
             if (tabs.Length == 0 && (policy.Browser == 2 || policy.BlockedSites.Length > 0)) return value;
             return value with {Browser=policy.Browser,Resources=tabs,KeepDuplicates=!policy.DeduplicateTabs};
         }
-        if (!policy.Documents) return value;
+        if (!(BrowserProfiles.Leaf(image)=="vlc.exe" ? policy.Media : policy.Documents)) return value;
         var files = WorkspaceFiles.Discover(BrowserProfiles.Leaf(image),window,prefs,processId);
         return value with {Resources=files.Resources,Seconds=files.Seconds};
     }

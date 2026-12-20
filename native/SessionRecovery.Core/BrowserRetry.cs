@@ -28,9 +28,10 @@ public sealed partial class LocalCaptureService
                 var live=OperatingSystem.IsWindows()?NativeBrowserTabs.Read(target.Path,policy.BlockedSites,policy.DeduplicateTabs,token):"";
                 var tabs=live.Length>0?live:BrowserProfiles.Collect(target.Path,policy.BlockedSites,policy.DeduplicateTabs,
                     BrowserProfiles.Sessions(target.Path,retrySince:draft.InspectedUtc),BrowserProfiles.ReadBounded);
+                tabs=BrowserProfiles.ApplyPrivacy(tabs,policy);
                 if(tabs.Length==0) continue;
                 var details=original with {Resources=tabs, KeepDuplicates=!policy.DeduplicateTabs};
-                if(details.Valid(target.Path) && details.Allowed(rules)) targets[i]=target with {Context=details};
+                if(details.Valid(target.Path) && details.Allowed(rules,target.Path)) targets[i]=target with {Context=details};
             }
             return new LocalCaptureDraft(this,targets,draft.Limited,draft.Excluded) {InspectedUtc=draft.InspectedUtc};
         },token);

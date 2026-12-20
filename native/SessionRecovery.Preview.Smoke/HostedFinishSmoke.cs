@@ -164,7 +164,7 @@ internal static partial class HostedFinishSmoke
         var welcome = arabic ? $"مرحبا بكم في معالج تثبيت {preview}" : $"Welcome to the {preview} Setup Wizard";
         Click("welcome", welcome, next);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Studio 5.1" : "Session Recovery Preview");
+        var destination = Path.Combine(local, "Bilalmesk", desktop ? "Session Recovery Studio 5.2" : "Session Recovery Preview");
         Until(process, "installation directory page", () =>
             FindChild(h => (Class(h) is "TNewPathEdit" or "Edit") &&
                 string.Equals(Caption(h), destination, StringComparison.OrdinalIgnoreCase)) != 0, Describe);
@@ -245,7 +245,7 @@ internal static partial class HostedFinishSmoke
     {
         if (desktop) RequireDesktopLab();
         var directory = desktop ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.1") : HostedInstallScope.Require();
+            "Bilalmesk", "Session Recovery Studio 5.2") : HostedInstallScope.Require();
         using var process = Process.GetProcessById(pid);
         using var current = Process.GetCurrentProcess();
         Require(process.SessionId == current.SessionId &&
@@ -259,6 +259,8 @@ internal static partial class HostedFinishSmoke
             Require(window.Current.ProcessId == pid, "Wrong Home window.");
             AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            if (desktop && Environment.GetEnvironmentVariable("SR_LAB_RECOVERY")=="1")
+                return Find("PrimaryButton") is {Current.IsEnabled:true};
             if (desktop)
                 return Find("LocalCaptureStart") is { Current.IsEnabled: true } &&
                     Find("LocalDesktopSupportReport") is { Current.IsOffscreen: false };

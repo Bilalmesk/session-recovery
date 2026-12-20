@@ -32,6 +32,21 @@ internal static class BrowserProfiles
             host.EndsWith("."+site,StringComparison.OrdinalIgnoreCase));
     }
 
+    internal static string ApplyPrivacy(string tabs,DesktopProtection policy)
+    {
+        if(!policy.SiteOnly || tabs.Length==0) return tabs;
+        var output=new System.Text.StringBuilder();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var line in tabs.Split('\n',StringSplitOptions.RemoveEmptyEntries))
+        {
+            if(line.Split('\t') is not [var group,var url] || Excluded(url,policy.BlockedSites)) continue;
+            var origin=new Uri(url).GetLeftPart(UriPartial.Authority)+"/";
+            if(Excluded(origin,policy.BlockedSites) || policy.DeduplicateTabs && !seen.Add(origin)) continue;
+            output.Append(group).Append('\t').Append(origin).Append('\n');
+        }
+        return output.ToString();
+    }
+
     internal static bool Running(string image)
     {
         using var me = Process.GetCurrentProcess();

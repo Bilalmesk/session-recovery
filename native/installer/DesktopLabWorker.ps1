@@ -40,12 +40,12 @@ try {
     $inventoryRecord = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $files = $inventoryRecord.files
     $env:SR_TEST_REVISION = $inventoryRecord.revision.Substring(0,12)
-    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1'
-    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1 Data'
+    $app = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.2'
+    $data = Join-Path $local 'Bilalmesk\Session Recovery Studio 5.2 Data'
     $exe = Join-Path $app 'SessionRecovery.DesktopTest.exe'
-    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{72B28D93-CD16-4AED-8D9D-E77C504797D0}_is1'
+    $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9140FAD2-869B-4BC0-846B-2CD7470135AA}_is1'
     function StartupValue {
-        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio51',$null)
+        [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio52',$null)
     }
     $checks = @{}
     function Add-Sentinel([string]$Folder) {
@@ -61,7 +61,8 @@ try {
     Add-Sentinel (Join-Path $local 'SessionRecovery')
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio Data')
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Desktop Test Data')
-    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.1.lnk'
+    Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Studio 5.1 Data')
+    $link=Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'Session Recovery Studio 5.2.lnk'
     Add-Sentinel (Join-Path $local 'Bilalmesk\Session Recovery Preview Data')
     function RunningApps {
         Get-Process -Name SessionRecovery.DesktopTest -ErrorAction SilentlyContinue
@@ -138,18 +139,55 @@ try {
                 Start-Sleep -Seconds 1
             }
             Check ($timer.Elapsed.TotalSeconds -ge 50 -and @(RunningApps).Count -eq 0) 'closed Studio interval'
-            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio51.StopProtection')
+            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio52.StopProtection')
             [void]$stop.Set()
             $stop.Dispose()
             Check ($monitors[0].WaitForExit(15000)) 'worker exit'
             Stage 'timed protected snapshot with Studio closed and worker stopped'
+            Check ((StartupValue) -ieq ('"' + $exe + '" --sign-in')) 'registered startup command'
+            function Find-ProtectionWorker {
+                $limit=[datetime]::UtcNow.AddSeconds(18)
+                do {
+                    $hits=@(Get-Process -Name SessionRecovery.Protection -ErrorAction SilentlyContinue | Where-Object Path -EQ $workerPath)
+                    if($hits.Count -eq 1) { return $hits[0] }
+                    Start-Sleep -Milliseconds 250
+                } while([datetime]::UtcNow -lt $limit)
+                throw 'worker missing'
+            }
+            Check (@(Get-ChildItem -LiteralPath $recordDir -Filter 'capture-*.srse').Count -eq 6) 'six captures'
+            $signin=Start-Process -FilePath $exe -ArgumentList '--sign-in' -PassThru
+            Check ($signin.WaitForExit(20000) -and $signin.ExitCode -eq 0) 'sign-in handoff'
+            $resumed=Find-ProtectionWorker
+            $timer.Restart()
+            while ($timer.Elapsed.TotalSeconds -lt 110 -and @(Get-ChildItem -LiteralPath $recordDir -Filter 'capture-*.srse').Count -eq 6) {
+                Check (@(RunningApps).Count -eq 0 -and -not $resumed.HasExited) 'sign-in background ownership'
+                Start-Sleep -Seconds 1
+            }
+            Check (@(Get-ChildItem -LiteralPath $recordDir -Filter 'capture-*.srse').Count -eq 7) 'post sign-in capture'
+            Stage 'exact registered sign-in command resumed timed capture without Studio'
+            Start-Sleep -Seconds 2
+            Check ($resumed.Path -ieq $workerPath -and $resumed.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId) 'disposable worker identity'
+            $resumed.Kill()
+            Check ($resumed.WaitForExit(10000)) 'interruption'
+            $retry=Start-Process -FilePath $exe -ArgumentList '--sign-in' -PassThru
+            @($appId,$signin.Id,$retry.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+            $env:SR_LAB_RECOVERY='1'
+            & $harness --desktop-home $retry.Id 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
+            Check ($LASTEXITCODE -eq 0) 'interrupted session review'
+            $again=Find-ProtectionWorker
+            Start-Sleep -Seconds 3
+            $stop=[Threading.EventWaitHandle]::OpenExisting('Local\SessionRecovery.Studio52.StopProtection')
+            [void]$stop.Set()
+            $stop.Dispose()
+            Check ($again.WaitForExit(15000)) 'post review worker exit'
+            Stage 'interrupted worker recovery offered and separate review cancelled'
             $preferences = Join-Path $data 'Preferences\preferences-0001.srp'
             $checks[$preferences] = Digest $preferences
             $currentPrefs = Join-Path $data 'Preferences\preferences-0002.srp'
             $checks[$currentPrefs] = Digest $currentPrefs
             Stage 'excluded the running fixture and restored eligibility after clearing the rule'
             $records = @(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -File -Filter 'capture-*.srse')
-            Check ((StartupValue) -ieq ('"' + $exe + '"')) 'startup path'
+            Check ((StartupValue) -ieq ('"' + $exe + '" --sign-in')) 'startup path'
             foreach ($rev in 3,4,5,6,7,8) {
                 $version = Join-Path $data "Preferences\preferences-000$rev.srp"
                 $checks[$version] = Digest $version
@@ -157,7 +195,7 @@ try {
             Stage 'startup opt-in and reviewed safety checkpoint verified'
             Stage 'automatic protection created another verified snapshot after three minutes'
             Stage ("installed automatic " + $env:SR_LAB_BROWSER + " capture and confirmed restore observed both live addresses without extension")
-            Check ($records.Count -eq 6) 'saved capture and checkpoint count'
+            Check ($records.Count -eq 7) 'saved capture and checkpoint count'
             foreach ($saved in $records) {
                 $record = $saved.FullName
                 Check ($saved.Length -gt 8 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($record),0,4) -ceq 'SRSE') 'protected capture'

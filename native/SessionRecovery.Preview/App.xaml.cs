@@ -40,7 +40,7 @@ public partial class App : Application
     {
         try
         {
-            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.Studio51");
+            _instance=Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("Bilalmesk.SessionRecovery.Studio52");
             if (!_instance.IsCurrent)
             {
                 RedirectStudio(_instance);
@@ -90,16 +90,24 @@ public partial class App : Application
             return;
         }
 #endif
+        bool signIn=false;
+#if SESSION_RECOVERY_DESKTOP_TEST
+        if(invocation is ["--sign-in"])
+        {
+            try { signIn=DesktopTray.AtSignIn(); }
+            catch(Exception ex) when(ex is not OutOfMemoryException) { Exit(); return; }
+        }
+#endif
         // Do not reinterpret a stale task, a file, or a synthetic fixture as
         // an explicit request to open the separate desktop test.
-        if (DesktopTestBuild.Active && !DesktopTestEntry.AcceptsArguments(Environment.GetCommandLineArgs().Length - 1))
+        if (DesktopTestBuild.Active && !signIn && !DesktopTestEntry.AcceptsArguments(Environment.GetCommandLineArgs().Length - 1))
         {
             Exit();
             return;
         }
 #if SESSION_RECOVERY_DESKTOP_TEST
         if (DesktopTestBuild.Active && !ClaimStudio()) return;
-        ProtectionHost.Stop();
+        if(RecoveryStartup.Begin(signIn)) { Exit(); return; }
 #endif
         // The preview keeps its existing synthetic behaviors.
         SyntheticStartupDiagnostics.Mark("making timeline window");

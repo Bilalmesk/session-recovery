@@ -37,7 +37,7 @@ Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE 
 try {
     $worker = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $root -PassThru -ArgumentList @(
         '-NoLogo','-NoProfile','-NonInteractive','-File','DesktopLabWorker.ps1',$Digest,$InventoryHash)
-    $exited = $worker.WaitForExit(660000)
+    $exited = $worker.WaitForExit(840000)
     $log = Join-Path $results 'stages.txt'
     if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
     $stages = @(Get-Content -LiteralPath $log)
@@ -46,7 +46,14 @@ try {
     $observedFixture = @(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
     if ($observedFixture.Count -ne 2) { throw 'Expected only the initial fixture and its single approved return.' }
     $started = @(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
-    if ($started.Count -ne 1) { throw "Unexpected number of app launches: $($started.Count)." }
+    $expectedIds = @(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+    if ($started.Count -ne 3 -or $expectedIds.Count -ne 3) { throw "Unexpected number of app launches: $($started.Count)." }
+    for ($index=0; $index -lt 3; $index++) {
+        $trace = $started[$index].SourceEventArgs.NewEvent
+        if ($trace.ProcessID -ne [int]$expectedIds[$index]) { throw "Unexpected Studio launch at index $index." }
+        if ($index -gt 0 -and $trace.ParentProcessID -ne $worker.Id) { throw 'Unexpected sign-in parent.' }
+    }
+    Write-Host 'Matched one installer launch and two explicit sign-in starts to independent process events.'
     if ((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest) { throw 'Changed setup.' }
     Write-Host "Verified lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build). Owner restore not run."
 } finally {

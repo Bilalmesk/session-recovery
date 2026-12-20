@@ -31,12 +31,26 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        if(Environment.GetEnvironmentVariable("SR_LAB_RECOVERY")=="1")
+        {
+            Until(app,"recovery after interrupted worker",()=>Find("PrimaryButton")?.Current.Name=="Review" &&
+                Find("CloseButton")?.Current.Name=="Skip");
+            Require(Find("LocalRestoreChoices")==null,"No automatic launch before approval.");
+            Console.WriteLine("W02 InterruptedPrompt 1");
+            Click("PrimaryButton");
+            Until(app,"review opened separately",()=>Find("LocalRestoreChoices")!=null);
+            Require(Find("LocalRestoreOpen") is not {Current.IsEnabled:true},"Restore without consent.");
+            Click("LocalRestoreBack");
+            Until(app,"review closed",()=>Find("DesktopProtection") is {Current.IsEnabled:true});
+            Console.WriteLine("W02 InterruptedReview 1");
+            return;
+        }
         Until(app,"live dashboard",()=>Find("DesktopPageTitle")?.Current.Name=="Dashboard" &&
             Find("BrowserControl")?.Current.Name.Contains("Smart")==true && Find("AutoControl") is {Current.IsEnabled:true});
         foreach(var item in new[]{"Snapshots","Workspaces","Exclusions","Kit","Settings","Diagnostics","About","Protection","Restore"})
             Require(Find("DesktopNav"+item)!=null,"Missing sidebar destination.");
         var preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.1 Data", "Preferences", "preferences-0001.srp");
+            "Bilalmesk", "Session Recovery Studio 5.2 Data", "Preferences", "preferences-0001.srp");
         Require(!File.Exists(preferences), "Expected fresh settings.");
         const string fixtureName = "SRDesktopFixture.exe";
         var fixturePath = Path.Combine(AppContext.BaseDirectory, fixtureName);
@@ -118,7 +132,7 @@ internal static partial class HostedFinishSmoke
         Click("SchedulePause");
         Until(app, "resumed", () => Find("SchedulePause")?.Current.Name == "Pause");
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bilalmesk", "Session Recovery Studio 5.1 Data", "Local Captures");
+            "Bilalmesk", "Session Recovery Studio 5.2 Data", "Local Captures");
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < TimeSpan.FromSeconds(220) && Directory.GetFiles(records, "capture-*.srse").Length == 1)
         {
@@ -411,6 +425,7 @@ internal static partial class HostedFinishSmoke
         Click("DesktopProtection");
         Enable("ProtectionActive");
         Enable("ProtectAfterExit");
+        Enable("ProtectionCrash");
         Click("PrimaryButton");
         Until(app,"background preference saved",()=>File.Exists(preferences.Replace("0001.srp","0008.srp")) &&
             Find("ProtectionClock")?.Current.Name.Contains("Protection continues")==true);

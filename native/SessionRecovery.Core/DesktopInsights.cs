@@ -7,6 +7,10 @@ namespace SessionRecovery.Core;
 
 public sealed record RecoveryEvent(DateTimeOffset Time, int Code)
 {
+    public static LocalCaptureSummary? LastLocalBefore(IEnumerable<LocalCaptureSummary> rows,DateTimeOffset before)=>
+        rows.Where(x=>x.SourceSha256!=null && !x.Imported && x.Status==LocalCaptureStatus.Ready &&
+            x.CapturedAt is { } saved && saved<=before).OrderByDescending(x=>x.CapturedAt).FirstOrDefault();
+
     public string Meaning => Code switch
     {
         41 or 6008 => "Unexpected restart", 1001 => "System error report", 6005 => "System startup",
@@ -146,7 +150,7 @@ public sealed partial class LocalCaptureStore
         if (outcomes.FirstOrDefault() is { } last && (last.Status != ApprovedRestoreStatus.RequestsRecorded ||
             last.Visible is int seen && seen < last.Applications)) Deduct(15,"Last restore incomplete. Review the result.");
         var crash = events?.FirstOrDefault(row=>row.Code is 41 or 6008 or 1001);
-        var before = crash == null ? null : records.FirstOrDefault(row=>row.CapturedAt < crash.Time)?.CapturedAt;
+        var before = crash == null ? null : RecoveryEvent.LastLocalBefore(records,crash.Time)?.CapturedAt;
         return new(Math.Max(0,score),findings.ToArray(),apps.Count,sites.Count,prefs.Items.Values.Count(i=>i.Note.Length!=0),
             size,failed,Directory.Exists(root) ? Directory.EnumerateFiles(root,"*.part").Count() : 0,outcomes,events,before);
     }

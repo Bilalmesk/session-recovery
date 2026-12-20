@@ -15,25 +15,24 @@ public sealed partial class StudioCapture
             var store = LocalCaptureStore.OpenProfile(_profile);
             var candidate = await Task.Run(() =>
             {
-                var events=RecoveryEvent.Recent();
-                var last=events?.FirstOrDefault(e=>e.Code is 41 or 6008 or 1001 or 6006 or 1074);
-                if(last==null || last.Code is 6006 or 1074 || last.Time>DateTimeOffset.UtcNow) return null;
-                var history=store.List(token);
-                var latest=history.FirstOrDefault(x=>x.SourceSha256!=null && !x.Imported);
-                return latest?.CapturedAt < last.Time ? latest : null;
+                var before=RecoveryStartup.Boundary??DateTimeOffset.UtcNow;
+                return RecoveryEvent.LastLocalBefore(store.List(token),before);
             }, token);
             if (candidate?.CapturedAt is not { } when || candidate.SourceSha256 is not { } hash ||
-                _preferences?.Protection is not {CrashPrompt:true} policy ||
+                _preferences?.Protection is not { } policy ||
                 DateTimeOffset.UtcNow-when > TimeSpan.FromHours(policy.MaxAgeHours) || token.IsCancellationRequested ||
                 !MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || XamlRoot is not { } root) return;
             _editing=true;
             try
             {
-                var dialog = new ContentDialog {XamlRoot=root,Title=L("Unexpected restart detected","تم اكتشاف إعادة تشغيل غير متوقعة"),
+                var dialog = new ContentDialog {XamlRoot=root,Title=RecoveryStartup.Boundary!=null?L("Recover an interrupted session","استعادة جلسة منقطعة"):L("Resume your workspace","استئناف مساحة العمل"),
                     Content=ReportText(L($"Review the workspace saved at {when.ToLocalTime():g}? Nothing opens during review.",
                         $"هل تريد مراجعة مساحة العمل المحفوظة في {when.ToLocalTime():g}؟")),
                     PrimaryButtonText=L("Review","مراجعة"),CloseButtonText=L("Skip","تخطي"),DefaultButton=ContentDialogButton.Close};
-                if(await dialog.ShowAsync()!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog,"RecoveryOffer");
+                var decision=await dialog.ShowAsync();
+                RecoveryStartup.Acknowledge();
+                if(decision!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
                 Present(Phase.Restoring);
                 await ShowReviewWindowAsync(candidate.Id,hash,token);
             }
@@ -92,6 +91,13 @@ public sealed partial class StudioCapture
             void Line(string text) => panel.Children.Add(ReportText(text));
             var grade = report.Score switch { >=90=>"Excellent", >=75=>"Good", >=55=>"Fair", >=30=>"Poor", _=>"Critical" };
             Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100"));
+            var enabled=DesktopTray.AtSignIn();
+            var plan=_preferences?.Protection;
+            Line(!enabled?"Start at sign-in is off. Open Studio manually after restarting.":
+                plan is {Enabled:true,ProtectAfterExit:true}?"Sign-in is registered for background protection. Windows startup settings may override this.":
+                "Studio is registered to open at sign-in.");
+            Line(plan?.ReviewEverySignIn==true?"Recovery review at every sign-in.":
+                plan?.CrashPrompt==true?"Recovery review after interruption.":"Recovery prompts are off.");
             foreach (var issue in report.Findings) Line("• "+issue);
             Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
@@ -157,7 +163,18 @@ public sealed partial class StudioCapture
             }
             if (report.History.Length==0) Line(L("No recorded restores yet.","لا استعادة مسجلة بعد."));
             Line(L("System events · 30 days","أحداث النظام · ٣٠ يومًا"));
-            if (report.BeforeRestart is { } before) Line($"Last readable capture before the restart event · {before.ToLocalTime():g}");
+            if(report.Events?.FirstOrDefault(e=>e.Code is 41 or 6008 or 1001) is { } incident)
+            {
+                var point=await Task.Run(()=>RecoveryEvent.LastLocalBefore(store.List(_windowToken),incident.Time),_windowToken);
+                if(point?.CapturedAt is { } before && point.SourceSha256 is { } fingerprint)
+                {
+                    Line($"Local recovery point · {before.ToLocalTime():g} · {Math.Ceiling((incident.Time-before).TotalMinutes):N0} min before the recorded event. Windows may record the event at the next boot.");
+                    var inspect=new Button {Content="Review the pre-restart workspace"};
+                    inspect.Click+=(_,_)=>{undo=DesktopPreferences.Key(point.Id,fingerprint);EndPage();};
+                    panel.Children.Add(inspect);
+                }
+                else Line("No readable local capture before this event.");
+            }
             if (report.Events == null) Line("Event log unavailable [D02]");
             else foreach (var change in report.Events) Line($"{change.Time.ToLocalTime():g} · {change.Meaning} · {change.Code}");
             Line($"Session Recovery · {typeof(StudioCapture).Assembly.GetName().Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
