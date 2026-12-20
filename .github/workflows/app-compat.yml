@@ -34,3 +34,85 @@ jobs:
           [xml]$manifest=Get-Content "$root\manifest\AppxManifest.xml" -Raw
           $manifest.Package.Applications.Application | ForEach-Object {Write-Host "Package app $($_.Id) $($_.Executable)"}
           $manifest.Package.Dependencies.InnerXml
+          @'
+          #requires -Version 7.4
+          
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          $PSNativeCommandUseErrorActionPreference = $true
+          $log = Join-Path $PSScriptRoot 'results\stages.txt'
+          function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
+          function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
+          function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+          try {
+              $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+              $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+              Check ($identity.Name -match '\\srLab[0-9a-f]{8}$' -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'token'
+              Check ([Environment]::UserInteractive -and [Diagnostics.Process]::GetCurrentProcess().SessionId -gt 0) 'desktop'
+              # Bind all known folders to the loaded test account, not the parent runner.
+              $sid = $identity.User.Value
+              $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid"
+              $userRoot = Get-ItemPropertyValue -LiteralPath $key -Name ProfileImagePath
+              Check ((Split-Path -Leaf $userRoot) -like "$([Environment]::UserName)*" -and
+                     (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid")) 'account profile registration'
+              $env:USERPROFILE = $userRoot
+              $env:USERNAME = [Environment]::UserName
+              $env:HOME = $userRoot
+              $env:APPDATA = Join-Path $userRoot 'AppData\Roaming'
+              $env:LOCALAPPDATA = Join-Path $userRoot 'AppData\Local'
+              $env:DOTNET_ROOT = $env:DOTNET_ROOT_X64 = Join-Path $env:ProgramFiles 'dotnet'
+              $local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+              Check ($local -ieq $env:LOCALAPPDATA) 'known folder mismatch'
+              Check ($local -like "*\$([Environment]::UserName)*\AppData\Local") 'profile'
+              $env:LOCALAPPDATA = $local
+              $env:TEMP = $env:TMP = Join-Path $local 'Temp'
+              [void][IO.Directory]::CreateDirectory($env:TEMP)
+              $env:SR_DISPOSABLE_DESKTOP = '1'
+              $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+              Stage 'standard user profile verified'
+          $source=Join-Path $env:ProgramFiles 'StudioAppFixtures'
+          $rust=Join-Path $local 'rustyfiles'
+          $open=Join-Path $local 'Programs\ai.opencode.desktop'
+          Copy-Item -LiteralPath "$source\rust" -Destination $rust -Recurse
+          New-Item -Type Directory -Path $open -Force | Out-Null
+          Copy-Item -LiteralPath "$source\open\OpenCode.exe" -Destination "$open\opencode-desktop.exe"
+          Copy-Item -LiteralPath "$source\open\opencode-cli.exe" -Destination $open
+          $env:SR_REAL_RUST=Join-Path $rust 'current\rustyfiles.exe'
+          $env:SR_REAL_OPEN=Join-Path $open 'opencode-desktop.exe'
+          $regapp=@(& powershell.exe -NoProfile -NonInteractive -Command 'try {Add-AppxPackage -Path (Join-Path $env:ProgramFiles "StudioAppFixtures\app.msix") -ErrorAction Stop; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation} catch { "Failed "+$_.Exception.HResult }')
+          if($regapp.Count -eq 1 -and $regapp[0] -like '*\OpenAI.Codex_*__2p2nqsd0c76g0') {
+            $env:SR_REAL_PACKAGE=Join-Path $regapp[0] 'app\ChatGPT.exe'
+            Stage 'Codex registered'
+          } else { Stage 'No package registration' }
+          
+          foreach($exe in $env:SR_REAL_RUST,$env:SR_REAL_OPEN){
+           if(!(Test-Path -LiteralPath $exe)){ Stage 'Missing desktop binary'; continue }
+           $p=Start-Process -FilePath $exe -WorkingDirectory $env:windir -PassThru
+           Stage "App $($p.ProcessName) started"
+          }
+          if($env:SR_REAL_PACKAGE){Start-Process explorer.exe 'shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App'}
+          Start-Sleep -Seconds 22
+          foreach($match in 'rustyfiles','opencode-desktop','ChatGPT'){
+           $p=@(Get-Process -Name $match -ErrorAction SilentlyContinue)
+           Stage "App $match running $($p.Count) visible $(@($p|Where-Object MainWindowHandle -NE 0).Count)"
+          }
+          } catch {Stage ("App failure "+$_.InvocationInfo.ScriptLineNumber+" "+$_.Exception.GetType().Name);exit 1}
+          '@ | Set-Content "$root\check.ps1" -Encoding utf8
+          $name = 'srLab' + [guid]::NewGuid().ToString('N').Substring(0,8)
+          $testHome = Join-Path $env:ProgramData $name
+          $results = Join-Path $testHome 'results'
+          if (Test-Path -LiteralPath $testHome) { throw 'Unexpected lab directory.' }
+          $null = New-Item -Path $results -ItemType Directory
+          $password = ConvertTo-SecureString ('A7!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
+          $user = New-LocalUser -Name $name -Password $password -AccountExpires (Get-Date).AddHours(1)
+          if (-not (Get-LocalGroupMember -SID 'S-1-5-32-545' | Where-Object { $_.SID -eq $user.SID })) {
+              Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
+          }
+          icacls $testHome /grant "$($name):(OI)(CI)RX" | Out-Null
+          icacls $results /grant "$($name):(OI)(CI)M" | Out-Null
+          $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
+          $task=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $testHome -PassThru -ArgumentList @('-NoLogo','-NoProfile','-NonInteractive','-File',('"{0}\check.ps1"' -f $root))
+          if(!$task.WaitForExit(180000)){throw 'App probe timeout'}
+          Get-Content (Join-Path $results 'stages.txt')
+          if($task.ExitCode -ne 0){throw 'Probe failed'}
+          
