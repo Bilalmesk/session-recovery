@@ -170,6 +170,7 @@ try {
             $resumed.Kill()
             Check ($resumed.WaitForExit(10000)) 'interruption'
             $retry=Start-Process -FilePath $exe -ArgumentList '--sign-in' -PassThru
+            @($appId,$signin.Id,$retry.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
             $env:SR_LAB_RECOVERY='1'
             & $harness --desktop-home $retry.Id 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
             Check ($LASTEXITCODE -eq 0) 'interrupted session review'
