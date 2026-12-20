@@ -47,7 +47,7 @@ public sealed record DesktopProtection
     internal bool Valid => BackupFolder is {Length:<=240} && (BackupFolder.Length==0 || LocalCapturePath.IsLocalSyntax(BackupFolder,LocalCaptureTargetKind.Folder)) && Tuning?.IsValid()!=false && Browser is >= 0 and <= 3 && (Browser != 3 || BlockedSites is {Length: 0}) &&
         BlockedSites is { Length: <= 64 } && BlockedSites.All(host => host is { Length: > 0 and <= 253 } &&
             BrowserProfiles.ValidRule(host)) &&
-        MaxAgeHours is >=1 and <=8760 && Minutes is >=1 and <=240 && Keep is >=1 and <=240 &&
+        MaxAgeHours is >=1 and <=8760 && Minutes is >=1 and <=240 && Keep is >=1 and <=1000 &&
         (PauseUntil is null || PauseUntil.Value.Offset == TimeSpan.Zero);
 }
 

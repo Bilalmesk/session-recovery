@@ -19,7 +19,7 @@ public sealed record DesktopTuning
         if(IdleMinutes is not (5 or 10 or 15 or 30 or 60) ||
            BatteryPercent is not (10 or 15 or 20 or 25 or 30 or 40) ||
            FreeMiB is not (200 or 500 or 1024 or 2048 or 4096) ||
-           KeepDays is not (0 or 1 or 3 or 7 or 14 or 30) ||
+           KeepDays is <0 or >3650 ||
            HourlyDays is not (0 or 1 or 3 or 7 or 14) ||
            DailyDays is not (0 or 7 or 14 or 30 or 60 or 90) ||
            SleepCount is <1 or >3 || LaunchOrder is null || LaunchOrder.Length>4096) return false;

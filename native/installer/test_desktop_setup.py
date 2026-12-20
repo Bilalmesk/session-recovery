@@ -15,7 +15,7 @@ HERE = Path(__file__).absolute().parent
 STAGER = HERE / "stage_desktop_test.py"
 APP = "SessionRecovery.DesktopTest"
 REVISION = "ab" * 20
-INNO_APP_ID = "9140FAD2-869B-4BC0-846B-2CD7470135AA"
+INNO_APP_ID = "91B04669-8D8C-4436-BCDE-A5E12F192866"
 RUNTIME_TARGET = ".NETCoreApp,Version=v10.0/win-x64"
 LIBRARY = APP + "/1.0.0"
 
@@ -234,7 +234,7 @@ class DesktopSetup(unittest.TestCase):
         for contract in (
             "AppId={#DesktopTestAppId}", '#define DesktopTestInstallId "' + INNO_APP_ID + '"',
             '#define DesktopTestAppId "{{" + DesktopTestInstallId + "}"',
-            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.2"',
+            r'#define DesktopTestRoot "{localappdata}\Bilalmesk\Session Recovery Studio 5.3"',
             "PrivilegesRequired=lowest", "UsePreviousAppDir=no", "CloseApplications=no",
             "RestartApplications=no", "UninstallFilesDir={app}", "UninstallLogMode=new",
             "SetupMutex=SessionRecovery.DesktopTest.Setup",
@@ -248,12 +248,12 @@ class DesktopSetup(unittest.TestCase):
         ):
             self.assertIn(contract, source)
         for forbidden in ("[UninstallDelete]", "[InstallDelete]", "[Registry]", "[UninstallRun]",
-                          "[Tasks]", "Session Recovery Studio 5.2 Data",
+                          "[Tasks]", "Session Recovery Studio 5.3 Data",
                           "SessionRecovery.Preview.exe", "RunOnce", "DelTree("):
             self.assertNotIn(forbidden, source)
         icons = source.split("\n[Icons]\n", 1)[1].split("\n[", 1)[0].strip()
-        self.assertEqual(icons, r'Name: "{userprograms}\Session Recovery Studio 5.2"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut')
-        self.assertIn("Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.2.lnk');", source)
+        self.assertEqual(icons, r'Name: "{userprograms}\Session Recovery Studio 5.3"; Filename: "{app}\{#DesktopTestExe}"; WorkingDir: "{app}"; Check: CanCreateStudioShortcut')
+        self.assertIn("Result := FileIsAbsent(AddBackslash(Folder) + 'Session Recovery Studio 5.3.lnk');", source)
         body = source.split("\n[Run]\n", 1)[1].split("\n[", 1)[0]
         entries = [line for line in body.splitlines() if line and not line.startswith(";")]
         self.assertEqual(len(entries), 1)

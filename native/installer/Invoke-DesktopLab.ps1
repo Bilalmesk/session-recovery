@@ -43,6 +43,13 @@ try {
     $stages = @(Get-Content -LiteralPath $log)
     $stages | ForEach-Object { Write-Host "Desktop lab: $_" }
     if (-not $exited -or $worker.ExitCode -ne 0 -or $stages[-1] -ne 'complete') { throw 'Incomplete lifecycle.' }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'PublisherApps') {
+        if (@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue).Count -ne 1 -or
+            (Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest -or
+            !($stages -match '^W02 PublisherVerified 2$') -or !($stages -match '^W02 PublisherRepeated 2$')) { throw 'Incomplete publisher replay.' }
+        Write-Host "Verified publisher app lifecycle for SHA256=$Digest"
+        return
+    }
     $observedFixture = @(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
     if ($observedFixture.Count -ne 2) { throw 'Expected only the initial fixture and its single approved return.' }
     $started = @(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)

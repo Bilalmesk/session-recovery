@@ -60,7 +60,7 @@ public sealed partial class LocalCaptureStore
                 finally { CryptographicOperations.ZeroMemory(key); }
             }
             var payload = JsonSerializer.Deserialize<Exchange>(clear,Json);
-            if (payload is not { Version: 1, Entries.Length: > 0 and <= MaxCaptures, Exclusions.Length: <= 64, Sites.Length: <= 64 })
+            if (payload is not { Version: 1, Entries.Length: > 0 and <= DesktopLimit, Exclusions.Length: <= 64, Sites.Length: <= 64 })
                 throw new InvalidDataException();
             var review = DesktopPreferences.Fresh().Edit(0,null,null,payload.Exclusions);
             review = review with { Protection = new DesktopProtection { BlockedSites = payload.Sites } };

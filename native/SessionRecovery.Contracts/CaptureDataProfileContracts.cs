@@ -6,7 +6,7 @@ internal static class CaptureDataProfileContracts
     {
         var preview = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.Preview);
         var test = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.DesktopTest);
-        var desktopRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Studio 5.2 Data");
+        var desktopRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Studio 5.3 Data");
         var previewRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Preview Data");
         check(test.Captures == Path.Combine(desktopRoot, "Local Captures") &&
             test.RestoreRequests == Path.Combine(desktopRoot, "Restore Requests"),

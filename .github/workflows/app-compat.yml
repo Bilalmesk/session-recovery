@@ -1,0 +1,42 @@
+name: Windows application compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/app-compat.yml','native/**','checks/browser/**']
+permissions:
+  contents: read
+jobs:
+  package-inventory:
+    if: github.head_ref == 'codex/native-protection' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ProgressPreference='SilentlyContinue'
+          $root=Join-Path $env:ProgramFiles 'StudioAppFixtures'
+          New-Item -Type Directory -Path $root -ErrorAction Stop | Out-Null
+          $seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          function Get-VerifiedApp($name,$url,$digest) {
+            $file=Join-Path $root $name
+            curl.exe -fsSL --retry 2 --max-time 180 --output $file $url
+            if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ine $digest){throw "Unexpected $name download"}
+            Write-Host "Verified $name"
+          }
+          Get-VerifiedApp 'app.msix' 'https://persistent.oaistatic.com/codex-app-prod/releases/26.1215.2850.0/ChatGPT-x64.msix' 'C784CD8F3C195F21E593A54F6B918727A4B257AF7B148655E08D5ADA595D0BF4'
+          & $seven x "$root\app.msix" "-o$root\manifest" AppxManifest.xml -y | Out-Null
+          [xml]$manifest=Get-Content "$root\manifest\AppxManifest.xml" -Raw
+          $manifest.Package.Applications.Application | ForEach-Object {Write-Host "Package app $($_.Id) $($_.Executable)"}
+          $manifest.Package.Dependencies.InnerXml
+          $PSNativeCommandUseErrorActionPreference=$true
+          if($manifest.Package.Identity.Name -cne 'OpenAI.Codex' -or
+             @($manifest.Package.Applications.Application | Where-Object { $_.Id -ceq 'App' -and $_.Executable -ceq 'app/ChatGPT.exe' }).Count -ne 1) {throw 'Unexpected app identity'}
+          if((Get-AuthenticodeSignature "$root\app.msix").Status -ne 'Valid'){throw 'Package signature check failed'}
+          Write-Host 'Verified Codex signature, published package and main application manifest only.'

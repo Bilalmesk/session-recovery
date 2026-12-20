@@ -75,7 +75,9 @@ public sealed class ApprovedRestore
                     LocalCaptureTargetKind.Application => ApprovedRestoreKind.Application,
                     LocalCaptureTargetKind.Folder => ApprovedRestoreKind.Folder,
                     _ => throw new IOException("Unsupported captured target.")
-                }, x.Path) { Context = x.Context }).ToArray()));
+                }, profile==CaptureDataProfile.DesktopTest && OperatingSystem.IsWindows() &&
+                    x.Kind==LocalCaptureTargetKind.Application && RegisteredDesktopApp.Matches(x.Path)
+                        ? RegisteredDesktopApp.Installed()??x.Path : x.Path) { Context = x.Context }).ToArray()));
         }, WindowsApprovedRestore.Pin,
             new RestoreRequestJournal(paths.RestoreRequests))
         {
@@ -250,15 +252,39 @@ public sealed partial class ApprovedRestorePlan
         Targets.OrderBy(t=>engine.Timing.RuleFor(t).Rank).ThenByDescending(t=>t.Context?.Unsaved==true);
     public int DelaySeconds(ApprovedRestoreTarget item)=>engine.Timing.RuleFor(item).Delay;
 
-    internal ApprovedRestorePlan(ApprovedRestore engine, Guid snapshotId, string sourceSha256, Binding[] bindings)
+    private readonly Dictionary<int,int> attempts;
+    public bool Repeated(int index)=>attempts.GetValueOrDefault(index)>0;
+    public bool HasPreviousRequests=>attempts.Count>0;
+
+    // Each new review uses the first unclaimed slot for every selected item.
+    // A partial write or an unknown outcome cannot advance to another slot.
+    public ApprovedRestorePlan ForFreshReview(CancellationToken token)
     {
+        var next=this;
+        for(int n=0;n<128;n++)
+        {
+            token.ThrowIfCancellationRequested();
+            var previous=next.ReadPriorOutcomes();
+            if(previous.Count!=Bindings.Count || previous.Values.Any(o=>o==PriorRestoreOutcome.Unknown) ||
+                previous.Values.All(o=>o==PriorRestoreOutcome.NotRequested)) return next;
+            var slots=new Dictionary<int,int>(next.attempts);
+            foreach(var (index,state) in previous)
+                if(state==PriorRestoreOutcome.RequestAcknowledged) slots[index]=slots.GetValueOrDefault(index)+1;
+            next=new ApprovedRestorePlan(engine,SnapshotId,SourceSha256,Bindings.ToArray(),slots);
+        }
+        return next;
+    }
+
+    internal ApprovedRestorePlan(ApprovedRestore engine, Guid snapshotId, string sourceSha256, Binding[] bindings,Dictionary<int,int>? slots=null)
+    {
+        attempts=slots??new();
         this.engine = engine;
         SnapshotId = snapshotId;
         SourceSha256 = sourceSha256;
         Bindings = Array.AsReadOnly((Binding[])bindings.Clone());
         Targets = Array.AsReadOnly(bindings.Select(b => b.View).ToArray());
         byte[] review = JsonSerializer.SerializeToUtf8Bytes(new { snapshotId, sourceSha256,
-            targets = bindings.Select(b => new { b.View.Index, b.View.Kind, b.View.Path, b.View.Context, b.Identity }) });
+            targets = bindings.Select(b => new { b.View.Index, b.View.Kind, b.View.Path, b.View.Context, b.Identity, Attempt=attempts.GetValueOrDefault(b.View.Index) }) });
         try { ReviewId = Convert.ToHexStringLower(SHA256.HashData(review)); }
         finally { CryptographicOperations.ZeroMemory(review); }
     }
@@ -292,5 +318,7 @@ public sealed partial class ApprovedRestorePlan
 
     internal string ClaimId(int index) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(
-            FormattableString.Invariant($"sr-restore-request-v1:{SnapshotId:N}:{SourceSha256}:{index}"))));
+            Repeated(index)
+                ?FormattableString.Invariant($"sr-restore-repeat-v1:{SnapshotId:N}:{SourceSha256}:{index}:{attempts[index]}")
+                :FormattableString.Invariant($"sr-restore-request-v1:{SnapshotId:N}:{SourceSha256}:{index}"))));
 }

@@ -7,7 +7,7 @@ namespace SessionRecovery.Preview;
 // Only time markers are persisted. Never infer consent to launch from an event.
 internal static class RecoveryStartup
 {
-    private const string State=@"Software\Bilalmesk\Session Recovery Studio 5.2\Recovery";
+    private const string State=@"Software\Bilalmesk\Session Recovery Studio 5.3\Recovery";
     private static long session;
     private static bool worker=>ProtectionHost.IsWorker;
     internal static DateTimeOffset? Boundary {get; private set;}

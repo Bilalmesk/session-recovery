@@ -30,7 +30,7 @@ internal sealed record CaptureProfilePaths(string Captures, string RestoreReques
         var name = profile switch
         {
             CaptureDataProfile.Preview => "Session Recovery Preview Data",
-            CaptureDataProfile.DesktopTest => "Session Recovery Studio 5.2 Data",
+            CaptureDataProfile.DesktopTest => "Session Recovery Studio 5.3 Data",
             _ => throw new ArgumentOutOfRangeException(nameof(profile))
         };
         var root = Path.Combine(local, "Bilalmesk", name);
