@@ -40,7 +40,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
           $PSNativeCommandUseErrorActionPreference = $true
-          $log = Join-Path $PSScriptRoot 'results\stages.txt'
+          $log = Join-Path (Get-Location) 'results\stages.txt'
           function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
           function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
           function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
@@ -83,7 +83,7 @@ jobs:
           if($regapp.Count -eq 1 -and $regapp[0] -like '*\OpenAI.Codex_*__2p2nqsd0c76g0') {
             $env:SR_REAL_PACKAGE=Join-Path $regapp[0] 'app\ChatGPT.exe'
             Stage 'Codex registered'
-          } else { Stage 'No package registration' }
+          } else { Stage ('No package registration '+$regapp.Count); if($regapp.Count -eq 1 -and $regapp[0] -match '^Failed -[0-9]+$){Stage $regapp[0]}){Stage $regapp[0]} }
           
           foreach($exe in $env:SR_REAL_RUST,$env:SR_REAL_OPEN){
            if(!(Test-Path -LiteralPath $exe)){ Stage 'Missing desktop binary'; continue }
