@@ -7,7 +7,12 @@ internal static partial class HostedFinishSmoke
     private static void PublisherApps(Process studio,Func<string,AutomationElement?> find,Action<string> click)
     {
         RequireDesktopLab();
-        void Mark(string stage,int n)=>Console.WriteLine($"W02 {stage} {n}");
+        void Mark(string stage,int n)
+        {
+            var line=$"W02 {stage} {n}";
+            File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"..","results","publisher.txt"),line+Environment.NewLine);
+            Console.WriteLine(line);
+        }
         var targets=new List<string>();
         foreach(string key in new[]{"SR_REAL_RUST","SR_REAL_OPEN","SR_REAL_PACKAGE"})
             if(Environment.GetEnvironmentVariable(key) is {Length:>0} path) targets.Add(path);
@@ -115,5 +120,6 @@ internal static partial class HostedFinishSmoke
         Until(studio,"back to history",()=>find("LocalCaptureStart") is {Current.IsEnabled:true});
         foreach(string path in targets)Close(path);
         }
+        Mark("PublisherClosedAfterRepeat",targets.Count);
     }
 }

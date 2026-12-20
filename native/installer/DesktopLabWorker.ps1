@@ -65,8 +65,14 @@ $env:SR_REAL_OPEN=Join-Path $open 'opencode-desktop.exe'
 Stage 'Real app targets 1 RustyFiles 2 OpenCode. Registered package verified separately.'
 
         $studio=Start-Process -FilePath $exe -PassThru
-        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object { if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
-        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'publisher restore UI'
+        # Child WebView processes can inherit a PowerShell pipeline handle.
+        # Wait on the harness process itself and validate both exit and evidence.
+        $trace=Join-Path $PSScriptRoot 'results\publisher.txt'
+        $probe=Start-Process -FilePath $harness -ArgumentList '--desktop-home',$studio.Id -PassThru
+        $done=$probe.WaitForExit(240000)
+        Get-Content -LiteralPath $trace | ForEach-Object { if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
+        Check ($done -and $probe.ExitCode -eq 0 -and $studio.WaitForExit(15000)) 'publisher restore UI'
+        Stage 'Publisher Studio exited'
         $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
         Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'publisher uninstaller'
         $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
