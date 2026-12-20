@@ -1,7 +1,7 @@
 #if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
+
 using SessionRecovery.Core;
 
 namespace SessionRecovery.Preview;
@@ -10,18 +10,11 @@ public sealed partial class StudioCapture
 {
     private void VersionCopy(StackPanel panel)
     {
-        var copy=new Button {Content="Copy version"};
-        copy.Click+=(_,_)=>{
-            try
-            {
-                var package=new DataPackage();
-                package.SetText($"Session Recovery Studio {typeof(StudioCapture).Assembly.GetName().Version} · Windows x64 build {Environment.OSVersion.Version.Build}");
-                PageHint.Text=Clipboard.SetContentWithOptions(package,new ClipboardContentOptions {IsAllowedInHistory=false,IsRoamable=false})
-                    ?"Version copied.":"Clipboard unavailable [D08]";
-            }
-            catch(Exception ex) when(ex is not OutOfMemoryException){PageHint.Text="Clipboard unavailable [D08]";}
-        };
-        panel.Children.Add(copy);
+        panel.Children.Add(new TextBlock
+        {
+            Text=$"Session Recovery Studio {typeof(StudioCapture).Assembly.GetName().Version} · Windows x64 build {Environment.OSVersion.Version.Build}",
+            IsTextSelectionEnabled=true,TextWrapping=TextWrapping.Wrap
+        });
     }
 
     private void LocalFiles(StackPanel panel)

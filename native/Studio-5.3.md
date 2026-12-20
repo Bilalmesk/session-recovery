@@ -14,7 +14,7 @@ Use one C# version at a time. Earlier data and startup registrations stay separa
 | Settings | Appearance, language, file references, VLC playback, hotkey, launch order and backup. Local files opens folders or returns recent archived items to history. |
 | Automatic protection | 1–240 minutes, up to 1,000 recent captures and 3,650 days, 16 manual slots reserved out of 1,024. Optional startup and tray worker. |
 | Diagnostics | Check startup, storage, app availability, restore history and Windows events. Preview a redacted report before copying it. |
-| About | Copy version, check manually or download updates daily with SHA-256 verification. Run Setup manually. |
+| About | Select version text, check manually or download updates daily with SHA-256 verification. Run Setup manually. |
 | Restore a session | Review selected items and exact targets. Codex resolves through the registered package. Desktop apps launch in their own folders. A completed request requires fresh confirmation before repeating. Uncertain requests stay blocked. |
 
 ## Recovery checks
