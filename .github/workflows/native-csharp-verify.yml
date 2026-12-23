@@ -142,18 +142,27 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Could not set the app theme to $app (exit $LASTEXITCODE)." }
               Start-Sleep -Seconds 20
               # The pointer is parked on the pane toggle after the fixture's clicks, and
-              # its accessibility tooltip covered the title bar in every picture. Move it
-              # off the window and let the tooltip expire before the capture.
+              # its accessibility tooltip covered the title bar. Park it off the window,
+              # let the tooltip expire, and send Escape in case it is still up.
               [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(1018, 764)
-              Start-Sleep -Seconds 3
+              Start-Sleep -Seconds 6
+              try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { }
+              Start-Sleep -Seconds 2
               $name = "system-$($system.Name)-app-$app"
               Save-Shot $name
-              $file = Join-Path $shots "surface-$name.png"
+              # The picture is cropped to the Studio window so it shows the app and not
+              # the runner's console behind it.
               $rect = Get-StudioRect
               $width = $rect.Right - $rect.Left
               $height = $rect.Bottom - $rect.Top
-              $measures[$name] = Measure-Region $file ($rect.Left + [int]($width * 0.3)) ($rect.Top + [int]($height * 0.25)) ($rect.Left + [int]($width * 0.92)) ($rect.Top + [int]($height * 0.8))
-              $rail = Measure-Region $file ($rect.Left + 8) ($rect.Top + 80) ($rect.Left + 48) ($rect.Bottom - 60)
+              $full = [System.Drawing.Bitmap]::FromFile((Join-Path $shots "surface-$name.png"))
+              try {
+                $crop = $full.Clone((New-Object System.Drawing.Rectangle($rect.Left, $rect.Top, $width, $height)), $full.PixelFormat)
+                try { $crop.Save((Join-Path $shots "surface-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+              } finally { $full.Dispose() }
+              $file = Join-Path $shots "surface-$name.png"
+              $measures[$name] = Measure-Region $file ([int]($width * 0.3)) ([int]($height * 0.25)) ([int]($width * 0.92)) ([int]($height * 0.8))
+              $rail = Measure-Region $file 8 80 48 ($height - 60)
               "PASS picture $name (content luminance $($measures[$name]), rail luminance $rail)" | Write-Host
               "theme=$name content=$($measures[$name]) rail=$rail" >> $env:GITHUB_STEP_SUMMARY
               # The design wants a dark rail in every combination, so the rail is a
