@@ -37,8 +37,27 @@ try{
     Stage 'W03 StandardUser 1'
     $msi=Join-Path $PSScriptRoot 'SessionRecovery-4.0.1.msi'
     Check ((Get-FileHash -LiteralPath $msi).Hash -ieq '1bc2e592b83d8ee60450b4d0bdb1db655329f4af60801acc94739c6d892852ae') 26
-    $installer=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/i',('"' + $msi + '"'),'/qn','/norestart') -PassThru
-    Check ($installer.WaitForExit(120000) -and $installer.ExitCode -eq 0) 27
+    # Copy the verified MSI to the disposable user's own temporary folder;
+    # MSI service access to the parent lab directory is no longer a variable.
+    $userMsi=Join-Path $env:TEMP 'SessionRecovery-4.0.1.msi'
+    Copy-Item -LiteralPath $msi -Destination $userMsi
+    Check ((Get-FileHash -LiteralPath $userMsi).Hash -ieq '1bc2e592b83d8ee60450b4d0bdb1db655329f4af60801acc94739c6d892852ae') 26
+    $verboseLog=Join-Path $PSScriptRoot 'results\old-msi.log'
+    $installer=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/i',('"' + $userMsi + '"'),'/qn','/norestart','/l*v',('"' + $verboseLog + '"')) -PassThru
+    $installed=$installer.WaitForExit(120000)
+    if(!$installed){Stage 'W03 OldMSITimeout 1'; Stop-Process -Id $installer.Id -Force}
+    else {Stage "W03 OldMSIExit $($installer.ExitCode)"}
+    if(Test-Path -LiteralPath $verboseLog){
+        # Expose fixed numeric MSI error codes and action names only, never
+        # the verbose log's registry data, file paths or arbitrary strings.
+        Get-Content -LiteralPath $verboseLog | ForEach-Object {
+            if($_ -match '\bError ([0-9]{4})\.'){ Stage "W03 OldMSIError $($Matches[1])" }
+            if($_ -match 'Action ended [0-9:]+: ([A-Za-z0-9_]+)\. Return value 3\.'){
+                Stage "W03 MSIAction $($Matches[1])"
+            }
+        }
+    }
+    Check ($installed -and $installer.ExitCode -eq 0) 27
     Stage 'W03 OldMSIInstalled 1'
     RunOwned (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','CaptureOld.ps1') 'capture' 180000
     RunOwned -file (Join-Path $PSScriptRoot 'probe\SessionRecovery.LegacyProbe.exe') -arguments @() -name 'import' -limit 120000

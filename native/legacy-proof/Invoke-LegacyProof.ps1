@@ -45,7 +45,7 @@ try{
   $log=Join-Path $root 'results\stages.txt'
   if(!(Test-Path -LiteralPath $log)){throw 'No standard user evidence'}
   $stages=@(Get-Content -LiteralPath $log)
-  $stages | ForEach-Object {if($_ -cmatch '^W03 [A-Za-z]+ [0-9]+( [0-9]+)?$' -or $_ -cmatch '^W03 (Unexpected|CaptureUnexpected|WorkerUnexpected) [A-Za-z]+( [0-9]+)?$'){Write-Output $_}}
+  $stages | ForEach-Object {if($_ -cmatch '^W03 [A-Za-z]+ [0-9]+( [0-9]+)?$' -or $_ -cmatch '^W03 (Unexpected|CaptureUnexpected|WorkerUnexpected) [A-Za-z]+( [0-9]+)?$' -or $_ -cmatch '^W03 MSIAction [A-Za-z0-9_]+$'){Write-Output $_}}
   if(!$done -or $worker.ExitCode -ne 0 -or $stages[-1] -cne 'W03 Complete 1'){throw 'Incomplete migration proof'}
   foreach($proof in @('W03 StandardUser 1','W03 OldMSIInstalled 1','W03 OldWriterFormats 3','W03 OldWriterOwnedTargets 3','W03 RealLegacyImported 3','W03 OriginalTimesAndOwnedTargets 3','W03 LegacyManifestFirst 1','W03 RepeatNoNewIds 1','W03 BothManifestsUnchanged 1')){
     if($proof -cnotin $stages){throw 'Missing required proof marker'}
