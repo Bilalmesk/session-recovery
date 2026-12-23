@@ -81,20 +81,38 @@ jobs:
           $env:SR_SURFACE_KEEP_OPEN = '1'
           & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
-      - name: Screenshot whatever the Studio left open
+      - name: Pictures under both system themes
         if: always()
         shell: pwsh
         run: |
           $shots = "$env:RUNNER_TEMP\surface-shots"
           New-Item -ItemType Directory -Path $shots -Force | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $bitmap.Save("$shots\surface-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
-          $graphics.Dispose(); $bitmap.Dispose()
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          if (-not (Test-Path $personalize)) { New-Item -Path $personalize -Force | Out-Null }
+          function Save-Shot([string]$name) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save((Join-Path $shots "surface-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose(); $bitmap.Dispose()
+          }
+          # A picture of a themed surface only means something next to the same surface
+          # under the other theme: the runner's system theme decided what the last one
+          # showed, and two people looking at two runners saw two different rails.
+          foreach ($pair in @(@{ Name = 'light'; Value = 1 }, @{ Name = 'dark'; Value = 0 })) {
+            Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 2
+            Set-ItemProperty -Path $personalize -Name AppsUseLightTheme -Value $pair.Value -Type DWord
+            Start-Process -FilePath $exe | Out-Null
+            Start-Sleep -Seconds 25
+            Save-Shot $pair.Name
+            "theme=$($pair.Name) appsUseLightTheme=$($pair.Value)" >> $env:GITHUB_STEP_SUMMARY
+          }
           Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
