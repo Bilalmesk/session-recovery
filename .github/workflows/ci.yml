@@ -124,13 +124,29 @@ jobs:
             Write-Host "$hash  $($_.Name)"
           }
 
-      - name: Upload MSI artifact
+      - name: Build the portable zip from the same payload
+        shell: powershell
+        run: |
+          # The zip carries the binaries this job just packaged, so testing it
+          # proves the packaged app on a machine where MSI installation is
+          # forbidden by policy.
+          $refVersion = $env:GITHUB_REF_NAME -replace '^v',''
+          if ($refVersion -match '^\d+\.\d+\.\d+(\.\d+)?$') {
+            & .\installer\Build-Portable.ps1 -Version $refVersion
+          } else {
+            & .\installer\Build-Portable.ps1
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload MSI and portable artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SessionRecovery-msi
           path: |
             dist/SessionRecovery-*.msi
             dist/SessionRecovery-*.msi.sha256
+            dist/SessionRecovery-*-portable.zip
+            dist/SessionRecovery-*-portable.zip.sha256
           if-no-files-found: error
 
   ui-audit:
