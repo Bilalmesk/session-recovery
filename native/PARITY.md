@@ -40,7 +40,6 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Snapshot timeline and search | `Layout-StudioSnapshots`, local search | green | presentation | yes |
 | Workspaces | `SRWorkspaces`: save, restore, delete | green | contracts `OwnedWindowContracts` | yes |
 | Exclusions | app, folder and site rules | green | contracts `AutomaticCheckpointContracts` | yes |
-| Privacy suggestions | `SRPrivacyExclusions` from names and URLs | unproven | none | no |
 | Recovery Kit | `SRRecoveryKit`, `.srkit` with optional password | green | contracts `CaptureDataProfileContracts` (password-protected kit round trip restores context, notes, pins and exclusions) | yes |
 | Compare snapshots | `Compare-SRSnapshot` | green | contracts `SnapshotComparisonContracts` | yes |
 | Recovery insights | `Get-SRRecoveryInsights`: counts, sites, notes, bytes | unproven | none | no |
@@ -61,13 +60,13 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 39. Unproven: 9. Missing: 1.
+48 rows. Green: 39. Unproven: 8. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 
@@ -78,7 +77,6 @@ These are implemented and used, but a unit test cannot reach them from a Linux r
 | Row | Why a contract test cannot prove it | How it is proved |
 | --- | --- | --- |
 | Storage health and quarantine | Moves real files in a real profile behind the preference store and the writer lease; a synthetic test would have to fake the whole profile. | The installed run's quarantine step, driven by UI Automation in the desktop lab. |
-| Privacy suggestions | Reads the browsers actually installed and registered on the machine. | The installed run; the rules it applies (exclusions, site-only storage) are already covered by contracts. |
 | Recovery insights | The counts come from a real profile; the score built from them is now covered by contracts. | The installed run, with the counts compared by hand against the snapshot list. |
 | Event timeline | The log read itself is a Windows API call. | The installed run for the read; the selection it feeds and the name given to each event code are proved by contracts (`RecoveryEventContracts`: the recovery point, imported and unreadable captures excluded, every code). |
 | Fourteen themes | Visual. | Pictures from the desktop gate, and the before-and-after set from the design pass. |

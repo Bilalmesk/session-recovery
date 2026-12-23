@@ -215,6 +215,7 @@ try
     DesktopSurfaceContracts.Run(Check);
     RecoveryScoreContracts.Run(Check);
     RecoveryEventContracts.Run(Check);
+    PrivacySuggestContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
