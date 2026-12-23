@@ -1,3 +1,12 @@
+# Session Recovery installers
+
+Three builders live here:
+
+| Script | Produces |
+| --- | --- |
+| `Build-MSI.ps1` | The per-user MSI, after rebuilding the native launcher and checking its FileVersion against the release version. |
+| `Build-Portable.ps1` | The same payload as a zip, for a machine where MSI installation is forbidden by policy. Refuses to build without the launcher the MSI just produced. |
+| `Build-Launcher.ps1` | The native `SessionRecovery.exe` host, generated and signed as configured. |
 
 ## Release assets
 
