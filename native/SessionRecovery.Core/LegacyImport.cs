@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace SessionRecovery.Core;
@@ -20,6 +22,8 @@ public sealed record LegacyImportReport(int Files, int Imported, int AlreadyPres
             if (Files == 0) return "No Session Recovery 4.x snapshots were found.";
             var text = FormattableString.Invariant(
                 $"{Files} snapshot(s) read: {Imported} imported, {AlreadyPresent} already present, {Unreadable + Unsupported} unreadable, {NoTargets} without launchable items.");
+            if (LimitReached > 0)
+                text += FormattableString.Invariant($" {LimitReached} left out so new captures still have room.");
             return SkippedBrowsers == 0 ? text
                 : text + FormattableString.Invariant($" {SkippedBrowsers} browser(s) had no local executable and were left out.");
         }
@@ -74,9 +78,22 @@ public static class LegacyImport
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
         }).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Take(MaxFiles + 1).ToArray();
 
-        var present = new HashSet<DateTimeOffset>();
+        // A capture is a duplicate only when both its instant and its content already exist.
+        // Two snapshots written in the same second are different captures and both must survive.
+        var present = new HashSet<(DateTimeOffset At, string Content)>();
         foreach (var row in store.List(token))
-            if (row.Imported && row.CapturedAt is { } at) present.Add(at.ToUniversalTime());
+        {
+            if (!row.Imported || row.CapturedAt is not { } at) continue;
+            try
+            {
+                if (store.Read(row.Id, row.SourceSha256) is { } existing)
+                    present.Add((existing.CapturedAt.ToUniversalTime(), Signature(existing.Targets)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                or System.Security.Cryptography.CryptographicException)
+            { /* an unreadable record cannot prove a duplicate; a new copy is the safe answer */ }
+        }
+        int remaining = store.ImportCapacity;
 
         var items = new List<LegacyImportItem>();
         int imported = 0, already = 0, unreadable = 0, unsupported = 0, empty = 0, limited = 0, apps = 0, folders = 0, tabs = 0, skippedBrowsers = 0;
@@ -108,8 +125,11 @@ public static class LegacyImport
             skippedBrowsers += parsed.SkippedBrowsers;
             if (parsed.Targets.Count == 0)
             { items.Add(Item(LegacyImportStatus.NoTargets, capturedAt)); empty++; continue; }
-            if (present.Contains(capturedAt))
+            var identity = (capturedAt, Signature(parsed.Targets));
+            if (present.Contains(identity))
             { items.Add(Item(LegacyImportStatus.AlreadyPresent, capturedAt, parsed.Apps, parsed.Folders, parsed.Tabs)); already++; continue; }
+            if (remaining <= 0)
+            { items.Add(Item(LegacyImportStatus.LimitReached, capturedAt, parsed.Apps, parsed.Folders, parsed.Tabs)); limited++; continue; }
 
             LocalCaptureSnapshot? saved;
             try { saved = store.ImportLegacy(parsed.Targets, capturedAt, token); }
@@ -120,7 +140,8 @@ public static class LegacyImport
             if (saved is null)
             { items.Add(Item(LegacyImportStatus.LimitReached, capturedAt, parsed.Apps, parsed.Folders, parsed.Tabs)); limited++; continue; }
 
-            present.Add(capturedAt);
+            present.Add(identity);
+            remaining--;
             imported++;
             apps += parsed.Apps; folders += parsed.Folders; tabs += parsed.Tabs;
             items.Add(Item(LegacyImportStatus.Imported, capturedAt, parsed.Apps, parsed.Folders, parsed.Tabs, saved.Id));
@@ -132,6 +153,17 @@ public static class LegacyImport
 
     private sealed record Parsed(DateTimeOffset? CapturedAt, IReadOnlyList<LocalCaptureTarget> Targets,
         int Apps, int Folders, int Tabs, int SkippedBrowsers);
+
+    /// <summary>
+    /// What a capture holds, independent of when it was written: kind, path, browser mode, saved
+    /// tab lines and window box. Two snapshots with the same instant but different content differ here.
+    /// </summary>
+    private static string Signature(IReadOnlyList<LocalCaptureTarget> targets) =>
+        string.Join("\n", targets.Select(target =>
+            $"{target.Kind}|{target.Path.ToUpperInvariant()}|{target.Context?.Browser}|" +
+            $"{target.Context?.Position?.X},{target.Context?.Position?.Y},{target.Context?.Position?.Width}," +
+            $"{target.Context?.Position?.Height},{target.Context?.Position?.Maximized}|" +
+            (target.Context is { } context ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(context.Resources))) : "")));
 
     /// <summary>
     /// Uses the same reader the Studio already trusts, so a legacy file is decoded exactly like any
