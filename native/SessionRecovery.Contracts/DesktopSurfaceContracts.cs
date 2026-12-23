@@ -71,6 +71,14 @@ internal static class DesktopSurfaceContracts
             !WorkspaceFiles.Format("windowsterminal.exe", @"C:\Windows\System32;whoami"),
             "a terminal entry cannot smuggle a command through the document path");
 
+        var terminalLines = string.Join('\n', Enumerable.Range(0, 20).Select(i => $@"C:\Work\Tab{i}"));
+        check(new AppContextData(null, false, 0, terminalLines, 0).Valid("windowsterminal.exe") &&
+            !new AppContextData(null, false, 0, terminalLines + "\n" + @"C:\Work\Tab20", 0).Valid("windowsterminal.exe"),
+            "a terminal keeps at most twenty tabs and refuses the twenty-first");
+        check(!new AppContextData(null, false, 0, @"C:\Work;whoami", 0).Valid("windowsterminal.exe") &&
+            new AppContextData(null, false, 0, @"C:\Work\Tab", 0).Valid("windowsterminal.exe"),
+            "a terminal entry is a folder, never a command line");
+
         check(!WorkspaceFiles.Accessible("notepad++.exe", @"C:\Work\Draft.txt") || OperatingSystem.IsWindows(),
             "the accessibility check is Windows-only and never claims a file off Windows");
     }
