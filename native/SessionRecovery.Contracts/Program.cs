@@ -214,6 +214,7 @@ try
     await LegacyImportContracts.RunAsync(root, Check);
     DesktopSurfaceContracts.Run(Check);
     RecoveryScoreContracts.Run(Check);
+    RecoveryEventContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
