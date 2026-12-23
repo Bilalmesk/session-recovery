@@ -158,7 +158,7 @@ jobs:
               "theme=$name content=$($measures[$name]) rail=$rail" >> $env:GITHUB_STEP_SUMMARY
               # The design wants a dark rail in every combination, so the rail is a
               # number the run checks rather than something a reader has to notice.
-              if ($rail -gt 80) { throw "The rail is not dark under $name: luminance $rail." }
+              if ($rail -gt 80) { throw "The rail is not dark under ${name}: luminance $rail." }
             }
           }
           Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
