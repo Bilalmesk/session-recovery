@@ -3,7 +3,7 @@
 One row per feature the PowerShell 4.0.1 product has, read from `src/*.ps1`, `Install-SessionRecovery.ps1` and `Uninstall-SessionRecovery.ps1`, not from the README. The last two columns are the only claims that matter:
 
 - **Test** names the suite that proves the behaviour. `contracts` means `native/SessionRecovery.Contracts`, `presentation` means `native/SessionRecovery.Presentation.Tests`, `installer` means `native/installer` Python tests, `smoke` means the UI Automation harness, `none` means no automated test exists.
-- **Windows** says whether that test ran on a Windows runner. The contracts and presentation suites run on `windows-2025` in `.github/workflows/native-csharp-verify.yml` (the run prints `PASS: 1227 assertions` there), so `yes` means it ran on Windows, `no` means it has only run elsewhere or not at all.
+- **Windows** says whether that test ran on a Windows runner. The contracts and presentation suites run on `windows-2025` in `.github/workflows/native-csharp-verify.yml` (the job prints the same `PASS:` line with the assertion count there), so `yes` means it ran on Windows, `no` means it has only run elsewhere or not at all.
 
 Status: **green** = implemented and proved; **unproven** = implemented but no automated test; **missing** = not implemented.
 
