@@ -166,6 +166,13 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $zip = Get-ChildItem dist\SessionRecovery-*-portable.zip | Select-Object -First 1
           if (-not $zip) { throw 'No portable zip artifact was downloaded.' }
+          # The hash file ships beside the zip on the release page, so it has to
+          # describe the zip that actually extracts.
+          $hashFile = "$($zip.FullName).sha256"
+          if (-not (Test-Path -LiteralPath $hashFile)) { throw 'The portable zip has no .sha256 beside it.' }
+          $expected = ((Get-Content -LiteralPath $hashFile -Raw) -split '\s+')[0].Trim().ToUpperInvariant()
+          $actual = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw "The .sha256 does not match the zip: $expected vs $actual" }
           # A path with a space, under the temp folder, owned by this standard user.
           $root = Join-Path $env:RUNNER_TEMP 'portable test'
           if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
