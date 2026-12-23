@@ -1,0 +1,89 @@
+name: Native C# verification
+
+on:
+  push:
+    branches: ['csharp/**']
+  pull_request:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/native-csharp-verify.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  contracts:
+    name: Contracts and presentation checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Core contracts
+        run: dotnet run --project native/SessionRecovery.Contracts -c Release
+      - name: Presentation checks
+        run: dotnet run --project native/SessionRecovery.Presentation.Tests -c Release
+      - name: Installer contracts
+        run: python3 -m unittest discover -s native/installer -v
+
+  windows:
+    name: Windows build, desktop and screenshots
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Publish the Studio for this runner
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\studio
+          if (-not (Test-Path "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe")) { throw 'The Studio did not publish.' }
+      - name: Open the Studio and capture what it shows
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $shots = "$env:RUNNER_TEMP\shots"
+          New-Item -ItemType Directory -Path $shots -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $exe = "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe"
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 25
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$shots\studio-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose(); $bitmap.Dispose()
+          $windows = Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
+            Select-Object Id, ProcessName, MainWindowTitle, Responding
+          $windows | Format-List | Out-String | Write-Output
+          if (-not $process.HasExited) { $process.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 5 }
+          if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          "window=$($windows.MainWindowTitle)" >> $env:GITHUB_STEP_SUMMARY
+      - name: Repository Windows desktop gate
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-windows-screens
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

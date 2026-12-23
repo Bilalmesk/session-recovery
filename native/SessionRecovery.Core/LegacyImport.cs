@@ -161,7 +161,17 @@ public static class LegacyImport
             if (app.ValueKind != JsonValueKind.Object) continue;
             var exe = Text(app, "exe") ?? Text(app, "path");
             if (!LocalCapturePath.IsLocalSyntax(exe, LocalCaptureTargetKind.Application)) continue;
-            var context = LegacyContext(app, ref tabs);
+            if (!seen.Add(exe!)) continue;
+            targets.Add(new(LocalCaptureTargetKind.Application, exe!) { Context = LegacyAppContext(app) });
+            apps++;
+        }
+
+        foreach (var browser in Entries(root, "browsers"))
+        {
+            if (browser.ValueKind != JsonValueKind.Object) continue;
+            var exe = Text(browser, "exe") ?? Text(browser, "path");
+            if (!LocalCapturePath.IsLocalSyntax(exe, LocalCaptureTargetKind.Application) || !BrowserProfiles.Supported(exe!)) continue;
+            var context = LegacyBrowserContext(browser, ref tabs);
             if (!seen.Add(exe!)) continue;
             targets.Add(new(LocalCaptureTargetKind.Application, exe!) { Context = context });
             apps++;
@@ -180,31 +190,37 @@ public static class LegacyImport
         return new(capturedAt, Array.AsReadOnly(targets.ToArray()), apps, folders, tabs);
     }
 
-    /// <summary>Window placement, unsaved marker and tab lines, when the legacy entry carries them.</summary>
-    private static AppContextData? LegacyContext(JsonElement app, ref int tabs)
+    /// <summary>Window placement and unsaved marker, when the legacy entry carries them.</summary>
+    private static AppContextData? LegacyAppContext(JsonElement app)
     {
-        WindowBox? box = null;
-        if (app.TryGetProperty("restore", out var restore) && restore.ValueKind == JsonValueKind.Object &&
-            Number(restore, "width") is int width && Number(restore, "height") is int height &&
-            Number(restore, "x") is int x && Number(restore, "y") is int y &&
-            Math.Abs((long)x) <= 200000 && Math.Abs((long)y) <= 200000 && width is >= 48 and <= 32768 && height is >= 32 and <= 32768)
-            box = new WindowBox(x, y, width, height, Bool(restore, "maximized"));
+        var box = LegacyBox(app);
         bool unsaved = Bool(app, "unsaved") || Bool(app, "hasUnsavedWork");
+        return box is null && !unsaved ? null : new(box, unsaved, 0, "", 0);
+    }
 
+    /// <summary>
+    /// A legacy browser entry becomes one browser target carrying its saved tabs. A browser the native
+    /// product does not know, or one with no local executable, is skipped rather than guessed at.
+    /// </summary>
+    private static AppContextData LegacyBrowserContext(JsonElement browser, ref int tabs)
+    {
         var lines = new List<string>();
-        bool browser = false;
-        if (app.TryGetProperty("browser", out var data) && data.ValueKind == JsonValueKind.Object)
-        {
-            browser = Text(data, "name") is not null;
-            foreach (var profile in Entries(data, "profiles"))
-                foreach (var tab in Entries(profile, "tabs"))
-                    if (Text(tab, "url") is { Length: > 0 and <= 2000 } url && lines.Count < 150)
-                        lines.Add("0\t" + url);
-        }
-        if (!browser && lines.Count == 0) return box is null && !unsaved ? null : new(box, unsaved, 0, "", 0);
+        foreach (var profile in Entries(browser, "profiles"))
+            foreach (var tab in Entries(profile, "tabs"))
+                if (Text(tab, "url") is { Length: > 0 and <= 2000 } url && lines.Count < 150 && !lines.Contains("0\t" + url))
+                    lines.Add("0\t" + url);
         tabs += lines.Count;
         // Browser 1 with no saved tab lines asks the browser to restore itself; Browser 2 carries exact URLs.
-        return new(box, unsaved, lines.Count == 0 ? 1 : 2, string.Join('\n', lines), 0);
+        return new(LegacyBox(browser), false, lines.Count == 0 ? 1 : 2, string.Join('\n', lines), 0);
+    }
+
+    private static WindowBox? LegacyBox(JsonElement element)
+    {
+        if (!element.TryGetProperty("restore", out var restore) || restore.ValueKind != JsonValueKind.Object) return null;
+        if (Number(restore, "width") is not int width || Number(restore, "height") is not int height ||
+            Number(restore, "x") is not int x || Number(restore, "y") is not int y) return null;
+        return Math.Abs((long)x) <= 200000 && Math.Abs((long)y) <= 200000 && width is >= 48 and <= 32768 && height is >= 32 and <= 32768
+            ? new WindowBox(x, y, width, height, Bool(restore, "maximized")) : null;
     }
 
     private static IEnumerable<JsonElement> Entries(JsonElement parent, string name) =>
