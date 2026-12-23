@@ -19,6 +19,20 @@ Two rules come out of it:
   will always be able to disagree with itself. Take both from the same pair
   (`StudioRail` and `StudioOnRail`), including the pane toggle and item states.
 
+## A theme test must first prove it changed something
+
+Studio has its own theme setting (System / Light / Dark), the session has one too, and
+the fourteen colour palettes override both: any palette other than Default decides the
+theme itself. Leave the palette on Aurora and every "combination" renders identically,
+the test passes, and the conclusion is that the theme holds everywhere when in fact it
+was never exercised.
+
+So a theme run resets the palette to Default first, and then proves the setting did
+something: measure the content area of each picture and fail if the app-light and
+app-dark captures under the same system theme are the same picture. The `surfaces` job
+photographs system light and dark each with app Light and Dark, prints the luminance of
+each, and refuses to pass if a pair does not differ.
+
 ## A row is proved by a test that ran, not by code that looks right
 
 `native/PARITY.md` marks a row green only when its test has run on a Windows runner.

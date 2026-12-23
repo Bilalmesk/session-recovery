@@ -203,6 +203,91 @@ internal static class SurfaceFixtureSmoke
         }
     }
 
+    // Sets the app's own theme with the palette back on Default, because any other
+    // palette decides the theme itself and the setting would then change nothing.
+    internal static void SetTheme(string executable, string directory, string theme)
+    {
+        if (!File.Exists(executable)) throw new FileNotFoundException("Publish the desktop-test build first.");
+        var wanted = theme switch
+        {
+            "light" => "Light",
+            "dark" => "Dark",
+            _ => throw new ArgumentException("The theme must be light or dark.")
+        };
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("No desktop-test process.");
+        try
+        {
+            void Wait(string check, Func<bool> predicate)
+            {
+                long start = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(start).TotalSeconds < 30)
+                {
+                    if (process.HasExited)
+                        throw new InvalidOperationException($"The Studio exited with 0x{unchecked((uint)process.ExitCode):X8} during {check}.");
+                    try { if (predicate()) return; }
+                    catch (ElementNotAvailableException) { }
+                    Thread.Sleep(50);
+                }
+                throw new TimeoutException("Surface theme: " + check);
+            }
+
+            Wait("own window", () => { process.Refresh(); return process.MainWindowHandle != 0; });
+            var window = AutomationElement.FromHandle(process.MainWindowHandle);
+            if (window.Current.ProcessId != process.Id) throw new InvalidOperationException("Wrong UIA root.");
+            AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            AutomationElement? FindNamed(string name, ControlType type) => window.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.NameProperty, name),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type)));
+            void Invoke(string id)
+            {
+                Wait("action " + id, () => Find(id) is { Current.IsEnabled: true });
+                var element = Find(id) ?? throw new InvalidOperationException("Missing action " + id);
+                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+
+            void Choose(string header, string value)
+            {
+                Wait("combo " + header, () => FindNamed(header, ControlType.ComboBox) is not null);
+                var combo = FindNamed(header, ControlType.ComboBox)!;
+                var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) expand.Expand();
+                AutomationElement[] Items()
+                {
+                    var inside = combo.FindAll(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+                    return inside.Count > 0
+                        ? inside.Cast<AutomationElement>().ToArray()
+                        : AutomationElement.RootElement.FindAll(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+                          .Cast<AutomationElement>().ToArray();
+                }
+                Wait("options for " + header, () => Items().Any(item => item.Current.Name == value));
+                var target = Items().First(item => item.Current.Name == value);
+                ((SelectionItemPattern)target.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expand.Collapse();
+            }
+
+            Wait("Studio utilities", () => Find("DesktopOrganize") is { Current.IsEnabled: true });
+            Invoke("DesktopOrganize");
+            Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
+            Choose("Colour palette", "Default");
+            Choose("Capture appearance", wanted);
+            Wait("dialog save", () => FindNamed("Save", ControlType.Button) is { Current.IsEnabled: true });
+            var save = FindNamed("Save", ControlType.Button)!;
+            ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
+            Console.WriteLine($"PASS app theme set to {wanted} with the palette on Default.");
+        }
+        catch
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+    }
+
     private static string? SignInEntry()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);

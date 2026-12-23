@@ -60,6 +60,12 @@ if (args is ["--surface-fixture", var surfaceExecutable] && Path.IsPathFullyQual
     SurfaceFixtureSmoke.Verify(surfaceExecutable, Path.GetDirectoryName(surfaceExecutable)!);
     return;
 }
+// Sets Studio's own theme, leaving the app open for the picture under that theme.
+if (args is ["--surface-theme", var themedExecutable, "light" or "dark"] && Path.IsPathFullyQualified(themedExecutable))
+{
+    SurfaceFixtureSmoke.SetTheme(themedExecutable, Path.GetDirectoryName(themedExecutable)!, args[2]);
+    return;
+}
 var directory = fromDisposableInstaller ? HostedInstallScope.Require() : Path.Combine(AppContext.BaseDirectory, "preview");
 int benchRows = args switch
 {
