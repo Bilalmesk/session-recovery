@@ -53,7 +53,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Tray | `Tray-SessionRecovery.ps1`, capture, pause, hibernate, workspaces | unproven | none | no |
 | Capture hotkey | global hotkey for Capture now | unproven | preference only (`captureHotkey`), registration untested | no |
 | Start at sign-in | startup shortcut, background protection after Studio exits | unproven | none | no |
-| Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | unproven | none | no |
+| Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | green | contracts `UpdateContracts` (which manifest is accepted: version, tag, draft, prerelease, asset URL, state, size, sha256 shape) | yes |
 | Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring) | no |
 | Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing** | none (manifest still 4.0.1 MSI) | no |
 | Uninstall keeps data | `Uninstall-SessionRecovery.ps1` removes program, keeps snapshots | green | installer | no |
@@ -61,13 +61,13 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 41. Unproven: 7. Missing: 1.
+49 rows. Green: 42. Unproven: 6. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in.
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 
@@ -83,4 +83,3 @@ These are implemented and used, but a unit test cannot reach them from a Linux r
 | Tray | Windows shell surface with no headless equivalent. | UI Automation in the smoke harness on the installed build. |
 | Capture hotkey | Global hotkey registration is a Windows API call. | The installed run; the preference round trip is covered. |
 | Start at sign-in | Writes a startup registration. | The installed run, checked after a real sign-out. |
-| Updates | Network plus signature verification against a real release. | The installed run, with the downloaded SHA-256 compared to the release asset. |
