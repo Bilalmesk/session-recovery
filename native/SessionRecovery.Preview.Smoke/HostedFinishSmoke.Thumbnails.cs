@@ -280,28 +280,28 @@ internal static partial class HostedFinishSmoke
             var actorPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"StudioBrowserFixture","SessionRecovery.BrowserCheck.exe");
             Require(Path.IsPathFullyQualified(browserPath) && File.Exists(browserPath) &&
                 Path.IsPathFullyQualified(results) && Directory.Exists(results),"Missing disposable browser fixture.");
-            click("DesktopProtection");
-            Until(app,"browser mode",()=>find("ProtectionBrowserMode") is {Current.IsEnabled:true});
-            var mode=find("ProtectionBrowserMode")!;
-            var expand=(ExpandCollapsePattern)mode.GetCurrentPattern(ExpandCollapsePattern.Pattern);
-            expand.Expand();
-            Until(app,"Smart browser choice",()=>mode.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,"Smart"))!=null);
-            var smart=mode.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,"Smart"));
-            ((SelectionItemPattern)smart.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-            if(expand.Current.ExpandCollapseState==ExpandCollapseState.Expanded) expand.Collapse();
-            Until(app,"browser mode collapsed",()=>expand.Current.ExpandCollapseState==ExpandCollapseState.Collapsed);
-            click("PrimaryButton");
-            Until(app,"browser capture enabled",()=>DesktopPreferenceStore.ForCurrentUser().Read().Protection.Browser==1);
+            // A fresh disposable profile already starts in Smart mode. The
+            // earlier thumbnail preference changes must not alter that mode.
+            // Verify both durable settings before exercising the real browser;
+            // no unrelated accessibility dropdown interaction is needed.
+            var policy=DesktopPreferenceStore.ForCurrentUser().Read().Protection;
+            Require(policy.Browser==1 && policy.Thumbnails,
+                "Expected Smart browser capture with manual previews enabled.");
+            Console.WriteLine("W02 ThumbnailStep 51");
             using var actor=Process.Start(new ProcessStartInfo(actorPath,"installed-thumbnails")
                 {WorkingDirectory=results,UseShellExecute=false,CreateNoWindow=true}) ?? throw new InvalidOperationException();
+            Console.WriteLine("W02 ThumbnailStep 52");
             try
             {
                 Until(app,"disposable browser ready",()=>{
+                    if(actor.HasExited) Console.WriteLine($"W02 BrowserExit {actor.ExitCode}");
                     Require(!actor.HasExited,"Browser actor stopped before capture.");
                     return File.Exists(Path.Combine(results,"ready"));
                 });
+                Console.WriteLine("W02 ThumbnailStep 53");
                 var browser=Capture(false,browserPath);
                 Require(browser.Browsers==1,"Expected one real synthetic browser capture.");
+                Console.WriteLine("W02 ThumbnailStep 54");
                 Readback(browser,0);
                 Hidden(browser);
                 Console.WriteLine("W02 ThumbnailBrowser 1");
