@@ -40,6 +40,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Snapshot timeline and search | `Layout-StudioSnapshots`, local search | green | presentation | yes |
 | Workspaces | `SRWorkspaces`: save, restore, delete | green | contracts `OwnedWindowContracts` | yes |
 | Exclusions | app, folder and site rules | green | contracts `AutomaticCheckpointContracts` | yes |
+| Privacy suggestions | `SRPrivacyExclusions` from names and URLs | green | contracts `PrivacySuggestContracts` (names, hosts, folders ignored, bounded, one entry each) | yes |
 | Recovery Kit | `SRRecoveryKit`, `.srkit` with optional password | green | contracts `CaptureDataProfileContracts` (password-protected kit round trip restores context, notes, pins and exclusions) | yes |
 | Compare snapshots | `Compare-SRSnapshot` | green | contracts `SnapshotComparisonContracts` | yes |
 | Recovery insights | `Get-SRRecoveryInsights`: counts, sites, notes, bytes | unproven | none | no |
@@ -60,7 +61,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-48 rows. Green: 39. Unproven: 8. Missing: 1.
+49 rows. Green: 40. Unproven: 8. Missing: 1.
 
 Missing rows, named:
 
