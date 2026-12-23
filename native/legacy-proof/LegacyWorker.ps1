@@ -39,16 +39,7 @@ try{
     Check (!(Test-Path -LiteralPath 'HKCU:\Software\SessionRecovery')) 26
     $zip=Join-Path $PSScriptRoot 'SessionRecovery-4.0.1-portable.zip'
     $expected=(([string](Get-Content -LiteralPath "$zip.sha256" -Raw)) -split '\s+')[0]
-    Check ($expected -cmatch '^[A-Fa-f0-9]{64}
-    RunOwned (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','CaptureOld.ps1') 'capture' 180000
-    RunOwned -file (Join-Path $PSScriptRoot 'probe\SessionRecovery.LegacyProbe.exe') -arguments @() -name 'import' -limit 120000
-    Stage 'W03 Complete 1'
-} catch {
-    if($_.Exception.Message -cmatch '^W03 Failure [0-9]+$'){Stage $_.Exception.Message}
-    else {Stage ('W03 WorkerUnexpected '+$_.Exception.GetType().Name+' '+$_.InvocationInfo.ScriptLineNumber)}
-    exit 1
-}
- -and (Get-FileHash -LiteralPath $zip).Hash -ieq $expected) 27
+    Check ($expected -cmatch '^[A-Fa-f0-9]{64}$' -and (Get-FileHash -LiteralPath $zip).Hash -ieq $expected) 27
     $env:SR_PORTABLE_ROOT=Join-Path $env:TEMP 'owned portable fixture'
     Check (!(Test-Path -LiteralPath $env:SR_PORTABLE_ROOT)) 28
     Expand-Archive -LiteralPath $zip -DestinationPath $env:SR_PORTABLE_ROOT

@@ -45,8 +45,8 @@ $ps51=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 if($LASTEXITCODE -ne 0){throw 'Old portable launcher build failed'}
 & $ps51 -NoProfile -NonInteractive -File (Join-Path $sourceRoot 'installer\Build-Portable.ps1') -Version '4.0.1'
 if($LASTEXITCODE -ne 0){throw 'Old source portable packaging failed'}
-foreach($name in @('SessionRecovery-4.0.1-portable.zip','SessionRecovery-4.0.1-portable.zip.sha256')){
-    Copy-Item -LiteralPath (Join-Path $sourceRoot "dist\$name") -Destination $root
+foreach($assetName in @('SessionRecovery-4.0.1-portable.zip','SessionRecovery-4.0.1-portable.zip.sha256')){
+    Copy-Item -LiteralPath (Join-Path $sourceRoot "dist\$assetName") -Destination $root
 }
 (Get-FileHash -LiteralPath (Join-Path $sourceRoot 'src\SessionRecovery.psm1')).Hash | Set-Content -LiteralPath (Join-Path $root 'old-module.sha256') -Encoding ascii
 $smoke='native/SessionRecovery.Preview.Smoke'
