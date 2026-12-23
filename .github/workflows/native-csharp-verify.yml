@@ -39,6 +39,67 @@ jobs:
       - name: Installer contracts
         run: python3 -m unittest discover -s native/installer -v
 
+  surfaces:
+    name: Windows surfaces (tray, themes, shortcut, sign-in)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      # Same reason as the other Windows job: the repository gate restores in locked
+      # mode, so it runs before any publish that evaluates the lock files for win-x64.
+      - name: Repository Windows desktop gate
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+      - name: Publish the fixture and the desktop-test Studio
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          dotnet publish native/SessionRecovery.Preview.Smoke -c Release -r win-x64 -o $out
+          # The desktop-test build is the only build that carries the tray, the palette
+          # list, the shortcut and the sign-in switch.
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true `
+            -p:SessionRecoveryDesktopTest=true -o "$out\studio"
+          if (-not (Test-Path "$out\studio\SessionRecovery.DesktopTest.exe")) { throw 'The desktop-test Studio did not publish.' }
+          # Start at sign-in refuses to register any copy that is not the installed one,
+          # so the fixture runs the app from the folder the installer uses.
+          $installed = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3'
+          New-Item -ItemType Directory -Path $installed -Force | Out-Null
+          Copy-Item -Path "$out\studio\*" -Destination $installed -Recurse -Force
+          "installed=$installed" >> $env:GITHUB_STEP_SUMMARY
+      - name: Run the surface fixture
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
+          if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
+      - name: Screenshot whatever the Studio left open
+        if: always()
+        shell: pwsh
+        run: |
+          $shots = "$env:RUNNER_TEMP\surface-shots"
+          New-Item -ItemType Directory -Path $shots -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$shots\surface-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose(); $bitmap.Dispose()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surface-windows-screens
+          path: ${{ runner.temp }}/surface-shots
+          if-no-files-found: warn
+
   windows:
     name: Windows build, desktop and screenshots
     runs-on: windows-2025
