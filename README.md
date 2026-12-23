@@ -7,8 +7,8 @@
 **Reopen the apps, Explorer folders and browser tabs that were open before a crash, power cut or unexpected restart.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
-![PowerShell 5.1](https://img.shields.io/badge/PowerShell-5.1-5391FE?logo=powershell&logoColor=white)
-![Version](https://img.shields.io/badge/version-4.0.1-8B5CF6)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![Version](https://img.shields.io/badge/version-5.0.0-8B5CF6)
 ![Local only](https://img.shields.io/badge/privacy-100%25%20local-22C55E)
 
 [Website](https://bilalmesk.github.io/session-recovery/) · [Install](#-install) · [Restore](#-restore) · [Configure](#%EF%B8%8F-configure) · [Troubleshoot](#-troubleshooting) · [Uninstall](#-uninstall)
@@ -16,6 +16,9 @@
 </div>
 
 ---
+
+> [!NOTE]
+> The current release is **Session Recovery Studio 5.0.0**, the native C# app in [`native/`](native/README.md): one per-user `Setup.exe` that installs the Studio, the tray and background protection, in nine languages. The 4.0.1 sections below still describe the PowerShell product (`src/`), including its MSI and `Install-SessionRecovery.ps1`. Where the two differ, the native app is the one to install.
 
 Session Recovery snapshots your desktop every few minutes and offers to restore it after an unexpected shutdown. It ships with a native **Studio** app, needs no extra modules or browser extension, and sends no telemetry.
 

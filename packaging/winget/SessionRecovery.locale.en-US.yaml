@@ -1,11 +1,12 @@
 ﻿# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
 PackageIdentifier: Bilalmesk.SessionRecovery
-PackageVersion: 4.0.1
-PackageName: Session Recovery
+PackageVersion: 5.0.0
+PackageName: Session Recovery Studio
 Publisher: Bilalmesk
 License: MIT
 LicenseUrl: https://github.com/Bilalmesk/session-recovery/blob/main/LICENSE
 ShortDescription: Reopen the apps, folders and browser tabs that were open before a crash.
+Description: A native Windows app that saves the desktop every few minutes and reopens the apps, Explorer folders and browser tabs after a crash, power cut or unexpected restart. Everything stays on the PC.
 PackageUrl: https://github.com/Bilalmesk/session-recovery
 Tags:
   - backup

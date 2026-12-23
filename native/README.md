@@ -1,57 +1,60 @@
-# Session Recovery · isolated native preview
+# Session Recovery Studio · native Windows app
 
-This is a source-only checkpoint of the Windows rewrite. It is not a replacement
-for the installed utility. It contains a .NET 10 reader, a non-executing review
-of snapshot metadata, a WinUI 3 timeline that reads **only bundled examples**,
-and synthetic checks. No installer, capture engine or restore executor is wired
-to this preview. Do not point any sample directory at an active data home.
+The native product, written in C# on .NET 10 with WinUI 3. It is what ships as
+**Session Recovery Studio 5.0.0** (released 19 December 2026 as `Setup.exe`) and
+what 5.1 to 5.3 have been built on top of. The PowerShell 4.x product lives in
+`src/` and `installer/` and is kept as the previous version.
 
-## Verification
+This folder is a working application, not a preview:
 
-In a fresh local checkout or extracted checkpoint folder, install a .NET 10 SDK
-(tested with 10.0.405) and PowerShell 7.4 or later. Restore uses committed NuGet
-lockfiles. From the folder **above** `native` run one of the following:
-
-| Mode | Command | What it establishes |
+| Part | Project | What it does |
 | --- | --- | --- |
-| Portable | `pwsh -NoProfile -File native/Verify-Preview.ps1` | Synthetic reader, review, pause and timeline checks. A real current-user DPAPI round-trip runs only on Windows. |
-| Windows build | `pwsh -NoProfile -File native/Verify-Preview.ps1 -Mode WindowsBuild` | Also builds and publishes the unpackaged preview and the test harness into a fresh temporary directory. Does not run UI Automation. |
-| Windows desktop | `pwsh -NoProfile -File native/Verify-Preview.ps1 -Mode WindowsDesktop` | Also drives the English and Arabic sample timeline using UI Automation and verifies the sample files remain unchanged. |
+| Contracts and tests | `SessionRecovery.Contracts` | Portable checks over the reader, store, restore plan, receipts, browser readers and preferences. Runs on Linux and Windows. |
+| Engine | `SessionRecovery.Core` | Snapshot reader (SRDP1, DPAPI, gzip), protected capture store, window and Explorer capture, Chromium and Firefox session readers, approved restore with a receipt journal, automatic checkpoints, Recovery Kit transfer, comparison, drill, insights, preferences. |
+| Presentation logic | `SessionRecovery.Presentation` | The view-independent rules the Studio binds to, with its own checks in `SessionRecovery.Presentation.Tests`. |
+| App | `SessionRecovery.Preview` | The WinUI 3 Studio and tray: Dashboard, Snapshots, Workspaces, Exclusions, Recovery Kit, Settings, Diagnostics, About, Automatic protection and Restore, in nine languages. |
+| Windows harness | `SessionRecovery.Preview.Smoke` | UI Automation harness that drives the real window: review, capture, restore, layout and benchmark modes. |
+| Installer | `installer/` | Inno Setup scripts, staging and the installer wiring tests. |
 
-On Windows use a disposable x64 Windows VM with the Windows SDK, WinUI
-development tools, .NET 10 Desktop Runtime and VC++ x64 runtime. The desktop
-gate requires an interactive session; CI without one should use WindowsBuild
-and mark UI validation as pending. The scripts do not publish to a service,
-build or run an MSI, register a tray, install updates, or use the old app's data.
-The temporary desktop build is left for inspection.
+The folder name `SessionRecovery.Preview` and the assembly names are historical.
+The product name, the installer and the release are Session Recovery Studio.
 
-The Windows shell includes a synthetic Timeline → Preview → Restore review
-flow that shows read-only metadata and sample pause state. It cannot execute
-a restore. Only English and Arabic are wired in this preview. The settings
-summary and [v2 envelope experiment](SessionRecovery.Core/EnvelopeV2.md)
-are tested separately and do not change the installed app or open live data.
-Full behavior, nine-language coverage, accessibility, high-DPI rendering,
-actual Windows performance and rollback remain release gates. See
-[the core contracts](SessionRecovery.Core/README.md) and
-[the Windows test plan](SessionRecovery.Preview/README.md).
+## What is verified where
 
-## Draft pull request checks
+Portable checks run anywhere with the .NET 10 SDK (tested with 10.0.405):
 
-The dedicated preview workflow builds the exact head of the same-repository
-validation branch on disposable hosted Linux and Windows runners. It runs the
-portable contracts, Windows build/DPAPI mode, and a separate Windows Desktop
-job for the synthetic standalone preview. The desktop job fails if its runner
-does not have an interactive desktop; a green build does not count as a
-desktop pass. A separate, dependent fixture job compiles Setup from the
-same verified app source and installs and removes only the synthetic preview
-in its own disposable hosted profile. No job uses signing secrets, uploads
-binaries, touches a user's installation, or releases anything. The explicitly
-authorized documentation capture changes opt in on their first automatic
-synchronization only, retaining exactly three synthetic app-surface PNGs and
-the source revision. Ordinary builds and reruns do not capture or upload images.
-The existing product's normal repository checks and release process are unchanged.
+```text
+dotnet run --project native/SessionRecovery.Contracts -c Release
+dotnet run --project native/SessionRecovery.Presentation.Tests -c Release
+python -m unittest discover -s native/installer
+```
 
-Repeat the desktop gate on an isolated interactive Windows test VM for further
-theme, scaling and hardware checks. Even a green hosted desktop smoke does not
-verify installed-app migrations, existing sessions, rollback, screen-reader
-behavior, high-DPI scaling, or Windows performance.
+`native/Verify-Preview.ps1` adds the Windows modes: `Portable` for the
+synthetic checks, `WindowsBuild` to build and publish the unpackaged app and
+harness into a fresh temporary folder, and `WindowsDesktop` to drive the real
+window with UI Automation. The desktop gate needs an interactive session; a
+green build is not a desktop pass.
+
+Hosted runners prove the build, the contracts, DPAPI, the synthetic desktop
+flow, an installed capture-and-restore lab with disposable fixtures, and the
+installer compile. They do not prove installed upgrades over a real 4.x
+installation, rollback, screen-reader behaviour, high-DPI rendering on unusual
+monitors, or Windows performance on a specific machine. Those stay release
+gates and belong on a disposable Windows VM, never on a working profile.
+
+## Moving from Session Recovery 4.x
+
+The native app keeps its own capture profile, so it does not read the 4.x data
+home by itself. `LegacyImport` reads that folder when asked, copies verified
+snapshots with their original capture times, and marks them imported. It only
+reads: nothing in the 4.x folder is renamed, rewritten, deleted or quarantined,
+and a second import copies nothing. Diagnostics offers the import when a 4.x
+home is present.
+
+## Related documents
+
+- [Studio 5.3](Studio-5.3.md) — the feature comparison with 4.0.1 and the recovery checks
+- [Studio 5.2](Studio-5.2.md), [Studio 5](Studio-5.md) — earlier delivered slices
+- [Core contracts](SessionRecovery.Core/README.md) — what the reader and store promise
+- [Windows test plan](SessionRecovery.Preview/README.md)
+- [Studio rewrite coverage](Studio-Rewrite-Coverage.md) — parity and delivery order
