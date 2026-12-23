@@ -78,6 +78,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $out = "$env:RUNNER_TEMP\surface"
           $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          $env:SR_SURFACE_KEEP_OPEN = '1'
           & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
       - name: Screenshot whatever the Studio left open
@@ -93,6 +94,7 @@ jobs:
           $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bitmap.Save("$shots\surface-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose(); $bitmap.Dispose()
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:

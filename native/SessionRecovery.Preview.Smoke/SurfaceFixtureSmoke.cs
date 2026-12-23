@@ -192,8 +192,14 @@ internal static class SurfaceFixtureSmoke
         }
         finally
         {
-            try { if (!process.HasExited) process.CloseMainWindow(); } catch (InvalidOperationException) { }
-            if (!process.WaitForExit(15000)) { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }
+            // The job that takes the pictures leaves the Studio open on purpose, so the
+            // artifact shows the window this fixture just drove rather than a blank desktop.
+            if (Environment.GetEnvironmentVariable("SR_SURFACE_KEEP_OPEN") != "1")
+            {
+                try { if (!process.HasExited) process.CloseMainWindow(); } catch (InvalidOperationException) { }
+                if (!process.WaitForExit(15000)) { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }
+            }
+            else Console.WriteLine("Leaving the Studio open for the screenshot.");
         }
     }
 
