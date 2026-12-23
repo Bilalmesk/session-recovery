@@ -212,6 +212,7 @@ try
     BrowserOwnedPublisherContracts.Run(root, Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);
     await LegacyImportContracts.RunAsync(root, Check);
+    DesktopSurfaceContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }

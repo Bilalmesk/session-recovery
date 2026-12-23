@@ -26,8 +26,8 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Firefox-family tabs | Firefox, Waterfox, Librewolf | green | contracts `FirefoxSessionContracts` | yes |
 | Tab dedupe and URL redaction | `SRUrlRedaction`, `deduplicateTabs` | green | contracts `ChromiumSessionContracts` | yes |
 | Browser tab review | choose which tabs reopen | green | contracts `BrowserTabReviewContracts` | yes |
-| Open documents | `SRSublimeDocuments`: reopen files in Notepad++ and Sublime | unproven | none (only that documents never leak into metadata) | no |
-| VLC resume | `SRVlcRecentMedia`, `SRVlcResumeMode` | unproven | none | no |
+| Open documents | `SRSublimeDocuments`: reopen files in Notepad++ and Sublime | green | contracts `DesktopSurfaceContracts` (documents, editors, VLC media and terminal entries) | yes |
+| VLC resume | `SRVlcRecentMedia`, `SRVlcResumeMode` | green | contracts `DesktopSurfaceContracts` (playing, paused, new session, capped) | yes |
 | Terminal tabs | `SRTerminalCommandLines`, `SRTerminalCaptureStatus` | unproven | none | no |
 | Selective restore with wildcards | `Expand-RSPatternList`, include/exclude by app, folder, site | green | contracts `PreviewContracts` | yes |
 | Approved restore with per-item outcomes | `Restore-SRSession`, per-target result | green | contracts `ApprovedRestoreContracts` | yes |
@@ -61,12 +61,12 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 34. Unproven: 14. Missing: 1.
+49 rows. Green: 36. Unproven: 12. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Retention with tiers, Storage health and quarantine, Open documents, VLC resume, Terminal tabs, Recovery score, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Retention with tiers, Storage health and quarantine, Terminal tabs, Recovery score, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right.
