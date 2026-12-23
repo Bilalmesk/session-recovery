@@ -22,19 +22,33 @@ public sealed partial class TimelineWindow
     private void ConfigureDesktopNavigation()
     {
         BrandLabel.Text="Session Recovery";
+        // The pane was taking the system theme's own background while the rest of the
+        // window is Studio dark, which left the rail pale in a light session and the
+        // icons reading as disabled. The rail and its ink now come from one pair.
+        var rail=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioRail"];
+        var onRail=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"];
+        Destinations.Background=rail;
+        // The pane toggle and the item states read these; without them a light session
+        // would draw its own dark glyph on the dark rail.
+        foreach(var key in new[]{"NavigationViewButtonForeground","NavigationViewButtonForegroundPointerOver",
+            "NavigationViewButtonForegroundPressed","NavigationViewItemForeground",
+            "NavigationViewItemForegroundSelected","NavigationViewItemForegroundPointerOver",
+            "NavigationViewItemForegroundPressed"})
+            Destinations.Resources[key]=onRail;
+        BrandLabel.Foreground=onRail;
         Destinations.OpenPaneLength=222;
         Destinations.PaneDisplayMode=NavigationViewPaneDisplayMode.Auto;
         CaptureDestination.Content=Local("Dashboard","لوحة التحكم");
         AutomationProperties.SetName(CaptureDestination,(string)CaptureDestination.Content);
         ToolTipService.SetToolTip(CaptureDestination,CaptureDestination.Content);
-        CaptureDestination.Icon=new FontIcon {Glyph="\uE80F", Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"]};
-        CaptureDestination.Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"];
+        CaptureDestination.Icon=new FontIcon {Glyph="\uE80F", Foreground=onRail};
+        CaptureDestination.Foreground=onRail;
         CaptureDestination.Tag="Dashboard";
         void Add(string key,string en,string ar,string icon)
         {
             var item=new NavigationViewItem {Content=Local(en,ar),Tag=key,
-                Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"],
-                Icon=new FontIcon {Glyph=icon, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"]},
+                Foreground=onRail,
+                Icon=new FontIcon {Glyph=icon, Foreground=onRail},
                 SelectsOnInvoked=key != "Restore"};
             AutomationProperties.SetAutomationId(item,"DesktopNav"+key);
             Destinations.MenuItems.Add(item);

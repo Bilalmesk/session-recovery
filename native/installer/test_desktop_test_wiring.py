@@ -48,7 +48,12 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("ArrangeOverride", wrap)
         self.assertIn("Visibility.Collapsed", wrap)
         navigation = text(APP, "DesktopNavigation.cs")
-        self.assertGreaterEqual(navigation.count('StudioOnRail'), 4)
+        # The rail and its ink must come from one matched pair, or a light session
+        # draws pale icons on a pale rail.
+        self.assertIn('Application.Current.Resources["StudioRail"]', navigation)
+        self.assertIn('Application.Current.Resources["StudioOnRail"]', navigation)
+        self.assertIn('Destinations.Background=rail', navigation)
+        self.assertGreaterEqual(navigation.count('onRail'), 4)
 
     def test_manual_capture_history_review_and_receipts_follow_one_profile(self):
         entry = text(APP, "TimelineWindow.Capture.cs")
