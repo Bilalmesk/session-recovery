@@ -35,6 +35,12 @@ try{
     $env:DOTNET_ROOT=$env:DOTNET_ROOT_X64=Join-Path $env:ProgramFiles 'dotnet'
     Check (!(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'SessionRecovery'))) 25
     Stage 'W03 StandardUser 1'
+    # Read-only policy evidence. Never change MSI policy or elevate this user.
+    foreach($hive in @('HKLM','HKCU')){
+        $value=Get-ItemPropertyValue -LiteralPath "${hive}:\Software\Policies\Microsoft\Windows\Installer" -Name DisableMSI -ErrorAction SilentlyContinue
+        if($null -eq $value){Stage "W03 ${hive}MSIPolicyAbsent 1"}
+        elseif([string]$value -cmatch '^[0-9]{1,4}$'){Stage "W03 ${hive}MSIPolicy $value"}
+    }
     $msi=Join-Path $PSScriptRoot 'SessionRecovery-4.0.1.msi'
     Check ((Get-FileHash -LiteralPath $msi).Hash -ieq '1bc2e592b83d8ee60450b4d0bdb1db655329f4af60801acc94739c6d892852ae') 26
     # Copy the verified MSI to the disposable user's own temporary folder;

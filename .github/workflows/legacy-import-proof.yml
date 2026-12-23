@@ -7,7 +7,7 @@ permissions:
 jobs:
   legacy-proof:
     if: github.ref == 'refs/heads/dot/session-recovery-legacy-proof'
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
