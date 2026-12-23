@@ -59,6 +59,7 @@ try {
         $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
         $env:GITHUB_ACTIONS='true'
         $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
         & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ }}
         Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'thumbnail installed UI'
         $records=@(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -Filter 'capture-*.srse' -File)

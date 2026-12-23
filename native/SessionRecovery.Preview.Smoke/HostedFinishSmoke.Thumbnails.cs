@@ -54,31 +54,40 @@ internal static partial class HostedFinishSmoke
         string path=MakeDisposableTarget(fixtureName);
         var store=LocalCaptureStore.OpenProfile(CaptureDataProfile.DesktopTest);
         Require(store.List().Count==0,"Expected an empty disposable capture store.");
+        Console.WriteLine("W02 ThumbnailStep 1");
         using var fixture=Process.Start(new ProcessStartInfo(path){UseShellExecute=false}) ?? throw new InvalidOperationException();
         try
         {
             Until(app,"owned colored fixture",()=>{fixture.Refresh();return fixture.MainWindowHandle!=0 && fixture.MainWindowTitle=="Disposable lab window";});
+            Console.WriteLine("W02 ThumbnailStep 2");
             var target=AutomationElement.FromHandle(fixture.MainWindowHandle);
             var transform=(TransformPattern)target.GetCurrentPattern(TransformPattern.Pattern);
             transform.Move(92,110);
             transform.Resize(468,243);
+            if(root.Current.BoundingRectangle.Width<780 && root.TryGetCurrentPattern(WindowPattern.Pattern,out var shellState))
+                ((WindowPattern)shellState).SetWindowVisualState(WindowVisualState.Maximized);
+            Until(app,"capture controls ready",()=>find("LocalCaptureStart") is {Current.IsEnabled:true,Current.IsOffscreen:false});
 
             void TogglePreviews(bool enabled)
             {
+                Console.WriteLine("W02 ThumbnailStep "+(enabled?21:20));
                 click("DesktopProtection");
                 Until(app,"preview preference",()=>find("Thumbnails") is {Current.IsEnabled:true});
+                Console.WriteLine("W02 ThumbnailStep 22");
                 var toggle=(TogglePattern)find("Thumbnails")!.GetCurrentPattern(TogglePattern.Pattern);
                 if((toggle.Current.ToggleState==ToggleState.On)!=enabled) toggle.Toggle();
                 Require((toggle.Current.ToggleState==ToggleState.On)==enabled,"Preview preference did not change.");
                 click("PrimaryButton");
                 Until(app,"preference saved",()=>DesktopPreferenceStore.ForCurrentUser().Read().Protection.Thumbnails==enabled &&
-                    (find("StudioPageTitle") is null or {Current.IsOffscreen:true}));
+                    find("DesktopProtection") is {Current.IsEnabled:true,Current.IsOffscreen:false});
+                Console.WriteLine("W02 ThumbnailStep 23");
             }
             LocalCaptureSummary Capture(bool schedule,string? browserPath=null)
             {
                 var expectedPath=browserPath??path;
                 var name=Path.GetFileName(expectedPath);
                 var previous=store.List().Select(row=>row.Id).ToHashSet();
+                Console.WriteLine("W02 ThumbnailStep 11");
                 click("LocalCaptureStart");
                 void ChooseTarget()
                 {
@@ -98,6 +107,7 @@ internal static partial class HostedFinishSmoke
                 chosen!.Select();
                 }
                 ChooseTarget();
+                Console.WriteLine("W02 ThumbnailStep 12");
                 if(browserPath!=null && find("RetryBrowserTabs") is {Current.IsOffscreen:false,Current.IsEnabled:true})
                 {
                     click("RetryBrowserTabs");
@@ -107,26 +117,44 @@ internal static partial class HostedFinishSmoke
                 var consent=(TogglePattern)find("ScheduleConsent")!.GetCurrentPattern(TogglePattern.Pattern);
                 if((consent.Current.ToggleState==ToggleState.On)!=schedule) consent.Toggle();
                 click("LocalCaptureSave");
+                Console.WriteLine("W02 ThumbnailStep 13");
                 LocalCaptureSummary? saved=null;
                 Until(app,"manual capture saved",()=>{
                     saved=store.List().SingleOrDefault(row=>!previous.Contains(row.Id));
                     return saved is {Apps:1,Folders:0,SourceSha256:not null} &&
-                        find("LocalCaptureStatus")?.Current.Name.Contains("Capture saved") == true;
+                        find("LocalCaptureStart") is {Current.IsEnabled:true,Current.IsOffscreen:false};
                 });
                 var exact=store.Read(saved!.Id,saved.SourceSha256);
                 Require(exact?.Targets.Count==1 && string.Equals(exact.Targets[0].Path,expectedPath,StringComparison.OrdinalIgnoreCase),
                     "Unexpected capture target.");
+                Console.WriteLine("W02 ThumbnailStep 14");
                 return saved;
             }
             void Snapshots()
             {
-                if(find("DesktopPageTitle")?.Current.Name!="Snapshots") click("DesktopShowHistory");
+                Console.WriteLine("W02 ThumbnailStep 31");
+                if(find("DesktopPageTitle")?.Current.Name!="Snapshots")
+                {
+                    // The sidebar is the normal entry; the dashboard shortcut
+                    // is intentionally hidden on smaller windows.
+                    var nav=find("DesktopNavSnapshots");
+                    if(nav is {Current.IsEnabled:true,Current.IsOffscreen:false} &&
+                        nav.TryGetCurrentPattern(InvokePattern.Pattern,out var invoke))
+                        ((InvokePattern)invoke).Invoke();
+                    else if(find("DesktopShowHistory") is {Current.IsEnabled:true,Current.IsOffscreen:false}) click("DesktopShowHistory");
+                    else if(nav is {Current.IsEnabled:true,Current.IsOffscreen:false} &&
+                        nav.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var select))
+                        ((SelectionItemPattern)select).Select();
+                    else throw new InvalidOperationException("No accessible snapshot navigation.");
+                }
                 Until(app,"snapshots visible",()=>find("DesktopPageTitle")?.Current.Name=="Snapshots");
+                Console.WriteLine("W02 ThumbnailStep 32");
             }
             void Select(LocalCaptureSummary capture)
             {
                 Snapshots();
                 var rows=store.List().ToArray();
+                Console.WriteLine("W02 ThumbnailStep 33");
                 var index=Array.FindIndex(rows,row=>row.Id==capture.Id);
                 Require(index>=0 && rows[index].SourceSha256==capture.SourceSha256,"Capture changed.");
                 Until(app,"history rows available",()=>find("LocalCaptureHistory")?.FindAll(TreeScope.Descendants,Condition.TrueCondition)
@@ -136,6 +164,7 @@ internal static partial class HostedFinishSmoke
                 var selection=(SelectionItemPattern)choices[index].GetCurrentPattern(SelectionItemPattern.Pattern);
                 selection.Select();
                 Until(app,"exact history row selected",()=>selection.Current.IsSelected);
+                Console.WriteLine("W02 ThumbnailStep 34");
             }
             AutomationElement? Preview()=>root.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.NameProperty,"Saved window preview"));
@@ -173,8 +202,10 @@ internal static partial class HostedFinishSmoke
                 Require(Preview() is null or {Current.IsOffscreen:true},"Unexpected preview in Studio.");
             }
 
+            Console.WriteLine("W02 ThumbnailStep 10");
             var off=Capture(false);
             Readback(off,0);
+            Console.WriteLine("W02 ThumbnailStep 15");
             TogglePreviews(true);
             Hidden(off); // enabling cannot reveal a preview that was never saved.
             Console.WriteLine("W02 ThumbnailOff 1");
@@ -197,6 +228,7 @@ internal static partial class HostedFinishSmoke
             Exclusion("");
             Console.WriteLine("W02 ThumbnailExcluded 1");
 
+            Console.WriteLine("W02 ThumbnailStep 40");
             var manual=Capture(true);
             Readback(manual,1);
             Visible(manual);
