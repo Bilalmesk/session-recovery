@@ -149,6 +149,59 @@ jobs:
             dist/SessionRecovery-*-portable.zip.sha256
           if-no-files-found: error
 
+  portable-smoke:
+    name: Portable zip runs without installing
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - name: Download the portable artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SessionRecovery-msi
+          path: dist
+
+      - name: Extract to a folder with a space, run once, and look where the snapshot lands
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem dist\SessionRecovery-*-portable.zip | Select-Object -First 1
+          if (-not $zip) { throw 'No portable zip artifact was downloaded.' }
+          # A path with a space, under the temp folder, owned by this standard user.
+          $root = Join-Path $env:RUNNER_TEMP 'portable test'
+          if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $root -Force
+          $exe = Join-Path $root 'SessionRecovery.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw 'The zip does not contain SessionRecovery.exe at its root.' }
+          foreach ($name in 'SessionRecovery.psm1','Save-Session.ps1','Restore-Session.ps1','Studio-SessionRecovery.ps1','Strings.ps1') {
+            if (-not (Test-Path -LiteralPath (Join-Path $root $name))) { throw "The zip is missing $name." }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $root 'PORTABLE.txt'))) { throw 'The zip is missing PORTABLE.txt.' }
+          # The identity of the account proves no elevation was involved.
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = New-Object Security.Principal.WindowsPrincipal $identity
+          if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'The portable run must not be elevated.' }
+
+          $home4 = Join-Path $env:LOCALAPPDATA 'SessionRecovery'
+          $snapshots = Join-Path $home4 'snapshots'
+          if (Test-Path -LiteralPath $snapshots) { Remove-Item -LiteralPath $snapshots -Recurse -Force }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Save-Session.ps1') -Force
+          if ($LASTEXITCODE -ne 0) { throw "Save-Session.ps1 failed with $LASTEXITCODE." }
+          $saved = @(Get-ChildItem -LiteralPath $snapshots -Filter 'session-*.json*' -ErrorAction SilentlyContinue)
+          if ($saved.Count -eq 0) { throw "No snapshot appeared in $snapshots." }
+          "Portable run wrote $($saved[0].Name) into $snapshots" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'portable.txt')
+          "extracted=$root" >> $env:GITHUB_STEP_SUMMARY
+          "snapshot=$($saved[0].FullName)" >> $env:GITHUB_STEP_SUMMARY
+          "elevated=$($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the portable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-smoke
+          path: ${{ runner.temp }}/portable.txt
+          if-no-files-found: warn
+
   ui-audit:
     name: UI layout audit (9 languages)
     runs-on: windows-latest
