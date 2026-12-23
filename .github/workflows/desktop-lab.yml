@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence')
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -94,6 +94,7 @@ jobs:
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
       - name: Verify publisher desktop binaries for installed restore
+        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -114,12 +115,16 @@ jobs:
           Get-ChildItem -LiteralPath $root -File -Recurse -Filter *.exe | ForEach-Object { Write-Host "App fixture $($_.Name) $($_.Length)" }
       - name: Compile once and exercise the same installer as a disposable standard user
         shell: pwsh
+        env:
+          SR_DESKTOP_LAB_BRANCH: ${{ github.head_ref }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tree = git rev-parse 'HEAD^{tree}'
           . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
           $target=Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt'
-          foreach ($browser in 'PublisherApps','Chrome','Brave','Chromium') {
+          $targets=@('PublisherApps','Chrome','Brave','Chromium')
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('StudioThumbnails') }
+          foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
             & (Join-Path $PSHOME 'pwsh.exe') -NonInteractive -NoProfile -File ./native/installer/Invoke-DesktopLab.ps1 -Installer $setup -Digest $receipt.SetupSha256 -Inventory $manifest -InventoryHash $inventorySha
@@ -127,6 +132,17 @@ jobs:
           # A bounded, copyable report about the synthetic job only. No harness or user text.
           if ($receipt.OutputAssemblyVersion -notmatch '^\d+(\.\d+){2,3}$' -or
               $receipt.SetupSha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Unexpected receipt metadata." }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') {
+            @(
+              '### Session Recovery | installed thumbnail evidence'
+              "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
+              "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+              'Verified: disabled/manual/periodic and browser cases, excluded fixture, visible synthetic colors, toggle retention and bounded support report.'
+              'Not run here: window placement, virtual desktops, physical Windows 10, restart and owner recovery.'
+              'Validation only; no installer retained.'
+            ) >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
           @(
             '### Session Recovery | hosted desktop test'
             '~~~text'

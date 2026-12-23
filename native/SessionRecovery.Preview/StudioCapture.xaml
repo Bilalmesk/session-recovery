@@ -110,7 +110,7 @@
             <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="5">
                 <ScrollViewer x:Name="QuickPanel" Grid.RowSpan="2" Grid.Column="1" Width="235" Visibility="Collapsed">
                     <StackPanel Spacing="7" Padding="8,2">
-                        <Button x:Name="ShowHistory" Content="View timeline" HorizontalAlignment="Stretch"/>
+                        <Button x:Name="ShowHistory" AutomationProperties.AutomationId="DesktopShowHistory" Content="View timeline" HorizontalAlignment="Stretch"/>
                         <TextBlock x:Name="StorageValue" TextWrapping="Wrap" FontSize="12" />
                         <TextBlock Text="QUICK ACTIONS" FontSize="11" Margin="0,6,0,0" CharacterSpacing="80"/>
                         <Button x:Name="LatestAction" Content="Restore latest snapshot" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="DashboardRestoreLatest" />
@@ -122,7 +122,7 @@
                 <StackPanel Spacing="5">
                 <TextBlock x:Name="Section" Margin="4,0" Style="{StaticResource StudioLabel}"
                            AutomationProperties.HeadingLevel="Level2" />
-                <StackPanel Orientation="Horizontal" Spacing="8" x:Name="WindowStrip" Visibility="Collapsed"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" x:Name="WindowStrip" AutomationProperties.AutomationId="WindowPreviewStrip" Visibility="Collapsed"/>
                 </StackPanel>
                 <ListView Grid.Row="1" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">

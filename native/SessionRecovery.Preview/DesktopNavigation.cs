@@ -73,6 +73,7 @@ public sealed partial class StudioCapture
         }
         if (!MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || _filter==null || _view==null) return false;
         _inlineSection=key is "Exclusions" or "Kit" or "Settings" or "Diagnostics" or "About" or "Protection" ? key:null;
+        ClearThumbnails();
         switch(key)
         {
             case "Dashboard": case "Snapshots": case "Workspaces":
@@ -80,6 +81,7 @@ public sealed partial class StudioCapture
                 _filter.Text="";
                 _view.SelectedIndex=key=="Workspaces"?2:0;
                 ApplyHistoryFilter();
+                RefreshThumbnails();
                 Status.Text=key=="Workspaces" ? "Choose Save desktop as workspace, select items, then give the capture a name." :
                     "Select a snapshot to review or restore. Nothing opens until you confirm.";
                 UpdateDashboard();
@@ -208,29 +210,52 @@ public sealed partial class StudioCapture
     }
 
     private int _thumbnailRevision;
-    private async void RefreshThumbnails()
+    private void ClearThumbnails()
     {
-        int revision=++_thumbnailRevision;
+        ++_thumbnailRevision;
         WindowStrip.Children.Clear();
         WindowStrip.Visibility=Visibility.Collapsed;
-        if(_section!="Snapshots" || _phase!=Phase.History || _preferences?.Protection.Thumbnails!=true ||
+    }
+
+    private bool ThumbnailViewCurrent => _visiblePage && !_windowToken.IsCancellationRequested &&
+        CurrentSection=="Snapshots" && _pageResult==null && _phase==Phase.History &&
+        _preferences?.Protection.Thumbnails==true;
+
+    private async void RefreshThumbnails()
+    {
+        ClearThumbnails();
+        int revision=_thumbnailRevision;
+        if(!ThumbnailViewCurrent ||
             History.SelectedItem is not CaptureHistoryRow {CanRestore:true,Digest:{ } digest} row) return;
+        byte[][] images=[];
         try
         {
-            var images=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).ReadWindowPreviews(row.Id,digest),_windowToken);
-            if(revision!=_thumbnailRevision || _section!="Snapshots" || _phase!=Phase.History || _windowToken.IsCancellationRequested) return;
+            images=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).ReadWindowPreviews(row.Id,digest),_windowToken);
+            // Neither a late old selection nor a disabled preference can
+            // publish preview bytes into a newer page. Keep the snapshot
+            // immutable: disabling previews hides them, not deletes them.
+            if(revision!=_thumbnailRevision || !ThumbnailViewCurrent ||
+                History.SelectedItem is not CaptureHistoryRow selected ||
+                selected.Id!=row.Id || selected.Digest!=digest) return;
             foreach(var pixels in images)
             {
                 var bitmap=new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(160,90);
                 using(var stream=bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
                 bitmap.Invalidate();
                 var thumb=new Image { Source=bitmap,Width=128,Height=72 };
-                AutomationProperties.SetName(thumb,"Saved window preview");
+                AutomationProperties.SetName(thumb,L("Saved window preview","معاينة النافذة المحفوظة"));
                 WindowStrip.Children.Add(thumb);
             }
             if(images.Length>0) WindowStrip.Visibility=Visibility.Visible;
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { WindowStrip.Visibility=Visibility.Collapsed; }
+        catch(Exception ex) when(ex is not OutOfMemoryException)
+        {
+            if(revision==_thumbnailRevision) ClearThumbnails();
+        }
+        finally
+        {
+            foreach(var pixels in images) System.Security.Cryptography.CryptographicOperations.ZeroMemory(pixels);
+        }
     }
 
     private void SizeDashboard()

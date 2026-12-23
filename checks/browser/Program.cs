@@ -43,7 +43,8 @@ if(channel=="updates")
 }
 Console.WriteLine($"Browser fixture {channel}");
 bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
-bool installed=channel=="installed";
+bool thumbnailOnly=channel=="installed-thumbnails";
+bool installed=channel=="installed" || thumbnailOnly;
 if(installed)
 {
     if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
@@ -175,6 +176,7 @@ if(installed)
 {
     for(int i=0;i<40 && BrowserProfiles.Running(image);i++) await Task.Delay(250);
     if(BrowserProfiles.Running(image)) return 13;
+    if(thumbnailOnly) { File.WriteAllText("closed",""); return 0; }
     // Playwright fulfilled the initial pages. Only a new browser can reach the listener now.
     listener.Server.Listen(8);
     File.WriteAllText("closed","");
