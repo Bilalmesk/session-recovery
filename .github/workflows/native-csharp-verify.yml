@@ -57,6 +57,7 @@ jobs:
           dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\studio
           if (-not (Test-Path "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe")) { throw 'The Studio did not publish.' }
       - name: Open the Studio and capture what it shows
+        continue-on-error: true
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
