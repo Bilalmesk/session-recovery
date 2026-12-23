@@ -13,7 +13,7 @@ function RunOwned([string]$file,[string[]]$arguments,[string]$name,[int]$limit){
     $p=Start-Process @params
     $done=$p.WaitForExit($limit)
     if(!$done){Stop-Process -Id $p.Id -Force}
-    if(Test-Path -LiteralPath $out){Get-Content -LiteralPath $out | ForEach-Object {if($_ -cmatch '^W03 [A-Za-z]+ [0-9]+$' -or $_ -cmatch '^W03 (Unexpected|CaptureUnexpected) [A-Za-z]+$'){Stage $_}}}
+    if(Test-Path -LiteralPath $out){Get-Content -LiteralPath $out | ForEach-Object {if($_ -cmatch '^W03 [A-Za-z]+ [0-9]+$' -or $_ -cmatch '^W03 (Unexpected|CaptureUnexpected) [A-Za-z]+( [0-9]+)?$'){Stage $_}}}
     Check ($done -and $p.ExitCode -eq 0) 30
 }
 try{
