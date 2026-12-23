@@ -131,12 +131,23 @@ jobs:
           # proves the packaged app on a machine where MSI installation is
           # forbidden by policy.
           $refVersion = $env:GITHUB_REF_NAME -replace '^v',''
-          if ($refVersion -match '^\d+\.\d+\.\d+(\.\d+)?$') {
-            & .\installer\Build-Portable.ps1 -Version $refVersion
-          } else {
-            & .\installer\Build-Portable.ps1
+          $zipVersion = '4.0.1'
+          # $LASTEXITCODE belongs to the last native command, not to a PowerShell
+          # script call, so the zip itself is what this step checks.
+          try {
+            if ($refVersion -match '^\d+\.\d+\.\d+(\.\d+)?$') {
+              & .\installer\Build-Portable.ps1 -Version $refVersion
+              $zipVersion = $refVersion
+            } else {
+              & .\installer\Build-Portable.ps1
+            }
+          } catch {
+            Write-Host $_
+            exit 1
           }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $zip = Join-Path 'dist' "SessionRecovery-$zipVersion-portable.zip"
+          if (-not (Test-Path -LiteralPath $zip)) { throw "The portable zip was not built: $zip" }
+          if (-not (Test-Path -LiteralPath "$zip.sha256")) { throw "The portable zip has no checksum: $zip.sha256" }
 
       - name: Upload MSI and portable artifacts
         uses: actions/upload-artifact@v4
