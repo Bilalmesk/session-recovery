@@ -22,12 +22,23 @@ public sealed partial class TimelineWindow
     private void ConfigureDesktopNavigation()
     {
         BrandLabel.Text="Session Recovery";
-        // The pane was taking the system theme's own background while the rest of the
-        // window is Studio dark, which left the rail pale in a light session and the
-        // icons reading as disabled. The rail and its ink now come from one pair.
-        var rail=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioRail"];
-        var onRail=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"];
-        Destinations.Background=rail;
+        // The design wants a dark rail in every theme. A theme-dictionary lookup taken
+        // here followed the session theme rather than the app's, which produced a pale
+        // rail with pale ink in one of the four theme combinations. So the rail carries
+        // its own pair, and only high contrast hands the choice back to Windows.
+        bool highContrast;
+        try { highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast; }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { highContrast=false; }
+        Microsoft.UI.Xaml.Media.Brush onRail;
+        if(highContrast)
+        {
+            onRail=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"];
+        }
+        else
+        {
+            Destinations.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,0x0B,0x11,0x19));
+            onRail=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255,0xF4,0xF5,0xFF));
+        }
         // The pane toggle and the item states read these; without them a light session
         // would draw its own dark glyph on the dark rail.
         foreach(var key in new[]{"NavigationViewButtonForeground","NavigationViewButtonForegroundPointerOver",

@@ -57,3 +57,15 @@ Two features were built twice because the behaviour already existed under anothe
 name (`ArchivePlan` for storage health, `QuarantineUnavailable` for retention). Search
 the codebase for what the old product did, under every name it could have, before
 adding anything.
+
+## The rail follows the design, not the session theme
+
+A theme-dictionary lookup taken while the window is being built follows the session
+theme, not the theme the app has been set to. That produced a pale rail with pale ink in
+one of the four combinations and a dark one in another, so the same build looked right
+and wrong depending on which picture you were shown. Both themes define the rail dark
+(`#0B1119` in Dark, `#1B2752` in Light), so the rail now carries that pair itself and
+only high contrast hands the choice back to Windows.
+
+The four-combination pictures in the `surfaces` job are what caught it: system light and
+dark each with app Light and Dark, with the app theme proved to change the picture.
