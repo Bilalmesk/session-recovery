@@ -5,4 +5,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
+  </ItemGroup>
 </Project>
