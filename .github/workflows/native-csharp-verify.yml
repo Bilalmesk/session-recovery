@@ -102,12 +102,25 @@ jobs:
           }
           # Mean luminance of the app's own content area, so two pictures can be told
           # apart by a number rather than by an impression.
-          function Measure-Content([string]$path) {
+          # The window does not sit in the same place every run, so the rail is measured
+          # against the window rectangle rather than fixed screen coordinates.
+          if (-not ('Win32Rect' -as [type])) {
+            Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public struct Win32Rect{public int Left;public int Top;public int Right;public int Bottom;}public class Win32Window{[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr window,out Win32Rect rect);}'
+          }
+          function Get-StudioRect {
+            $process = Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue |
+              Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if (-not $process) { throw 'No Studio window to measure.' }
+            $rect = New-Object Win32Rect
+            if (-not [Win32Window]::GetWindowRect($process.MainWindowHandle, [ref]$rect)) { throw 'Could not read the Studio window rectangle.' }
+            return $rect
+          }
+          function Measure-Region([string]$path, [int]$x0, [int]$y0, [int]$x1, [int]$y1) {
             $image = [System.Drawing.Bitmap]::FromFile($path)
             try {
               $total = 0.0; $count = 0
-              for ($x = 200; $x -lt 900; $x += 8) {
-                for ($y = 200; $y -lt 560; $y += 8) {
+              for ($x = $x0; $x -lt $x1; $x += 6) {
+                for ($y = $y0; $y -lt $y1; $y += 6) {
                   $c = $image.GetPixel($x, $y)
                   $total += (0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B); $count++
                 }
@@ -128,11 +141,24 @@ jobs:
               & "$out\SessionRecovery.Preview.Smoke.exe" --surface-theme $exe $app
               if ($LASTEXITCODE -ne 0) { throw "Could not set the app theme to $app (exit $LASTEXITCODE)." }
               Start-Sleep -Seconds 20
+              # The pointer is parked on the pane toggle after the fixture's clicks, and
+              # its accessibility tooltip covered the title bar in every picture. Move it
+              # off the window and let the tooltip expire before the capture.
+              [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(1018, 764)
+              Start-Sleep -Seconds 3
               $name = "system-$($system.Name)-app-$app"
               Save-Shot $name
-              $measures[$name] = Measure-Content (Join-Path $shots "surface-$name.png")
-              "PASS picture $name (content luminance $($measures[$name]))" | Write-Host
-              "theme=$name luminance=$($measures[$name])" >> $env:GITHUB_STEP_SUMMARY
+              $file = Join-Path $shots "surface-$name.png"
+              $rect = Get-StudioRect
+              $width = $rect.Right - $rect.Left
+              $height = $rect.Bottom - $rect.Top
+              $measures[$name] = Measure-Region $file ($rect.Left + [int]($width * 0.3)) ($rect.Top + [int]($height * 0.25)) ($rect.Left + [int]($width * 0.92)) ($rect.Top + [int]($height * 0.8))
+              $rail = Measure-Region $file ($rect.Left + 8) ($rect.Top + 80) ($rect.Left + 48) ($rect.Bottom - 60)
+              "PASS picture $name (content luminance $($measures[$name]), rail luminance $rail)" | Write-Host
+              "theme=$name content=$($measures[$name]) rail=$rail" >> $env:GITHUB_STEP_SUMMARY
+              # The design wants a dark rail in every combination, so the rail is a
+              # number the run checks rather than something a reader has to notice.
+              if ($rail -gt 80) { throw "The rail is not dark under $name: luminance $rail." }
             }
           }
           Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
