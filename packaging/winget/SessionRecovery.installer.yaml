@@ -1,26 +1,32 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
-# Winget manifest for Session Recovery Studio 5.0.0, the native app.
-# 5.x ships one per-user Inno Setup installer; the 4.x MSI manifest is in git history.
-# Validate before submitting: wingetcreate validate packaging/winget
+﻿# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# Winget manifest for Session Recovery.
+# Still 4.0.1, the PowerShell MSI: it is the newest version published to winget.
+# Session Recovery Studio 5.x ships one per-user Setup.exe (Inno Setup); its manifest
+# replaces this one after a 5.x release exists, so the version here stays in step with
+# the released asset until then.
+# Submit new versions as a PR to microsoft/winget-pkgs using:
+#   wingetcreate submit --token <GH_TOKEN> --urls <msi-url>,<sha256-url> --version 4.0.1
+# The files below are the fully written-out equivalent manifest.
 PackageIdentifier: Bilalmesk.SessionRecovery
-PackageVersion: 5.0.0
-InstallerType: inno
+PackageVersion: 4.0.1
+InstallerType: wix
 Scope: user
 InstallModes:
   - interactive
   - silent
   - silentWithProgress
 InstallerSwitches:
-  Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-  SilentWithProgress: /SILENT /SUPPRESSMSGBOXES /NORESTART
-UpgradeBehavior: install
+  Silent: /qn /norestart
+  SilentWithProgress: /passive /norestart
+UpgradeBehavior: uninstallPrevious
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Bilalmesk/session-recovery/releases/download/v5.0.0/Setup.exe
-    InstallerSha256: EC73DA818DFBBEF3EB0EA8A88A1E0D1A1E51443644DB4907B0EF083C8580D5F5
+    InstallerUrl: https://github.com/Bilalmesk/session-recovery/releases/download/v4.0.1/SessionRecovery-4.0.1.msi
+    InstallerSha256: 1BC2E592B83D8EE60450B4D0BDB1DB655329F4AF60801ACC94739C6D892852AE
     AppsAndFeaturesEntries:
-      - DisplayName: Session Recovery Studio
-        DisplayVersion: 5.0.0
-        Publisher: Bilal Meskine
+      - DisplayName: Session Recovery
+        DisplayVersion: 4.0.1
+        Publisher: Bilalmesk
+        ProductCode: '{6FB7424F-1E9A-4812-9B71-1E0755C2B58C}'
 ManifestType: installer
 ManifestVersion: 1.12.0

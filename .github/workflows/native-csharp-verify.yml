@@ -50,6 +50,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.405'
+      # The repository gate restores from the committed lock files in locked mode, so it
+      # runs before any publish that would evaluate those lock files for win-x64.
+      - name: Repository Windows desktop gate
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
       - name: Publish the Studio for this runner
         shell: pwsh
         run: |
@@ -73,15 +78,12 @@ jobs:
           $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bitmap.Save("$shots\studio-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose(); $bitmap.Dispose()
-          $windows = Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
+          $window = Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
             Select-Object Id, ProcessName, MainWindowTitle, Responding
-          $windows | Format-List | Out-String | Write-Output
+          $window | Format-List | Out-String | Write-Output
           if (-not $process.HasExited) { $process.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 5 }
           if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-          "window=$($windows.MainWindowTitle)" >> $env:GITHUB_STEP_SUMMARY
-      - name: Repository Windows desktop gate
-        shell: pwsh
-        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+          "window=$($window.MainWindowTitle)" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
