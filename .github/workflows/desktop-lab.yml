@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence')
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

@@ -266,7 +266,9 @@ internal static class WindowsApprovedRestore
     {
         private nint candidate;
         private long firstSeen;
-        public int LayoutStatus { get; private set; }
+        public int LayoutStatus { get; private set; } = saved is null ? 0 : 6;
+        public DesktopPlacementStatus DesktopStatus { get; private set; } =
+            saved?.Desktop is null ? DesktopPlacementStatus.NotRequested : DesktopPlacementStatus.Unverified;
         public bool HasWindow()
         {
             // The first visible HWND can be a startup window. Each observation
@@ -285,11 +287,14 @@ internal static class WindowsApprovedRestore
                 return false;
             }
             if (Stopwatch.GetElapsedTime(firstSeen)<TimeSpan.FromMilliseconds(750)) return false;
-            LayoutStatus=WindowRecovery.Apply(process,saved);
+            LayoutStatus=WindowRecovery.Apply(process,saved,out var desktopStatus);
+            DesktopStatus=desktopStatus;
             if (LayoutStatus==7 || !WindowsLocalCapture.HasRequestedWindow(process,expected) ||
                 process.MainWindowHandle!=candidate)
             {
                 candidate=0;
+                LayoutStatus=7;
+                if(saved.Desktop.HasValue) DesktopStatus=DesktopPlacementStatus.Unverified;
                 return false;
             }
             return true;

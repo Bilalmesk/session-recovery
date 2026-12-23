@@ -26,15 +26,21 @@ internal static class VirtualDesktop
         catch(Exception ex) when(ex is not OutOfMemoryException) {return null;}
     }
 
-    internal static void TryPlace(nint window,Guid desktop)
+    internal static DesktopPlacementStatus TryPlace(nint window,Guid desktop)
     {
         try
         {
-            if(desktop==Guid.Empty || !DesktopPreferenceStore.ForCurrentUser().Read().Protection.VirtualDesktops) return;
+            if(desktop==Guid.Empty || !DesktopPreferenceStore.ForCurrentUser().Read().Protection.VirtualDesktops) return DesktopPlacementStatus.Unavailable;
             var manager=(IManager)new Manager();
-            if(manager.GetWindowDesktopId(window,out var current)==0 && current!=desktop)
-                _=manager.MoveWindowToDesktop(window,ref desktop);
+            if(manager.GetWindowDesktopId(window,out var current)!=0 || current==Guid.Empty)
+                return DesktopPlacementStatus.Unavailable;
+            if(current==desktop) return DesktopPlacementStatus.Verified;
+            // The COM call acknowledges a request, not where the window ended.
+            var destination=desktop;
+            if(manager.MoveWindowToDesktop(window,ref destination)!=0) return DesktopPlacementStatus.Unverified;
+            return manager.GetWindowDesktopId(window,out var observed)==0 && observed==desktop
+                ? DesktopPlacementStatus.Verified : DesktopPlacementStatus.Unverified;
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { return DesktopPlacementStatus.Unavailable; }
     }
 }
