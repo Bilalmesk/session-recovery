@@ -35,7 +35,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Pre-restore undo checkpoint | `SRRestoreCheckpoint`, `SRUndoLastRestore` | green | contracts `RestoreReceiptContracts` | yes |
 | Restore history | `SRRestoreHistory` rows with outcome | green | contracts `RestoreReceiptContracts` | yes |
 | Recovery drill | `Invoke-SRRecoveryDrill`, no-launch availability check | green | contracts `DryRestoreContracts` | yes |
-| Recovery score | `Get-SRRecoveryScore`, 0-100 with findings | unproven | none | no |
+| Recovery score | `Get-SRRecoveryScore`, 0-100 with findings | green | contracts `RecoveryScoreContracts` (each deduction, the boundary, the floor, the order) | yes |
 | Unsaved-work radar | `SRTitleUnsavedWork`, marker detection and priority | green | contracts `PreviewContracts` | yes |
 | Snapshot timeline and search | `Layout-StudioSnapshots`, local search | green | presentation | yes |
 | Workspaces | `SRWorkspaces`: save, restore, delete | green | contracts `OwnedWindowContracts` | yes |
@@ -61,13 +61,13 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 38. Unproven: 10. Missing: 1.
+49 rows. Green: 39. Unproven: 9. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Recovery score, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 
@@ -78,9 +78,8 @@ These are implemented and used, but a unit test cannot reach them from a Linux r
 | Row | Why a contract test cannot prove it | How it is proved |
 | --- | --- | --- |
 | Storage health and quarantine | Moves real files in a real profile behind the preference store and the writer lease; a synthetic test would have to fake the whole profile. | The installed run's quarantine step, driven by UI Automation in the desktop lab. |
-| Recovery score | `Overview` requires the Studio profile, the current user's preferences and the Windows event log in one pass. | The installed run. Next refactor: extract the scoring inputs into a pure function so the arithmetic can be proved on every runner. |
 | Privacy suggestions | Reads the browsers actually installed and registered on the machine. | The installed run; the rules it applies (exclusions, site-only storage) are already covered by contracts. |
-| Recovery insights | Same inputs as the score. | The installed run, with the counts compared by hand against the snapshot list. |
+| Recovery insights | The counts come from a real profile; the score built from them is now covered by contracts. | The installed run, with the counts compared by hand against the snapshot list. |
 | Event timeline | Reads the Windows event log for restart and power-loss records. | The installed run; `RecoveryEvent.LastLocalBefore`, the pure selection it feeds, is covered by contracts. |
 | Fourteen themes | Visual. | Pictures from the desktop gate, and the before-and-after set from the design pass. |
 | Tray | Windows shell surface with no headless equivalent. | UI Automation in the smoke harness on the installed build. |
