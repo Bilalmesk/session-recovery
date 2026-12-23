@@ -195,10 +195,21 @@ jobs:
             if (-not (Test-Path -LiteralPath (Join-Path $root $name))) { throw "The zip is missing $name." }
           }
           if (-not (Test-Path -LiteralPath (Join-Path $root 'PORTABLE.txt'))) { throw 'The zip is missing PORTABLE.txt.' }
-          # The identity of the account proves no elevation was involved.
-          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-          $principal = New-Object Security.Principal.WindowsPrincipal $identity
-          if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'The portable run must not be elevated.' }
+          # A hosted Windows runner signs in as an administrator, so membership in
+          # that group proves nothing either way. Two things can be checked: the
+          # launcher asks Windows for no elevation at all, and the run writes nothing
+          # outside the user's own profile.
+          if (-not (Select-String -LiteralPath 'src\SessionRecoveryLauncher.manifest' `
+                -Pattern 'requestedExecutionLevel level="asInvoker"' -Quiet)) {
+            throw 'The launcher manifest no longer requests asInvoker, so Windows could prompt for elevation.'
+          }
+          $outside = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData) |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+          $beforeOutside = @{}
+          foreach ($folder in $outside) {
+            $beforeOutside[$folder] = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty Name)
+          }
 
           $home4 = Join-Path $env:LOCALAPPDATA 'SessionRecovery'
           $snapshots = Join-Path $home4 'snapshots'
@@ -210,7 +221,13 @@ jobs:
           "Portable run wrote $($saved[0].Name) into $snapshots" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'portable.txt')
           "extracted=$root" >> $env:GITHUB_STEP_SUMMARY
           "snapshot=$($saved[0].FullName)" >> $env:GITHUB_STEP_SUMMARY
-          "elevated=$($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))" >> $env:GITHUB_STEP_SUMMARY
+          foreach ($folder in $outside) {
+            $now = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+            $added = @($now | Where-Object { $beforeOutside[$folder] -notcontains $_ })
+            if ($added.Count -ne 0) { throw "The portable run wrote outside the profile: $folder -> $($added -join ', ')" }
+          }
+          "launcher=asInvoker, no prompt" >> $env:GITHUB_STEP_SUMMARY
+          "wrote outside profile=false" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload the portable evidence
         if: always()
