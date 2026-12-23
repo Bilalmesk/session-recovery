@@ -27,11 +27,14 @@ public sealed partial class TimelineWindow
         CaptureDestination.Content=Local("Dashboard","لوحة التحكم");
         AutomationProperties.SetName(CaptureDestination,(string)CaptureDestination.Content);
         ToolTipService.SetToolTip(CaptureDestination,CaptureDestination.Content);
-        CaptureDestination.Icon=new FontIcon {Glyph="\uE80F"};
+        CaptureDestination.Icon=new FontIcon {Glyph="\uE80F", Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"]};
+        CaptureDestination.Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"];
         CaptureDestination.Tag="Dashboard";
         void Add(string key,string en,string ar,string icon)
         {
-            var item=new NavigationViewItem {Content=Local(en,ar),Tag=key,Icon=new FontIcon {Glyph=icon},
+            var item=new NavigationViewItem {Content=Local(en,ar),Tag=key,
+                Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"],
+                Icon=new FontIcon {Glyph=icon, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnRail"]},
                 SelectsOnInvoked=key != "Restore"};
             AutomationProperties.SetAutomationId(item,"DesktopNav"+key);
             Destinations.MenuItems.Add(item);

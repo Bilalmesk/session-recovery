@@ -37,6 +37,19 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("!DesktopTestBuild.Active &&", text(APP, "TimelineWindow.SelectedFile.cs"))
         self.assertIn("DesktopTestEntry.AcceptsArguments", text(APP, "App.xaml.cs"))
 
+    def test_action_row_wraps_and_the_rail_keeps_body_contrast(self):
+        # The action row reaches the pane edge at 1024 wide. It must wrap rather than
+        # scroll a button out of sight, and the rail icons must not read as disabled.
+        protection = text(APP, "StudioCapture.Protection.cs")
+        self.assertIn("new WrapRow", protection)
+        self.assertNotIn("ScrollViewer { Content=_utilities", protection)
+        wrap = text(APP, "StudioCapture.Wrap.cs")
+        self.assertIn("MeasureOverride", wrap)
+        self.assertIn("ArrangeOverride", wrap)
+        self.assertIn("Visibility.Collapsed", wrap)
+        navigation = text(APP, "DesktopNavigation.cs")
+        self.assertGreaterEqual(navigation.count('StudioOnRail'), 4)
+
     def test_manual_capture_history_review_and_receipts_follow_one_profile(self):
         entry = text(APP, "TimelineWindow.Capture.cs")
         page = text(APP, "StudioCapture.xaml.cs")
