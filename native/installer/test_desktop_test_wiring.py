@@ -55,5 +55,21 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("new RestoreRequestJournal(paths.RestoreRequests)", approved)
 
 
+    def test_isolated_parity_scenarios_require_independent_launches_and_evidence(self):
+        supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
+        self.assertIn("if($scenario -cin @('StudioLayout','StudioThumbnails'))", supervisor)
+        self.assertIn("$started.Count -ne 1 -or $expectedIds.Count -ne 1", supervisor)
+        self.assertIn("$trace.ParentProcessID -ne $worker.Id", supervisor)
+        self.assertIn("$fixtureStarts.Count -ne $fixtureExpected", supervisor)
+        self.assertIn("$stages -cnotcontains $stage", supervisor)
+        self.assertIn("W02 LayoutFittedMaximized 1", supervisor)
+        for proof in ["ThumbnailOff", "ThumbnailExcluded", "ThumbnailManualColors",
+                      "ThumbnailPeriodic", "ThumbnailToggleRetention",
+                      "ThumbnailReportPrivacy", "ThumbnailBrowser"]:
+            self.assertIn(f"W02 {proof} 1", supervisor)
+        # The full existing lifecycle still independently requires its three launches.
+        self.assertIn("$started.Count -ne 3 -or $expectedIds.Count -ne 3", supervisor)
+
+
 if __name__ == "__main__":
     unittest.main()
