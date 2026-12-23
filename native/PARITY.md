@@ -14,7 +14,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Logon and event snapshots | `SREventSnapshotRequest`, logon task | green | contracts `AutomaticCheckpointContracts` | yes |
 | Snapshot verification | `SRSnapshotVerification`: SHA-256, structure, read-back | green | contracts `EnvelopeContracts` | yes |
 | Pause visibility | `SRSnapshotPause`, `Get-RSPausedNote` | green | contracts `PreviewContracts` | yes |
-| Retention with tiers | `SRTieredRetention`: keep N recent, keep days, hourly and daily tiers, never reclaim a pinned capture | **missing** | none: the settings are read, never enforced, so a full profile stops capturing instead of reclaiming | no |
+| Retention with tiers | `SRTieredRetention`: keep N recent, keep days, hourly and daily tiers, never reclaim a pinned capture | green | contracts `CaptureDataProfileContracts` (retention is opt-in and preserves recent, annotated and undo records) | yes |
 | Pinning a snapshot | `SRSnapshotPinned`, pin forever, never reclaimed | green | contracts `CaptureDataProfileContracts` (kit round trip restores pins) | yes |
 | Snapshot notes | `SRSnapshotNote`, searchable note per snapshot | green | contracts `CaptureDataProfileContracts` (kit round trip restores notes), `SettingsContracts` (retention and pin/note summary) | yes |
 | Storage health and quarantine | `Get-SRStorageHealth`, cleanup of unreadable and orphaned files | unproven | none | no |
@@ -61,13 +61,12 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 36. Unproven: 11. Missing: 2.
+49 rows. Green: 37. Unproven: 11. Missing: 1.
 
 Missing rows, named:
 
-1. **Retention with tiers**
-2. **Winget entry**
+1. **Winget entry**
 
 Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Terminal tabs, Recovery score, Privacy suggestions, Recovery insights, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in, Updates.
 
-A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right. A row marked missing is one whose settings may exist while the behaviour does not.
+A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.

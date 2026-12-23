@@ -213,7 +213,6 @@ try
     await ApprovedRestoreContracts.RunAsync(root, Check);
     await LegacyImportContracts.RunAsync(root, Check);
     DesktopSurfaceContracts.Run(Check);
-    RetentionContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
