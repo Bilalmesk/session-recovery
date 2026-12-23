@@ -97,9 +97,23 @@ internal static class LegacyImportContracts
             "an imported browser keeps its saved tabs");
         check(snapshot.Targets.Any(t => t.Kind == LocalCaptureTargetKind.Folder), "an imported Explorer folder stays a folder");
 
+        // A second import must be a no-op in every sense a person could check: same count,
+        // same ids, and not one byte written into the app's own profile.
+        var profile = Path.Combine(scratch, "legacy-store");
+        string Inventory() => string.Join("\n", Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => Path.GetRelativePath(profile, path) + " " + new FileInfo(path).Length + " " +
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))) + " " + File.GetLastWriteTimeUtc(path).Ticks));
+        var beforeSecond = Inventory();
+        var idsBefore = store.List().Select(row => row.Id).OrderBy(id => id).ToArray();
         var again = await LegacyImport.ImportAsync(store, legacy);
-        check(again.Imported == 0 && again.AlreadyPresent == 2 && store.List().Count == 2,
-            "importing twice does not copy the same snapshot again");
+        var idsAfter = store.List().Select(row => row.Id).OrderBy(id => id).ToArray();
+        check(again.Imported == 0 && again.AlreadyPresent == 2 && store.List().Count == listed.Count,
+            "a second import imports nothing and keeps the snapshot count");
+        check(idsAfter.SequenceEqual(idsBefore), "a second import keeps exactly the same capture ids");
+        check(Inventory() == beforeSecond, "a second import writes nothing into the app profile");
+        check(again.Summary.Contains("0 imported", StringComparison.Ordinal),
+            "a second import says in its summary that it imported nothing");
 
         foreach (var (path, state) in before)
             check(File.Exists(path) && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))) == state.Hash &&
