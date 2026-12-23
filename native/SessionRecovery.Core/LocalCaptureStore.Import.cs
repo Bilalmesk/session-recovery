@@ -17,10 +17,4 @@ public sealed partial class LocalCaptureStore
             throw new NotSupportedException("This legacy snapshot has more launchable items than one capture can hold.");
         return SaveCore(targets, capturedAt.ToUniversalTime(), WriterIntent.Manual, token, imported: true);
     }
-
-    /// <summary>Read-only audit of this profile's own storage. Nothing is changed.</summary>
-    public StorageHealthReport AuditStorage() => CaptureStorageHealth.Audit(root, id => Read(id) is not null);
-
-    /// <summary>Quarantines unreadable captures and removes interrupted staging files.</summary>
-    public StorageRepairResult RepairStorage() => CaptureStorageHealth.Repair(root, id => Read(id) is not null);
 }

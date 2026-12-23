@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using SessionRecovery.Core;
 
-internal static class LegacyAndStorageContracts
+internal static class LegacyImportContracts
 {
     private static readonly byte[] Key = SHA256.HashData("contract-test-seam"u8);
 
@@ -110,41 +110,5 @@ internal static class LegacyAndStorageContracts
         check(await LegacyImport.ImportAsync(store, Path.Combine(scratch, "absent", "snapshots")) is { Files: 0, Imported: 0 },
             "a missing legacy folder is reported as nothing to import");
 
-        // ---- storage health ------------------------------------------------
-        var health = Store(Directory.CreateDirectory(Path.Combine(scratch, "health-store")).FullName);
-        var saved = health.Save([
-            new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Fixtures\Health.exe"),
-            new LocalCaptureTarget(LocalCaptureTargetKind.Folder, @"C:\Fixtures\Health")
-        ], DateTimeOffset.Parse("2026-12-05T09:00:00+00:00"));
-        var clean = health.AuditStorage();
-        check(clean.Captures == 1 && clean.Unreadable == 0 && clean.StrandedParts == 0 && !clean.NeedsRepair,
-            "a healthy profile reports no repair");
-
-        var capturePath = Path.Combine(Directory.CreateDirectory(Path.Combine(scratch, "health-store")).FullName, $"capture-{saved.Id:N}.srse");
-        File.WriteAllBytes(capturePath, "not a sealed capture"u8.ToArray());
-        var stranded = Path.Combine(Path.GetDirectoryName(capturePath)!, $".capture-{Guid.NewGuid():N}.part");
-        File.WriteAllBytes(stranded, new byte[64]);
-        var unknown = Path.Combine(Path.GetDirectoryName(capturePath)!, "notes.txt");
-        File.WriteAllText(unknown, "keep me");
-
-        var damaged = health.AuditStorage();
-        check(damaged.Unreadable == 1 && damaged.StrandedParts == 1 && damaged.UnknownFiles == 1 && damaged.Reclaimable > 0,
-            "the audit finds an unreadable capture, an interrupted write and an unknown file");
-
-        var repaired = health.RepairStorage();
-        check(repaired.Quarantined == 1 && repaired.Removed == 1 && repaired.BytesReclaimed == damaged.Reclaimable,
-            "repair quarantines the unreadable capture and removes only the interrupted write");
-        check(!File.Exists(capturePath) && File.Exists(stranded) == false, "the repaired profile no longer holds the damaged items");
-        check(Directory.Exists(Path.Combine(Path.GetDirectoryName(capturePath)!, CaptureStorageHealth.QuarantineFolder)) &&
-            Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(capturePath)!, CaptureStorageHealth.QuarantineFolder)).Any(),
-            "the unreadable capture is kept for inspection instead of deleted");
-        check(File.Exists(unknown), "repair never touches a file it does not own");
-        var after = health.AuditStorage();
-        check(after.Unreadable == 0 && after.StrandedParts == 0 && !after.NeedsRepair, "the profile is clean after repair");
-        check(!health.RepairStorage().ChangedAnything, "repairing a clean profile changes nothing");
-        check(CaptureStorageHealth.TryCaptureId($"capture-{Guid.NewGuid():N}.srse", out _) &&
-            !CaptureStorageHealth.TryCaptureId("capture-not-a-guid.srse", out _) &&
-            !CaptureStorageHealth.TryCaptureId($"capture-{Guid.NewGuid():N}.srse.bak", out _),
-            "the audit recognizes only the exact capture file name");
     }
 }
