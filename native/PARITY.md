@@ -44,7 +44,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Recovery Kit | `SRRecoveryKit`, `.srkit` with optional password | green | contracts `CaptureDataProfileContracts` (password-protected kit round trip restores context, notes, pins and exclusions) | yes |
 | Compare snapshots | `Compare-SRSnapshot` | green | contracts `SnapshotComparisonContracts` | yes |
 | Recovery insights | `Get-SRRecoveryInsights`: counts, sites, notes, bytes | green | contracts `InsightsContracts` (distinct apps and sites, notes only when present, bytes summed) | yes |
-| Event timeline | `SRShutdownHistory`, 30 days of restarts and power loss | unproven | none | no |
+| Event timeline | `SRShutdownHistory`, 30 days of restarts and power loss | green | contracts `RecoveryEventContracts` (selection and names) and `WindowsSurfaceContracts` (the log read itself, Windows only) | yes |
 | Hibernate checkpoint | `Invoke-SRHibernate`, pinned pre-sleep captures | green | contracts `AutomaticCheckpointContracts` | yes |
 | Settings | `Load-StudioSettings`, `SRConfig`: interval, retention, restore mode, browser, media, startup, appearance, language | green | contracts `DesktopPreferencesContracts` | yes |
 | Legacy settings read | `config.json` with unknown fields preserved | green | contracts `SettingsContracts` | yes |
@@ -61,13 +61,13 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 42. Unproven: 6. Missing: 1.
+49 rows. Green: 43. Unproven: 5. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Event timeline, Fourteen themes, Tray, Capture hotkey, Start at sign-in.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Fourteen themes, Tray, Capture hotkey, Start at sign-in.
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 
@@ -78,7 +78,6 @@ These are implemented and used, but a unit test cannot reach them from a Linux r
 | Row | Why a contract test cannot prove it | How it is proved |
 | --- | --- | --- |
 | Storage health and quarantine | Moves real files in a real profile behind the preference store and the writer lease; a synthetic test would have to fake the whole profile. | The installed run's quarantine step, driven by UI Automation in the desktop lab. |
-| Event timeline | The log read itself is a Windows API call. | The installed run for the read; the selection it feeds and the name given to each event code are proved by contracts (`RecoveryEventContracts`: the recovery point, imported and unreadable captures excluded, every code). |
 | Fourteen themes | Visual. | Pictures from the desktop gate, and the before-and-after set from the design pass. |
 | Tray | Windows shell surface with no headless equivalent. | UI Automation in the smoke harness on the installed build. |
 | Capture hotkey | Global hotkey registration is a Windows API call. | The installed run; the preference round trip is covered. |

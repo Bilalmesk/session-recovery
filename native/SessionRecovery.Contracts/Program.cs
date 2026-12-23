@@ -218,6 +218,7 @@ try
     PrivacySuggestContracts.Run(Check);
     InsightsContracts.Run(Check);
     UpdateContracts.Run(Check);
+    WindowsSurfaceContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }
