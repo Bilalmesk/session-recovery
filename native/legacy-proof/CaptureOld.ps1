@@ -92,7 +92,11 @@ function Inventory([string]$root){
             $entries.Add(('D|{0}|{1}' -f $rel,$f.LastWriteTimeUtc.Ticks))
             foreach($child in @(Get-ChildItem -LiteralPath $path -Force | Sort-Object Name)){AddPath $child.FullName}
         } else {
-            $entries.Add(('F|{0}|{1}|{2}|{3}' -f $rel,$f.Length,$f.LastWriteTimeUtc.Ticks,(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash))
+            $stream=[IO.File]::OpenRead($path)
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try {$digest=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}
+            finally {$stream.Dispose();$sha.Dispose()}
+            $entries.Add(('F|{0}|{1}|{2}|{3}' -f $rel,$f.Length,$f.LastWriteTimeUtc.Ticks,$digest))
         }
     }
     AddPath $root
