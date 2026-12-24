@@ -33,13 +33,14 @@ function ById($proc,[string]$id,[bool]$review=$false){
     $roots=@($r)
     if($review){
         $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
-        $roots=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$condition) |
-            Where-Object {$_.Current.NativeWindowHandle -ne $r.Current.NativeWindowHandle})
+        # Process.MainWindowHandle may become the newly activated Restore window.
+        # Search every owned top-level window for the review-only AutomationId.
+        $roots=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$condition))
     }
     foreach($w in $roots){
         $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id)
         $e=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
-        if($e -and $e.Current.ProcessId -eq $proc.Id){return $e}
+        if($e -and $e.Current.ProcessId -eq $proc.Id -and (!$review -or !$e.Current.IsOffscreen)){return $e}
     }
 }
 function LegacyCaptureButton($proc){
