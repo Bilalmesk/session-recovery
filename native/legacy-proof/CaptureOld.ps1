@@ -278,7 +278,26 @@ public static class W08Mouse {
     Write-Output 'W08 LegacyManifestRestore 1'
     Check (CloseOwned $reopened) 66; $reopened=$null
     Click $native 'LocalRestoreBack' 67 $true
-    Check (CloseOwned $native) 68; $native=$null
+    $null=WaitFor {
+        $native.Refresh()
+        $title=ById $native 'DesktopPageTitle'
+        $title -and !$title.Current.IsOffscreen -and $null -eq (ById $native 'LocalRestoreChoices' $true)
+    } 67
+    # Actual restore is already proved. Disarm background protection in this
+    # disposable native profile before the cleanup-only normal close.
+    Click $native 'DesktopProtection' 68
+    foreach($id in @('ProtectionActive','CloseToTray','ProtectAfterExit')){
+        $option=WaitFor {ById $native $id} 69
+        $toggle=$null
+        Check ($option.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$toggle)) 69
+        if($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On){$toggle.Toggle()}
+    }
+    Click $native 'PrimaryButton' 72
+    $null=WaitFor { $status=ById $native 'LocalCaptureStatus'; $status -and $status.Current.Name.Contains('Protection settings saved') } 73
+    $native.Refresh()
+    Check (CloseOwned $native) 74; $native=$null
+    Check ((Inventory $legacy) -ceq $oldBefore) 75
+    Write-Output 'W08 NormalCleanup 1'
 } catch {
     if($_.Exception.Message -cmatch '^W08 Failure [0-9]+$'){Write-Output $_.Exception.Message}
     else {Write-Output ('W08 Unexpected '+$_.Exception.GetType().Name+' '+$_.InvocationInfo.ScriptLineNumber)}
