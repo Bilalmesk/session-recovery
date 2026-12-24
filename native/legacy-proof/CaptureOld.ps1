@@ -23,7 +23,6 @@ function All($root){
 function ByName($proc,[string]$name,[bool]$enabled=$false){
     foreach($e in @(All (Root $proc))){
         if($e.Current.Name -ceq $name -and $e.Current.ProcessId -eq $proc.Id -and !$e.Current.IsOffscreen -and (!$enabled -or $e.Current.IsEnabled)){
-            if($enabled){$pattern=$null; if(!$e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){continue}}
             return $e
         }
     }
@@ -42,6 +41,26 @@ function ById($proc,[string]$id,[bool]$review=$false){
         $e=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
         if($e -and $e.Current.ProcessId -eq $proc.Id){return $e}
     }
+}
+function LegacyCaptureButton($proc){
+    $candidates=@(All (Root $proc) | Where-Object {$_.Current.Name -ceq 'Capture now' -and $_.Current.ProcessId -eq $proc.Id -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled})
+    foreach($e in $candidates) {
+        if($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){return $e}
+    }
+}
+function LegacyClick($proc,$e){
+    Check ($e -and $e.Current.ProcessId -eq $proc.Id -and $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.IsEnabled) 18
+    $pattern=$null
+    if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){
+        $pattern.Invoke();return
+    }
+    $proc.Refresh()
+    $h=[IntPtr]$proc.MainWindowHandle
+    Check ([W08Mouse]::Activate($h,$proc.Id)) 80
+    $rect=$e.Current.BoundingRectangle
+    Check (!$rect.IsEmpty -and $rect.Width -gt 10 -and $rect.Height -gt 10) 81
+    $x=[int]($rect.Left+$rect.Width/2);$y=[int]($rect.Top+$rect.Height/2)
+    Check ([W08Mouse]::Click($h,$proc.Id,$x,$y)) 82
 }
 function InvokeControl($e,[int]$owner,[int]$stage){
     Check ($null -ne $e -and $e.Current.ProcessId -eq $owner -and $e.Current.IsEnabled) $stage
@@ -99,6 +118,33 @@ $old=$null;$native=$null;$fixture=$null;$reopened=$null
 try{
     Check ($env:SR_DISPOSABLE_DESKTOP -ceq '1' -and $env:USERNAME -cmatch '^srLab[0-9a-f]{8}$' -and $env:GITHUB_ACTIONS -ceq 'true') 11
     Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class W08Mouse {
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint f,uint x,uint y,uint data,UIntPtr info);
+    static bool Owner(IntPtr h,int pid) { uint id; return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out id)!=0 && id==(uint)pid; }
+    public static bool Activate(IntPtr h,int pid) {
+        if(!Owner(h,pid))return false;
+        SetForegroundWindow(h); System.Threading.Thread.Sleep(200);
+        return GetForegroundWindow()==h;
+    }
+    public static bool Click(IntPtr h,int pid,int x,int y) {
+        var hit=WindowFromPoint(new POINT{X=x,Y=y});
+        if(GetForegroundWindow()!=h || !Owner(hit,pid) || GetAncestor(hit,2)!=h || !SetCursorPos(x,y))return false;
+        hit=WindowFromPoint(new POINT{X=x,Y=y});
+        if(GetForegroundWindow()!=h || !Owner(hit,pid) || GetAncestor(hit,2)!=h)return false;
+        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); return true;
+    }
+}
+'@
     $legacy=Join-Path $env:LOCALAPPDATA 'SessionRecovery'
     $profile=Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3 Data'
     Check (!(Test-Path -LiteralPath $legacy) -and !(Test-Path -LiteralPath $profile)) 12
@@ -112,18 +158,18 @@ try{
     $null=WaitFor {$fixture.Refresh(); !$fixture.HasExited -and $fixture.MainWindowHandle -ne 0} 14
     $old=Start-Process -FilePath (Join-Path $portable 'SessionRecovery.exe') -WorkingDirectory $portable -PassThru
     $null=WaitFor {ByName $old 'Dashboard'} 15 90
-    $null=WaitFor {ByName $old 'Capture now' $true} 16
     Write-Output 'W08 Dashboard 1'
+    $null=WaitFor {LegacyCaptureButton $old} 16
     Import-Module (Join-Path $portable 'SessionRecovery.psm1') -Force -ErrorAction Stop
     $snapshotDir=Join-Path $legacy 'snapshots'
     $expected=@()
     for($i=1;$i -le 3;$i++){
         $before=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' -ErrorAction SilentlyContinue | ForEach-Object FullName)
-        $button=WaitFor {ByName $old 'Capture now' $true} 17
-        InvokeControl $button $old.Id 18
+        $button=WaitFor {LegacyCaptureButton $old} 17
+        LegacyClick $old $button
         $null=WaitFor {
             $new=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' -ErrorAction SilentlyContinue | Where-Object {$_.FullName -cnotin $before})
-            $new.Count -eq 1 -and $null -ne (ByName $old 'Capture now' $true)
+            $new.Count -eq 1 -and $null -ne (LegacyCaptureButton $old)
         } 19 45
         $found=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' | Where-Object {$_.FullName -cnotin $before})
         Check ($found.Count -eq 1) 20
