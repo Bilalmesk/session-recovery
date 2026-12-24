@@ -6,7 +6,7 @@ if(!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -
    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
    $env:GITHUB_REF -cne 'refs/heads/dot/session-recovery-legacy-portable-proof' -or $env:GITHUB_JOB -cne 'legacy-proof' -or
    $ExpectedRevision -cne $env:GITHUB_SHA -or (git rev-parse HEAD) -cne $ExpectedRevision){throw 'Wrong disposable proof scope'}
-$reviewed='8f4ea74393a5e4d7cf4c4bf3c482ed30414f5ef2'
+$reviewed='8999d17e4b652c577192a1f48cc4f419707dc042'
 git merge-base --is-ancestor $reviewed HEAD
 foreach($path in @(git diff --name-only $reviewed HEAD)){
   if($path -cne '.github/workflows/legacy-import-proof.yml' -and $path -cnotmatch '^native/(legacy-proof|SessionRecovery\.LegacyProbe)/'){throw 'Product tree differs from reviewed importer'}
@@ -23,12 +23,24 @@ foreach($assetName in @('SessionRecovery-4.0.1-portable.zip','SessionRecovery-4.
     if($matches.Count -ne 1 -or $matches[0].Name -cne $assetName){throw 'Missing exact packaged file'}
     Copy-Item -LiteralPath $matches[0].FullName -Destination $root
 }
+# The port artifact is from 659e841; only workflow/notes/parity docs differ from
+# the reviewed current source. Refuse any code delta, and never rebuild the port.
+$portRevision='659e841132e0a831d2c84993fcbe1c1e6885b775'
+foreach($path in @(git diff --name-only $portRevision $reviewed)){
+    if($path -cnotin @('native/PARITY.md')){throw 'Native artifact product code differs'}
+}
+$portArtifact=Join-Path $env:RUNNER_TEMP 'sr-port-artifact'
+foreach($assetName in @('SessionRecovery-Port-5.3.0.0-win-x64.zip','SessionRecovery-Port-5.3.0.0-win-x64.zip.sha256')){
+    $matches=@(Get-ChildItem -LiteralPath $portArtifact -Recurse -File -Filter $assetName)
+    if($matches.Count -ne 1 -or $matches[0].Name -cne $assetName){throw 'Missing exact native packaged file'}
+    Copy-Item -LiteralPath $matches[0].FullName -Destination $root
+}
 $smoke='native/SessionRecovery.Preview.Smoke'
 dotnet restore $smoke --locked-mode
 dotnet publish $smoke --no-restore -c Release -m:1 -o (Join-Path $root 'smoke')
 Copy-Item -LiteralPath (Join-Path $root 'smoke\SessionRecovery.Preview.Smoke.exe') -Destination (Join-Path $root 'smoke\SRDesktopFixture.exe')
 Copy-Item -LiteralPath (Join-Path $root 'smoke\SessionRecovery.Preview.Smoke.exe') -Destination (Join-Path $root 'smoke\SRUndoFixture.exe')
-dotnet publish native/SessionRecovery.Preview -c Release -m:1 -r win-x64 --self-contained true -p:SessionRecoveryDesktopTest=true -o (Join-Path $root 'studio')
+
 dotnet publish native/SessionRecovery.LegacyProbe -c Release -m:1 -r win-x64 --self-contained true -o (Join-Path $root 'probe')
 $password=ConvertTo-SecureString ('A7!'+[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))) -AsPlainText -Force
 $user=New-LocalUser -Name $name -Password $password -AccountExpires (Get-Date).AddHours(1)
@@ -45,10 +57,10 @@ try{
   $stages=@(Get-Content -LiteralPath $log)
   $stages | ForEach-Object {if($_ -cmatch '^W08 [A-Za-z]+ [0-9]+( [0-9]+)?$' -or $_ -cmatch '^W08 (Unexpected|WorkerUnexpected) [A-Za-z]+( [0-9]+)?$'){Write-Output $_}}
   if(!$done -or $worker.ExitCode -ne 0 -or $stages[-1] -cne 'W08 Complete 1'){throw 'Incomplete packaged migration proof'}
-  foreach($proof in @('W08 StandardUser 1','W08 PackagedChecksum 1','W08 Dashboard 1','W08 ManualCaptures 3','W08 OwnedTargets 3','W08 DiagnosticsImported 3','W08 LegacyManifestFirst 1','W08 RepeatNoNewIds 1','W08 LegacyManifestRepeat 1','W08 OriginalTimesAndOwnedTargets 3','W08 ExactConsent 1','W08 RestoredOwnedWindow 1','W08 LegacyManifestRestore 1')){
+  foreach($proof in @('W08 StandardUser 1','W08 PackagedChecksum 1','W08 NativePackagedChecksum 1','W08 Dashboard 1','W08 ManualCaptures 3','W08 OwnedTargets 3','W08 DiagnosticsImported 3','W08 LegacyManifestFirst 1','W08 RepeatNoNewIds 1','W08 LegacyManifestRepeat 1','W08 OriginalTimesAndOwnedTargets 3','W08 ExactConsent 1','W08 RestoredOwnedWindow 1','W08 LegacyManifestRestore 1','W08 NormalCleanup 1')){
     if($proof -cnotin $stages){throw 'Missing required proof marker'}
   }
-  Write-Output "Verified CI-packaged branch artifact 17708067063 -> exact native desktop build on Windows build $([Environment]::OSVersion.Version.Build), not MSI or release ZIP."
+  Write-Output "Verified CI-packaged branch artifacts 17708067063 -> 17769008724 on Windows build $([Environment]::OSVersion.Version.Build), not MSI or release ZIP."
 } finally {
   if($null -ne $worker -and !$worker.HasExited){Stop-Process -Id $worker.Id -Force}
   Remove-LocalUser -Name $name

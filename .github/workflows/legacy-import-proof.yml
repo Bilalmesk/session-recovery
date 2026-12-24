@@ -1,4 +1,4 @@
-name: Packaged 4.0.1 portable Dashboard to native restore (isolated)
+name: Packaged legacy and C# port import and restore (isolated)
 on:
   push:
     branches: ['dot/session-recovery-legacy-portable-proof']
@@ -35,6 +35,15 @@ jobs:
           if (Test-Path -LiteralPath $dest) {throw 'Existing artifact path'}
           Expand-Archive -LiteralPath $zip -DestinationPath $dest
           Write-Output 'W08 OuterArtifactDigest 1'
+          $port=gh api repos/Bilalmesk/session-recovery/actions/artifacts/17769008724 | ConvertFrom-Json
+          if ($port.name -cne 'SessionRecovery-CSharp-Port' -or $port.expired -or $port.workflow_run.id -ne 51589457266 -or $port.workflow_run.head_sha -cne '659e841132e0a831d2c84993fcbe1c1e6885b775' -or $port.digest -cne 'sha256:e8bb12313bc51ce5651c71bb13d7bb2594cdbb2b18dc90c606d6b565a8cec676') {throw 'Wrong native artifact'}
+          $zip=Join-Path $env:RUNNER_TEMP 'sr-port-artifact.zip'
+          gh api repos/Bilalmesk/session-recovery/actions/artifacts/17769008724/zip > $zip
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine $port.digest.Substring(7)) {throw 'Native outer artifact digest mismatch'}
+          $dest=Join-Path $env:RUNNER_TEMP 'sr-port-artifact'
+          if(Test-Path -LiteralPath $dest){throw 'Existing native artifact path'}
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          Write-Output 'W08 NativeOuterArtifactDigest 1'
       - name: Parse and run actual dashboard/import/restore proof
         shell: pwsh
         run: |

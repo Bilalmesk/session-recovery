@@ -47,6 +47,16 @@ try{
     Check ((Get-Item -LiteralPath $launcher).VersionInfo.FileVersion -like '4.0.1*') 29
     Remove-Item Env:SESSIONRECOVERY_HOME -ErrorAction SilentlyContinue
     Stage 'W08 PackagedChecksum 1'
+    $portZip=Join-Path $PSScriptRoot 'SessionRecovery-Port-5.3.0.0-win-x64.zip'
+    $portChecksum=(([string](Get-Content -LiteralPath "$portZip.sha256" -Raw)) -split '\s+')[0]
+    Check ($portChecksum -cmatch '^[A-Fa-f0-9]{64}$' -and (Get-FileHash -LiteralPath $portZip).Hash -ieq $portChecksum) 83
+    $env:SR_NATIVE_ROOT=Join-Path $env:TEMP 'owned native port fixture'
+    Check (!(Test-Path -LiteralPath $env:SR_NATIVE_ROOT)) 84
+    Expand-Archive -LiteralPath $portZip -DestinationPath $env:SR_NATIVE_ROOT
+    $nativeExe=Join-Path $env:SR_NATIVE_ROOT 'SessionRecovery.DesktopTest.exe'
+    Check ((Get-Item -LiteralPath $nativeExe).VersionInfo.FileVersion -ceq '5.3.0.0') 85
+    Check ((Get-Content -LiteralPath (Join-Path $env:SR_NATIVE_ROOT 'READ-ME-PORT.txt') -Raw).Contains('659e841132e0a831d2c84993fcbe1c1e6885b775')) 86
+    Stage 'W08 NativePackagedChecksum 1'
     RunOwned (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoLogo','-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File','CaptureOld.ps1') 'capture' 600000
     Stage 'W08 Complete 1'
 } catch {

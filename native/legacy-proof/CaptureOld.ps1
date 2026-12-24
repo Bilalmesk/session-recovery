@@ -213,7 +213,8 @@ public static class W08Mouse {
     $oldBefore=Inventory $legacy
     Start-Sleep -Seconds 2
     Check ((Inventory $legacy) -ceq $oldBefore) 25
-    $desktop=Join-Path $PSScriptRoot 'studio\SessionRecovery.DesktopTest.exe'
+    Check (!$([string]::IsNullOrWhiteSpace($env:SR_NATIVE_ROOT)) -and $env:SR_NATIVE_ROOT.StartsWith($env:TEMP+'\',[StringComparison]::OrdinalIgnoreCase)) 29
+    $desktop=Join-Path $env:SR_NATIVE_ROOT 'SessionRecovery.DesktopTest.exe'
     $native=Start-Process -FilePath $desktop -WorkingDirectory (Split-Path -Parent $desktop) -PassThru
     $null=WaitFor { $title=ById $native 'DesktopPageTitle'; $title -and $title.Current.Name -ceq 'Dashboard'} 30 90
     $records=Join-Path $profile 'Local Captures'

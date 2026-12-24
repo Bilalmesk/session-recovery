@@ -69,3 +69,31 @@ only high contrast hands the choice back to Windows.
 
 The four-combination pictures in the `surfaces` job are what caught it: system light and
 dark each with app Light and Dark, with the app theme proved to change the picture.
+
+## Driving the app from UI Automation
+
+Two builds exist and they answer automation differently. The shipped 4.0.1 build is the
+PowerShell studio (`src/Studio-SessionRecovery.ps1` with `src/StudioControls.cs`); the C#
+port is `native/SessionRecovery.Preview`, published with `-p:SessionRecoveryDesktopTest=true`
+as `SessionRecovery.DesktopTest.exe`.
+
+**The port** sets `AutomationProperties.AutomationId` on the controls a test needs:
+`LocalCaptureSave` (Capture now), `LocalCaptureHistory` (the snapshot list),
+`DashboardRestoreLatest` (restore latest), `DesktopImportLegacy` (the import action),
+`DesktopProtection`, `DesktopInsights`, `DesktopOrganize`, `DesktopTrayHide`,
+`DesktopNav<Section>` for the rail, `ProtectionStartup`, `ProtectionTray`,
+`CaptureShortcut` and `Colour palette`. Find by id, not by name.
+
+**The shipped 4.0.1 build** has names only: WinForms leaves `AutomationId` empty.
+- `Capture now` is a real `System.Windows.Forms.Button` (`StudioButton : Button`), so UIA
+  sees ControlType Button with Invoke. It is owner-painted but not custom-drawn into a panel.
+- Four controls carry that name: the dashboard header button, the quick-capture panel, the
+  history empty state and the snapshots empty state. Only the one on the visible page is
+  invokable, and invoking a hidden WinForms button silently does nothing. Find all matches
+  and keep the one with `IsOffscreen=false` and `IsEnabled=true`.
+- The snapshot timeline is a custom flow panel with no accessible name at all, and its rows
+  are custom panels whose name is the composed text "time. meta. age.", which changes with
+  the data. That is where name-based automation breaks down on the old build.
+- Restore exists twice: `Restore selected` on the detail panel and `Restore` on every row.
+  Import is a button named `Import` on the Snapshots page and opens a file dialog that has
+  to be driven as its own window.
