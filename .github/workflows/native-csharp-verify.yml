@@ -154,12 +154,17 @@ jobs:
               # the runner's console behind it. The full shot keeps its own name: GDI+
               # refuses to save over the file it is still reading.
               $rect = Get-StudioRect
-              $width = $rect.Right - $rect.Left
-              $height = $rect.Bottom - $rect.Top
+              # Inset past the window frame and drop the title bar: the frame catches a
+              # sliver of whatever is behind the window, and the pane toggle's tooltip
+              # lives in the title bar and covers the corner a theme review looks at.
+              $inset = 8
+              $title = 32
+              $width = ($rect.Right - $rect.Left) - (2 * $inset)
+              $height = ($rect.Bottom - $rect.Top) - $title - $inset
               $file = Join-Path $shots "surface-$name.png"
               $full = [System.Drawing.Bitmap]::FromFile((Join-Path $shots "surface-$name-full.png"))
               try {
-                $crop = $full.Clone((New-Object System.Drawing.Rectangle($rect.Left, $rect.Top, $width, $height)), $full.PixelFormat)
+                $crop = $full.Clone((New-Object System.Drawing.Rectangle(($rect.Left + $inset), ($rect.Top + $title), $width, $height)), $full.PixelFormat)
                 try { $crop.Save($file, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
               } finally { $full.Dispose() }
               Remove-Item -LiteralPath (Join-Path $shots "surface-$name-full.png") -Force
