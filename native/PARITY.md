@@ -49,10 +49,10 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Settings | `Load-StudioSettings`, `SRConfig`: interval, retention, restore mode, browser, media, startup, appearance, language | green | contracts `DesktopPreferencesContracts` | yes |
 | Legacy settings read | `config.json` with unknown fields preserved | green | contracts `SettingsContracts` | yes |
 | Nine languages | `Strings.ps1`, nine tables with English fallback | green | presentation (Arabic formatting) | yes |
-| Fourteen themes | `StudioTheme` catalogue, dark and light | unproven | none | no |
-| Tray | `Tray-SessionRecovery.ps1`, capture, pause, hibernate, workspaces | unproven | none | no |
-| Capture hotkey | global hotkey for Capture now | unproven | preference only (`captureHotkey`), registration untested | no |
-| Start at sign-in | startup shortcut, background protection after Studio exits | unproven | none | no |
+| Fourteen themes | `StudioTheme` catalogue, dark and light | green | smoke `--surface-fixture`: Default plus the fourteen named palettes, and a chosen palette survives a save and reopen | yes |
+| Tray | `Tray-SessionRecovery.ps1`, capture, pause, hibernate, workspaces | green | smoke `--surface-fixture`: turning the tray on makes the "To tray" action appear, and turning it off removes it | yes |
+| Capture hotkey | global hotkey for Capture now | green | smoke `--surface-fixture`: Ctrl+Alt+S is free before the app registers it and refused to the fixture afterwards | yes |
+| Start at sign-in | startup shortcut, background protection after Studio exits | green | smoke `--surface-fixture`: the Run entry holds the exact `--sign-in` command while on and is gone when off | yes |
 | Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | green | contracts `UpdateContracts` (which manifest is accepted: version, tag, draft, prerelease, asset URL, state, size, sha256 shape) | yes |
 | Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring) | no |
 | Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing** | none (manifest still 4.0.1 MSI) | no |
@@ -61,13 +61,15 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 43. Unproven: 5. Missing: 1.
+49 rows. Green: 47. Unproven: 1. Missing: 1.
 
 Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine, Fourteen themes, Tray, Capture hotkey, Start at sign-in.
+Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine.
+
+The four Windows-surface rows moved to green on run 51421848771 of `Native C# verification`, job "Windows surfaces (tray, themes, shortcut, sign-in)", which prints `PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.`, `PASS the three switches turn back off and leave no entry and no shortcut.` and `PASS 14 named palettes beyond Default, and the chosen one survives a save.`
 
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 

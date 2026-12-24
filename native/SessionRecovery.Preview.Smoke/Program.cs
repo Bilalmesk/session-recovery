@@ -53,6 +53,19 @@ bool localCaptureLaunchFixture = args is ["--local-capture-launch-fixture"];
 bool ownedLayoutFixture = args is ["--owned-layout-fixture"];
 bool selectedFileFixture = args is ["--selected-file-fixture"];
 bool fromDisposableInstaller = args is ["--hosted-installed-preview"];
+// The Windows-surface fixture runs the app from the folder the installer uses, because
+// start at sign-in refuses to register any other copy, so it takes that path explicitly.
+if (args is ["--surface-fixture", var surfaceExecutable] && Path.IsPathFullyQualified(surfaceExecutable))
+{
+    SurfaceFixtureSmoke.Verify(surfaceExecutable, Path.GetDirectoryName(surfaceExecutable)!);
+    return;
+}
+// Sets Studio's own theme, leaving the app open for the picture under that theme.
+if (args is ["--surface-theme", var themedExecutable, "light" or "dark"] && Path.IsPathFullyQualified(themedExecutable))
+{
+    SurfaceFixtureSmoke.SetTheme(themedExecutable, Path.GetDirectoryName(themedExecutable)!, args[2]);
+    return;
+}
 var directory = fromDisposableInstaller ? HostedInstallScope.Require() : Path.Combine(AppContext.BaseDirectory, "preview");
 int benchRows = args switch
 {

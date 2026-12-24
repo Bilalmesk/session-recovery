@@ -1,12 +1,13 @@
-name: Source-built 4.0.1 portable to importer (NOT shipped asset)
+name: Packaged 4.0.1 portable Dashboard to native restore (isolated)
 on:
   push:
     branches: ['dot/session-recovery-legacy-portable-proof']
 permissions:
   contents: read
+  actions: read
 jobs:
   legacy-proof:
-    if: github.ref == 'refs/heads/dot/session-recovery-legacy-portable-proof'
+    if: github.repository == 'Bilalmesk/session-recovery' && github.ref == 'refs/heads/dot/session-recovery-legacy-portable-proof'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -18,12 +19,28 @@ jobs:
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
         with:
           dotnet-version: '10.0.405'
-      - name: Parse proof scripts and run source-built portable launcher migration
+      - name: Retrieve pinned branch artifact and verify outer digest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $artifact=gh api repos/Bilalmesk/session-recovery/actions/artifacts/17708067063 | ConvertFrom-Json
+          if ($artifact.name -cne 'SessionRecovery-msi' -or $artifact.expired -or $artifact.workflow_run.id -ne 51437072805 -or $artifact.workflow_run.head_sha -cne '84633aeca83b52fc88ef5f1d677dba82f7083735' -or $artifact.digest -cne 'sha256:d6e45d94f3c7dc441bdeaff19e82fea86c582d808973d13b3d5c17cd52a8c02d') {throw 'Wrong artifact'}
+          $zip=Join-Path $env:RUNNER_TEMP 'sr-exact-artifact.zip'
+          gh api repos/Bilalmesk/session-recovery/actions/artifacts/17708067063/zip > $zip
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine $artifact.digest.Substring(7)) {throw 'Outer artifact digest mismatch'}
+          $dest=Join-Path $env:RUNNER_TEMP 'sr-exact-artifact'
+          if (Test-Path -LiteralPath $dest) {throw 'Existing artifact path'}
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          Write-Output 'W08 OuterArtifactDigest 1'
+      - name: Parse and run actual dashboard/import/restore proof
         shell: pwsh
         run: |
           foreach ($path in Get-ChildItem native/legacy-proof -Filter '*.ps1') {
-            $tokens = $null; $errors = $null
-            $null = [Management.Automation.Language.Parser]::ParseFile($path.FullName,[ref]$tokens,[ref]$errors)
+            $tokens=$null; $errors=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($path.FullName,[ref]$tokens,[ref]$errors)
             if ($errors.Count) { throw "Invalid proof script: $($path.Name)" }
           }
           ./native/legacy-proof/Invoke-LegacyProof.ps1 -ExpectedRevision $env:GITHUB_SHA

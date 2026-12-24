@@ -1,0 +1,296 @@
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+using Microsoft.Win32;
+
+// Proves the four Windows surfaces that no contract can reach, on the desktop-test
+// build where they exist: the palette list, the tray, the Ctrl+Alt+S registration
+// and the start-at-sign-in entry. The app is launched the way a person launches it,
+// with no arguments, and every assertion is made either through UI Automation or
+// through the Windows state the app itself writes.
+internal static class SurfaceFixtureSmoke
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "Bilalmesk.SessionRecovery.Studio53";
+    // Alt | Control | No repeat, the same chord DesktopTray registers.
+    private const uint ShortcutModifiers = 0x4003;
+    private const uint ShortcutKey = 0x53;
+    private const int ErrorHotkeyAlreadyRegistered = 1409;
+
+    private static readonly string[] Palettes =
+    [
+        "Default", "Aurora", "Daylight", "Midnight", "Forest", "Ember", "Neon", "Sakura", "Paper",
+        "Synthwave", "Voltage", "Frostbite", "Magma", "Aqua", "Solar"
+    ];
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(nint window, int id);
+
+    internal static void Verify(string executable, string directory)
+    {
+        if (!File.Exists(executable))
+            throw new FileNotFoundException("Publish the desktop-test build before the surface fixture.");
+        // Start at sign-in refuses to register any copy that is not the installed one,
+        // so the fixture has to run the app from the folder the installer uses.
+        var installed = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Bilalmesk", "Session Recovery Studio 5.3", "SessionRecovery.DesktopTest.exe");
+        if (!string.Equals(Path.GetFullPath(installed), Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "Run the fixture against the installed copy at " + installed + ", which is the only copy allowed to register start at sign-in.");
+        if (SignInEntry() is not null)
+            throw new InvalidOperationException(
+                "The account already carries a start-at-sign-in entry, so the toggle would prove nothing. Use a clean runner.");
+
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("No desktop-test process.");
+        try
+        {
+            void Wait(string check, Func<bool> predicate)
+            {
+                long start = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(start).TotalSeconds < 30)
+                {
+                    if (process.HasExited)
+                        throw new InvalidOperationException($"The Studio exited with 0x{unchecked((uint)process.ExitCode):X8} during {check}.");
+                    try { if (predicate()) return; }
+                    catch (ElementNotAvailableException) { /* UIA can race a layout change. */ }
+                    Thread.Sleep(50);
+                }
+                throw new TimeoutException("Surface fixture: " + check);
+            }
+
+            Wait("own window", () => { process.Refresh(); return process.MainWindowHandle != 0; });
+            var window = AutomationElement.FromHandle(process.MainWindowHandle);
+            if (window.Current.ProcessId != process.Id) throw new InvalidOperationException("Wrong UIA root.");
+
+            AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            AutomationElement? FindNamed(string name, ControlType type) => window.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.NameProperty, name),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type)));
+            bool Visible(string id) => Find(id) is { Current.IsOffscreen: false };
+            void Invoke(string id)
+            {
+                Wait("action " + id, () => Find(id) is { Current.IsEnabled: true });
+                var element = Find(id) ?? throw new InvalidOperationException("Missing action " + id);
+                if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object scroll))
+                    ((ScrollItemPattern)scroll).ScrollIntoView();
+                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+
+            void Toggle(string id, bool on)
+            {
+                Wait("option " + id, () => Find(id) is { Current.IsEnabled: true });
+                var element = Find(id) ?? throw new InvalidOperationException("Missing option " + id);
+                if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object scroll))
+                    ((ScrollItemPattern)scroll).ScrollIntoView();
+                var toggle = (TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern);
+                for (int attempt = 0; attempt < 3 && (toggle.Current.ToggleState == ToggleState.On) != on; attempt++)
+                {
+                    toggle.Toggle();
+                    Thread.Sleep(80);
+                }
+                if ((toggle.Current.ToggleState == ToggleState.On) != on)
+                    throw new InvalidOperationException("Could not set option " + id);
+            }
+
+            void SaveDialog()
+            {
+                Wait("dialog save", () => FindNamed("Save", ControlType.Button) is { Current.IsEnabled: true });
+                var save = FindNamed("Save", ControlType.Button)
+                    ?? throw new InvalidOperationException("The dialog offers no Save button.");
+                ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+
+            bool HotkeyFree()
+            {
+                if (!RegisterHotKey(nint.Zero, 0x5A17, ShortcutModifiers, ShortcutKey))
+                    return Marshal.GetLastWin32Error() != ErrorHotkeyAlreadyRegistered;
+                UnregisterHotKey(nint.Zero, 0x5A17);
+                return true;
+            }
+
+            Wait("Studio utilities", () => Visible("DesktopProtection") && Visible("DesktopOrganize"));
+
+            // One pass through the protection dialog turns on all three switches the
+            // tray, the shortcut and the sign-in entry depend on.
+            if (!HotkeyFree())
+                throw new InvalidOperationException("Ctrl+Alt+S is already registered before the app started it.");
+            Invoke("DesktopProtection");
+            Wait("protection dialog", () => Find("ProtectionStartup") is not null);
+            Toggle("ProtectionStartup", true);
+            Toggle("ProtectionTray", true);
+            Toggle("CaptureShortcut", true);
+            SaveDialog();
+            Wait("sign-in entry written", () => SignInEntry() is { } entry &&
+                entry.Equals("\"" + Path.GetFullPath(executable) + "\" --sign-in", StringComparison.OrdinalIgnoreCase));
+            Wait("shortcut held by the app", () => !HotkeyFree());
+            Wait("tray button appears", () => Visible("DesktopTrayHide"));
+            Console.WriteLine("PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.");
+
+            // Turning them back off has to leave nothing behind on this account.
+            Invoke("DesktopProtection");
+            Wait("protection dialog again", () => Find("ProtectionStartup") is not null);
+            Toggle("ProtectionStartup", false);
+            Toggle("ProtectionTray", false);
+            Toggle("CaptureShortcut", false);
+            SaveDialog();
+            Wait("sign-in entry removed", () => SignInEntry() is null);
+            Wait("shortcut released", HotkeyFree);
+            Wait("tray button gone", () => !Visible("DesktopTrayHide"));
+            Console.WriteLine("PASS the three switches turn back off and leave no entry and no shortcut.");
+
+            // The palette list is the fourteen themes row: Default plus the fourteen
+            // named palettes, and a choice survives a save and reopen.
+            Invoke("DesktopOrganize");
+            Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
+            var combo = FindNamed("Colour palette", ControlType.ComboBox)!;
+            ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
+            Wait("palette list open", () =>
+            {
+                return Offered().Length >= Palettes.Length;
+            });
+            AutomationElement[] Offered()
+            {
+                var inside = combo.FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+                // A WinUI popup can be its own top-level window; fall back to the desktop
+                // tree and keep only the palette names so nothing else is counted.
+                var source = inside.Count >= Palettes.Length
+                    ? inside.Cast<AutomationElement>()
+                    : AutomationElement.RootElement.FindAll(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+                      .Cast<AutomationElement>().Where(item => Palettes.Contains(item.Current.Name, StringComparer.Ordinal));
+                return source.Where(item => Palettes.Contains(item.Current.Name, StringComparer.Ordinal)).ToArray();
+            }
+            var offered = Offered().Select(item => item.Current.Name).ToArray();
+            var missing = Palettes.Where(name => !offered.Contains(name, StringComparer.Ordinal)).ToArray();
+            if (missing.Length != 0)
+                throw new InvalidOperationException("The palette list is missing " + string.Join(", ", missing) + ".");
+            var aurora = Offered().First(item => item.Current.Name == "Aurora");
+            ((SelectionItemPattern)aurora.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse();
+            SaveDialog();
+            Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
+            Invoke("DesktopOrganize");
+            Wait("settings dialog reopened", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
+            Wait("Aurora still chosen", () =>
+            {
+                var again = FindNamed("Colour palette", ControlType.ComboBox)!;
+                var selected = ((SelectionPattern)again.GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection();
+                return selected.Length == 1 && selected[0].Current.Name == "Aurora";
+            });
+            SaveDialog();
+            Console.WriteLine($"PASS {Palettes.Length - 1} named palettes beyond Default, and the chosen one survives a save.");
+        }
+        finally
+        {
+            // The job that takes the pictures leaves the Studio open on purpose, so the
+            // artifact shows the window this fixture just drove rather than a blank desktop.
+            if (Environment.GetEnvironmentVariable("SR_SURFACE_KEEP_OPEN") != "1")
+            {
+                try { if (!process.HasExited) process.CloseMainWindow(); } catch (InvalidOperationException) { }
+                if (!process.WaitForExit(15000)) { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }
+            }
+            else Console.WriteLine("Leaving the Studio open for the screenshot.");
+        }
+    }
+
+    // Sets the app's own theme with the palette back on Default, because any other
+    // palette decides the theme itself and the setting would then change nothing.
+    internal static void SetTheme(string executable, string directory, string theme)
+    {
+        if (!File.Exists(executable)) throw new FileNotFoundException("Publish the desktop-test build first.");
+        var wanted = theme switch
+        {
+            "light" => "Light",
+            "dark" => "Dark",
+            _ => throw new ArgumentException("The theme must be light or dark.")
+        };
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("No desktop-test process.");
+        try
+        {
+            void Wait(string check, Func<bool> predicate)
+            {
+                long start = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(start).TotalSeconds < 30)
+                {
+                    if (process.HasExited)
+                        throw new InvalidOperationException($"The Studio exited with 0x{unchecked((uint)process.ExitCode):X8} during {check}.");
+                    try { if (predicate()) return; }
+                    catch (ElementNotAvailableException) { }
+                    Thread.Sleep(50);
+                }
+                throw new TimeoutException("Surface theme: " + check);
+            }
+
+            Wait("own window", () => { process.Refresh(); return process.MainWindowHandle != 0; });
+            var window = AutomationElement.FromHandle(process.MainWindowHandle);
+            if (window.Current.ProcessId != process.Id) throw new InvalidOperationException("Wrong UIA root.");
+            AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            AutomationElement? FindNamed(string name, ControlType type) => window.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.NameProperty, name),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type)));
+            void Invoke(string id)
+            {
+                Wait("action " + id, () => Find(id) is { Current.IsEnabled: true });
+                var element = Find(id) ?? throw new InvalidOperationException("Missing action " + id);
+                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+
+            void Choose(string header, string value)
+            {
+                Wait("combo " + header, () => FindNamed(header, ControlType.ComboBox) is not null);
+                var combo = FindNamed(header, ControlType.ComboBox)!;
+                var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) expand.Expand();
+                AutomationElement[] Items()
+                {
+                    var inside = combo.FindAll(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+                    return inside.Count > 0
+                        ? inside.Cast<AutomationElement>().ToArray()
+                        : AutomationElement.RootElement.FindAll(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
+                          .Cast<AutomationElement>().ToArray();
+                }
+                Wait("options for " + header, () => Items().Any(item => item.Current.Name == value));
+                var target = Items().First(item => item.Current.Name == value);
+                ((SelectionItemPattern)target.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expand.Collapse();
+            }
+
+            Wait("Studio utilities", () => Find("DesktopOrganize") is { Current.IsEnabled: true });
+            Invoke("DesktopOrganize");
+            Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
+            Choose("Colour palette", "Default");
+            Choose("Capture appearance", wanted);
+            Wait("dialog save", () => FindNamed("Save", ControlType.Button) is { Current.IsEnabled: true });
+            var save = FindNamed("Save", ControlType.Button)!;
+            ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
+            Console.WriteLine($"PASS app theme set to {wanted} with the palette on Default.");
+        }
+        catch
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+    }
+
+    private static string? SignInEntry()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue(RunValue) as string;
+    }
+}
