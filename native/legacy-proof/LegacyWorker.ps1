@@ -55,7 +55,7 @@ try{
     Expand-Archive -LiteralPath $portZip -DestinationPath $env:SR_NATIVE_ROOT
     $nativeExe=Join-Path $env:SR_NATIVE_ROOT 'SessionRecovery.DesktopTest.exe'
     Check ((Get-Item -LiteralPath $nativeExe).VersionInfo.FileVersion -ceq '5.3.0.0') 85
-    Check ((Get-Content -LiteralPath (Join-Path $env:SR_NATIVE_ROOT 'READ-ME-PORT.txt') -Raw).Contains('659e841132e0a831d2c84993fcbe1c1e6885b775')) 86
+    Check ((Get-Content -LiteralPath (Join-Path $env:SR_NATIVE_ROOT 'READ-ME-PORT.txt') -Raw).Contains('a9c3904de9ad0f675fe5af8e836f0aed9ad65294')) 86
     Stage 'W08 NativePackagedChecksum 1'
     RunOwned (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoLogo','-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File','CaptureOld.ps1') 'capture' 600000
     Stage 'W08 Complete 1'

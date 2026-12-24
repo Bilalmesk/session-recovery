@@ -26,6 +26,9 @@ foreach($assetName in @('SessionRecovery-4.0.1-portable.zip','SessionRecovery-4.
 # The port artifact is from 659e841; only workflow/notes/parity docs differ from
 # the reviewed current source. Refuse any code delta, and never rebuild the port.
 $portRevision='659e841132e0a831d2c84993fcbe1c1e6885b775'
+# PR workflow checked out synthetic merge a9c3904; both its tree and the
+# artifact head tree are identical c5a84399. README records GITHUB_SHA.
+if ((git rev-parse "$portRevision^{tree}") -cne 'c5a84399aeeeca75f1531967c0a36b1ed058426d'){throw 'Native artifact source tree drift'}
 foreach($path in @(git diff --name-only $portRevision $reviewed)){
     if($path -cnotin @('native/PARITY.md')){throw 'Native artifact product code differs'}
 }
