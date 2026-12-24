@@ -43,24 +43,15 @@ function ById($proc,[string]$id,[bool]$review=$false){
     }
 }
 function LegacyCaptureButton($proc){
-    $candidates=@(All (Root $proc) | Where-Object {$_.Current.Name -ceq 'Capture now' -and $_.Current.ProcessId -eq $proc.Id -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled})
-    foreach($e in $candidates) {
-        if($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){return $e}
-    }
-}
-function LegacyClick($proc,$e){
-    Check ($e -and $e.Current.ProcessId -eq $proc.Id -and $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.IsEnabled) 18
-    $pattern=$null
-    if($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){
-        $pattern.Invoke();return
-    }
     $proc.Refresh()
-    $h=[IntPtr]$proc.MainWindowHandle
-    Check ([W08Mouse]::Activate($h,$proc.Id)) 80
-    $rect=$e.Current.BoundingRectangle
-    Check (!$rect.IsEmpty -and $rect.Width -gt 10 -and $rect.Height -gt 10) 81
-    $x=[int]($rect.Left+$rect.Width/2);$y=[int]($rect.Top+$rect.Height/2)
-    Check ([W08Mouse]::Click($h,$proc.Id,$x,$y)) 82
+    if($proc.HasExited -or !$proc.MainWindowHandle){return}
+    $h=[W08Mouse]::FindButton($proc.MainWindowHandle,$proc.Id)
+    if($h -ne [IntPtr]::Zero){return $h}
+}
+function LegacyClick($proc,$button){
+    $proc.Refresh()
+    Check ([W08Mouse]::Activate($proc.MainWindowHandle,$proc.Id)) 80
+    Check ([W08Mouse]::ClickButton($proc.MainWindowHandle,$proc.Id,$button)) 82
 }
 function InvokeControl($e,[int]$owner,[int]$stage){
     Check ($null -ne $e -and $e.Current.ProcessId -eq $owner -and $e.Current.IsEnabled) $stage
@@ -130,6 +121,33 @@ public static class W08Mouse {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint f,uint x,uint y,uint data,UIntPtr info);
+    [StructLayout(LayoutKind.Sequential)] struct RECT {public int L,T,R,B;}
+    delegate bool ChildCallback(IntPtr h,IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,ChildCallback callback,IntPtr p);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder b,int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,UIntPtr w,System.Text.StringBuilder l,uint flags,uint ms,out UIntPtr result);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out RECT r);
+    static bool IsCapture(IntPtr h,int pid){
+        if(!Owner(h,pid)||!IsWindowVisible(h)||!IsWindowEnabled(h))return false;
+        var type=new System.Text.StringBuilder(256);
+        if(GetClassName(h,type,type.Capacity)==0||type.ToString().IndexOf("BUTTON",StringComparison.OrdinalIgnoreCase)<0)return false;
+        var text=new System.Text.StringBuilder(256); UIntPtr result;
+        if(SendMessageTimeout(h,13,(UIntPtr)text.Capacity,text,2,500,out result)==IntPtr.Zero)return false;
+        return text.ToString().Replace("&","").Trim().Equals("Capture now",StringComparison.OrdinalIgnoreCase);
+    }
+    public static IntPtr FindButton(IntPtr root,int pid){
+        if(!Owner(root,pid))return IntPtr.Zero;
+        IntPtr found=IntPtr.Zero;
+        EnumChildWindows(root,(h,p)=>{if(!IsCapture(h,pid))return true;found=h;return false;},IntPtr.Zero);
+        return found;
+    }
+    public static bool ClickButton(IntPtr root,int pid,IntPtr button){
+        RECT r;
+        if(!IsCapture(button,pid)||GetAncestor(button,2)!=root||!GetWindowRect(button,out r)||r.R-r.L<10||r.B-r.T<10)return false;
+        return Click(root,pid,(r.L+r.R)/2,(r.T+r.B)/2);
+    }
     static bool Owner(IntPtr h,int pid) { uint id; return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out id)!=0 && id==(uint)pid; }
     public static bool Activate(IntPtr h,int pid) {
         if(!Owner(h,pid))return false;
