@@ -149,18 +149,20 @@ jobs:
               try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { }
               Start-Sleep -Seconds 2
               $name = "system-$($system.Name)-app-$app"
-              Save-Shot $name
+              Save-Shot "$name-full"
               # The picture is cropped to the Studio window so it shows the app and not
-              # the runner's console behind it.
+              # the runner's console behind it. The full shot keeps its own name: GDI+
+              # refuses to save over the file it is still reading.
               $rect = Get-StudioRect
               $width = $rect.Right - $rect.Left
               $height = $rect.Bottom - $rect.Top
-              $full = [System.Drawing.Bitmap]::FromFile((Join-Path $shots "surface-$name.png"))
+              $file = Join-Path $shots "surface-$name.png"
+              $full = [System.Drawing.Bitmap]::FromFile((Join-Path $shots "surface-$name-full.png"))
               try {
                 $crop = $full.Clone((New-Object System.Drawing.Rectangle($rect.Left, $rect.Top, $width, $height)), $full.PixelFormat)
-                try { $crop.Save((Join-Path $shots "surface-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+                try { $crop.Save($file, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
               } finally { $full.Dispose() }
-              $file = Join-Path $shots "surface-$name.png"
+              Remove-Item -LiteralPath (Join-Path $shots "surface-$name-full.png") -Force
               $measures[$name] = Measure-Region $file ([int]($width * 0.3)) ([int]($height * 0.25)) ([int]($width * 0.92)) ([int]($height * 0.8))
               $rail = Measure-Region $file 8 80 48 ($height - 60)
               "PASS picture $name (content luminance $($measures[$name]), rail luminance $rail)" | Write-Host
