@@ -71,6 +71,27 @@ Unproven rows, named (implemented, no automated proof, so not counted as done): 
 
 The four Windows-surface rows moved to green on run 51421848771 of `Native C# verification`, job "Windows surfaces (tray, themes, shortcut, sign-in)", which prints `PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.`, `PASS the three switches turn back off and leave no entry and no shortcut.` and `PASS 14 named palettes beyond Default, and the chosen one survives a save.`
 
+## Where the two rows that are not green stand
+
+**Storage health and quarantine.** Built and wired: Diagnostics reports the health counts and
+the quarantine action moves unreadable captures older than a day into `Quarantine` inside the
+profile, moving nothing that is readable. What has been tested is its settings and file handling
+in the offline suites. What has not: the feature itself on a real Windows machine, so nobody has
+watched it report a count and move an aged unreadable file. It is unproven, not broken, and it is
+not counted as done.
+
+**Winget.** Not built. The manifest still points at the 4.0.1 MSI and there is no 5.x release to
+point at, so this cannot move until a release is cut.
+
+## The port, proved from a build rather than from source
+
+The packaged port is the artifact `SessionRecovery-CSharp-Port` (run 51589457266, head 659e841,
+`SessionRecovery-Port-5.3.0.0-win-x64.zip` with its `.sha256`). The lab's own run compiled head
+8f4ea743 and proved the migration: three real 4.x snapshots imported into the native profile,
+no duplicates, restore asking for consent, a new window coming up from the restored app, and the
+4.x folder byte-identical afterwards. The packaged artifact carries the same app code: 8f4ea743
+plus one commit that only adds the packaging step and notes.
+
 A row moves to green only when its test exists and has run on a Windows runner; a row is never marked green because the code looks right, and a row is never marked missing until the behaviour has been searched for under its other names too.
 
 ## How the unproven rows are proved instead
