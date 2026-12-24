@@ -217,6 +217,48 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\studio
           if (-not (Test-Path "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe")) { throw 'The Studio did not publish.' }
+      - name: Package the C# port for someone else to test
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = "$env:RUNNER_TEMP\port\SessionRecovery-Port"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          # The desktop-test flavour is the real app: dashboard, history, protection,
+          # tray. The default preview build is the synthetic sample window and would be
+          # the wrong thing to hand someone as "the port".
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true `
+            -p:SessionRecoveryDesktopTest=true -o $stage
+          $exe = Join-Path $stage 'SessionRecovery.DesktopTest.exe'
+          if (-not (Test-Path $exe)) { throw 'The port did not publish.' }
+          $version = (Get-Item $exe).VersionInfo.FileVersion
+          $readme = @(
+            "Session Recovery - C# port ($version), built from $env:GITHUB_SHA",
+            "",
+            "This is the C# port, not the shipped 4.0.1 PowerShell build. Nothing here is",
+            "installed: extract the folder and run SessionRecovery.DesktopTest.exe.",
+            "",
+            "It keeps its data in %LOCALAPPDATA%\Bilalmesk\Session Recovery Studio 5.3 Data,",
+            "which is a different profile from the PowerShell studio's 4.x snapshots. Use",
+            "Diagnostics then Import to bring the 4.x history across; the 4.x folder is",
+            "read-only to it and stays as it is.",
+            "",
+            "What to test: import the 4.x history, then restore from an imported snapshot.",
+            "That path, not the screens, is what decides whether this is a port or a rewrite."
+          ) -join [Environment]::NewLine
+          Set-Content -LiteralPath (Join-Path $stage 'READ-ME-PORT.txt') -Value $readme -Encoding UTF8
+          $zip = "$env:RUNNER_TEMP\port\SessionRecovery-Port-$version-win-x64.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "The port zip was not created: $zip" }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII
+          "port=$(Split-Path $zip -Leaf)" >> $env:GITHUB_STEP_SUMMARY
+          "port_version=$version" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionRecovery-CSharp-Port
+          path: ${{ runner.temp }}/port/*.zip*
+
       - name: Open the Studio and capture what it shows
         continue-on-error: true
         shell: pwsh
