@@ -309,12 +309,29 @@ internal static partial class HostedFinishSmoke
             finally
             {
                 File.WriteAllText(Path.Combine(results,"stop"),"");
-                Require(actor.WaitForExit(20000) && actor.ExitCode==0,"Browser actor did not close normally.");
+                Console.WriteLine("W02 ThumbnailCleanupStage 1");
+                // Closing the persistent browser can take longer after another
+                // separate installed scenario. Require a normal exit and its
+                // closed marker; never treat a timeout as a pass.
+                bool actorExited=actor.WaitForExit(45000);
+                Console.WriteLine($"W02 ThumbnailActorExited {(actorExited?1:0)}");
+                if(actorExited) Console.WriteLine($"W02 ThumbnailActorExit {unchecked((uint)actor.ExitCode)}");
+                Require(actorExited && actor.ExitCode==0 && File.Exists(Path.Combine(results,"closed")),"Browser actor did not close normally.");
+                Console.WriteLine("W02 ThumbnailCleanupStage 2");
             }
         }
         finally
         {
-            if(!fixture.HasExited) Require(fixture.CloseMainWindow() && fixture.WaitForExit(15000),"Could not close owned fixture.");
+            Console.WriteLine("W02 ThumbnailCleanupStage 3");
+            if(!fixture.HasExited)
+            {
+                bool requested=fixture.CloseMainWindow();
+                Console.WriteLine($"W02 ThumbnailFixtureClose {(requested?1:0)}");
+                bool fixtureExited=fixture.WaitForExit(15000);
+                Console.WriteLine($"W02 ThumbnailFixtureExited {(fixtureExited?1:0)}");
+                Require(requested && fixtureExited,"Could not close owned fixture.");
+            }
+            Console.WriteLine("W02 ThumbnailCleanupStage 4");
         }
     }
 }

@@ -278,8 +278,13 @@ internal static partial class HostedFinishSmoke
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };
         });
         if (desktop) ReviewReport(process);
+        bool thumbnail=desktop && Environment.GetEnvironmentVariable("SR_LAB_THUMBNAILS")=="1";
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 5");
         using var exitHandle = ObserveExit(process);
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 6");
         Require(process.CloseMainWindow(), "Could not close the installed preview.");
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 7");
         VerifyExit(exitHandle, 10000, "Installed preview");
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 8");
     }
 }
