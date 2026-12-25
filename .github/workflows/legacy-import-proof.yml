@@ -1,13 +1,13 @@
-name: Packaged legacy and C# port import and restore (isolated)
+name: Packaged legacy and C# port responsiveness (isolated)
 on:
   push:
-    branches: ['dot/session-recovery-legacy-portable-proof']
+    branches: ['dot/session-recovery-package-speed-proof']
 permissions:
   contents: read
   actions: read
 jobs:
   legacy-proof:
-    if: github.repository == 'Bilalmesk/session-recovery' && github.ref == 'refs/heads/dot/session-recovery-legacy-portable-proof'
+    if: github.repository == 'Bilalmesk/session-recovery' && github.ref == 'refs/heads/dot/session-recovery-package-speed-proof'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -44,7 +44,7 @@ jobs:
           if(Test-Path -LiteralPath $dest){throw 'Existing native artifact path'}
           Expand-Archive -LiteralPath $zip -DestinationPath $dest
           Write-Output 'W08 NativeOuterArtifactDigest 1'
-      - name: Parse and run actual dashboard/import/restore proof
+      - name: Parse and run same-host dashboard and capture timing
         shell: pwsh
         run: |
           foreach ($path in Get-ChildItem native/legacy-proof -Filter '*.ps1') {

@@ -172,133 +172,93 @@ public static class W08Mouse {
     $profile=Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3 Data'
     Check (!(Test-Path -LiteralPath $legacy) -and !(Test-Path -LiteralPath $profile)) 12
     $portable=$env:SR_PORTABLE_ROOT
-    Check (!$([string]::IsNullOrWhiteSpace($portable)) -and $portable.StartsWith($env:TEMP+'\',[StringComparison]::OrdinalIgnoreCase)) 13
+    $nativeRoot=$env:SR_NATIVE_ROOT
+    Check ($portable.StartsWith($env:TEMP+'\',[StringComparison]::OrdinalIgnoreCase) -and $nativeRoot.StartsWith($env:TEMP+'\',[StringComparison]::OrdinalIgnoreCase)) 13
     $fixtureRoot=Join-Path $env:TEMP 'owned restore fixture'
     Check (!(Test-Path -LiteralPath $fixtureRoot)) 13
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke') -Destination $fixtureRoot -Recurse
     $target=Join-Path $fixtureRoot 'SRDesktopFixture.exe'
     $fixture=Start-Process -FilePath $target -WorkingDirectory $fixtureRoot -PassThru
     $null=WaitFor {$fixture.Refresh(); !$fixture.HasExited -and $fixture.MainWindowHandle -ne 0} 14
-    $old=Start-Process -FilePath (Join-Path $portable 'SessionRecovery.exe') -WorkingDirectory $portable -PassThru
-    $null=WaitFor {ByName $old 'Dashboard'} 15 90
-    Write-Output 'W08 Dashboard 1'
-    $null=WaitFor {LegacyCaptureButton $old} 16
-    Import-Module (Join-Path $portable 'SessionRecovery.psm1') -Force -ErrorAction Stop
-    $snapshotDir=Join-Path $legacy 'snapshots'
-    $expected=@()
-    for($i=1;$i -le 3;$i++){
-        $before=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' -ErrorAction SilentlyContinue | ForEach-Object FullName)
-        $button=WaitFor {LegacyCaptureButton $old} 17
-        LegacyClick $old $button
-        $null=WaitFor {
-            $new=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' -ErrorAction SilentlyContinue | Where-Object {$_.FullName -cnotin $before})
-            $new.Count -eq 1 -and $null -ne (LegacyCaptureButton $old)
-        } 19 45
-        $found=@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*' | Where-Object {$_.FullName -cnotin $before})
-        Check ($found.Count -eq 1) 20
-        $snap=Read-SRSnapshotFile -Path $found[0].FullName
-        Check (@($snap.apps | Where-Object {$_.PSObject.Properties['exe'] -and $_.exe -ieq $target}).Count -ge 1) 21
-        $expected+=@{at=[DateTimeOffset]::Parse([string]$snap.capturedAt,[Globalization.CultureInfo]::InvariantCulture).ToString('o'); fixture=$target}
-        Start-Sleep -Milliseconds 1300
-    }
-    Check (@(Get-ChildItem -LiteralPath $snapshotDir -File -Filter 'session-*.json*').Count -eq 3) 22
-    Check ((@($expected|ForEach-Object at|Select-Object -Unique)).Count -eq 3) 22
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'results\expected.json'),($expected|ConvertTo-Json -Depth 3),(New-Object Text.UTF8Encoding($false)))
-    Write-Output 'W08 ManualCaptures 3'
-    Write-Output 'W08 OwnedTargets 3'
-    Check (CloseOwned $old) 23
-    $old=$null
-    Check (CloseOwned $fixture) 24
-    $original=$fixture.Id; $fixture=$null
-    $oldBefore=Inventory $legacy
-    Start-Sleep -Seconds 2
-    Check ((Inventory $legacy) -ceq $oldBefore) 25
-    Check (!$([string]::IsNullOrWhiteSpace($env:SR_NATIVE_ROOT)) -and $env:SR_NATIVE_ROOT.StartsWith($env:TEMP+'\',[StringComparison]::OrdinalIgnoreCase)) 29
-    $desktop=Join-Path $env:SR_NATIVE_ROOT 'SessionRecovery.DesktopTest.exe'
-    $native=Start-Process -FilePath $desktop -WorkingDirectory (Split-Path -Parent $desktop) -PassThru
-    $null=WaitFor { $title=ById $native 'DesktopPageTitle'; $title -and $title.Current.Name -ceq 'Dashboard'} 30 90
+    $snapshots=Join-Path $legacy 'snapshots'
     $records=Join-Path $profile 'Local Captures'
-    Check (@(Get-ChildItem -LiteralPath $records -Filter 'capture-*.srse' -File -ErrorAction SilentlyContinue).Count -eq 0) 31
-    function ImportThroughDiagnostics([int]$count){
-        Click $native 'DesktopInsights' 32
-        $null=WaitFor { $p=ById $native 'StudioPageTitle'; $p -and $p.Current.Name -ceq 'Diagnostics' } 33
-        Click $native 'DesktopImportLegacy' 34
-        $confirm=WaitFor {ByName $native 'Import' $true} 35
-        $null=WaitFor {ByName $native 'Import Session Recovery 4.x snapshots?'} 36
-        InvokeControl $confirm $native.Id 37
-        $null=WaitFor {
-            $status=ById $native 'LocalCaptureStatus'
-            $status -and $status.Current.Name.Contains("$count imported") -and
-                $status.Current.Name.Contains("$((3-$count)) already present")
-        } 38 90
-        Check (@(Get-ChildItem -LiteralPath $records -Filter 'capture-*.srse' -File).Count -eq 3) 39
+    function Files([string]$dir,[string]$filter){
+        @(Get-ChildItem -LiteralPath $dir -File -Filter $filter -ErrorAction SilentlyContinue | ForEach-Object FullName)
     }
-    ImportThroughDiagnostics 3
-    Click $native 'DesktopNavSnapshots' 40
-    $list=WaitFor {ById $native 'LocalCaptureHistory'} 41
-    $null=WaitFor { @(All $list | Where-Object {$_.Current.Name.Contains('Imported')}).Count -ge 1 } 42
-    Write-Output 'W08 DiagnosticsImported 3'
-    Check ((Inventory $legacy) -ceq $oldBefore) 43
-    Write-Output 'W08 LegacyManifestFirst 1'
-    $nativeBefore=Inventory $records
-    ImportThroughDiagnostics 0
-    Check ((Inventory $records) -ceq $nativeBefore) 44
-    Write-Output 'W08 RepeatNoNewIds 1'
-    Check ((Inventory $legacy) -ceq $oldBefore) 45
-    Write-Output 'W08 LegacyManifestRepeat 1'
+    function Marker([string]$metric,[int]$i,$clock){
+        Write-Output ('W08 {0} {1} {2}' -f $metric,$i,$clock.ElapsedMilliseconds)
+    }
+    for($i=1;$i -le 4;$i++){
+        # Alternate first app so warm host drift is not always in one direction.
+        $order=if($i % 2){@('old','native')}else{@('native','old')}
+        foreach($kind in $order){
+            if($kind -ceq 'old'){
+                $before=@(Files $snapshots 'session-*.json*')
+                Check ($before.Count -eq ($i-1)) 101
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                $old=Start-Process -FilePath (Join-Path $portable 'SessionRecovery.exe') -WorkingDirectory $portable -PassThru
+                $button=WaitFor {if((ByName $old 'Dashboard')){LegacyCaptureButton $old}} 102 90
+                $clock.Stop(); Marker 'OldLaunch' $i $clock
+                $old.Refresh()
+                Check ([W08Mouse]::Activate($old.MainWindowHandle,$old.Id)) 103
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                Check ([W08Mouse]::ClickButton($old.MainWindowHandle,$old.Id,$button)) 104
+                $null=WaitFor {
+                    $new=@(Files $snapshots 'session-*.json*' | Where-Object {$_ -cnotin $before})
+                    $new.Count -eq 1 -and $null -ne (LegacyCaptureButton $old)
+                } 105 90
+                $clock.Stop(); Marker 'OldCapture' $i $clock
+                $found=@(Files $snapshots 'session-*.json*' | Where-Object {$_ -cnotin $before})
+                Check ($found.Count -eq 1) 106
+                if($i -eq 1){Import-Module (Join-Path $portable 'SessionRecovery.psm1') -Force -ErrorAction Stop}
+                $snap=Read-SRSnapshotFile -Path $found[0]
+                Check (@($snap.apps | Where-Object {$_.PSObject.Properties['exe'] -and $_.exe -ieq $target}).Count -ge 1) 107
+                Check (CloseOwned $old) 108
+                $old=$null
+            } else {
+                $before=@(Files $records 'capture-*.srse')
+                Check ($before.Count -eq ($i-1)) 111
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                $native=Start-Process -FilePath (Join-Path $nativeRoot 'SessionRecovery.DesktopTest.exe') -WorkingDirectory $nativeRoot -PassThru
+                $start=WaitFor {
+                    $title=ById $native 'DesktopPageTitle'
+                    $b=ById $native 'LocalCaptureStart'
+                    $status=ById $native 'LocalCaptureStatus'
+                    if($title -and $title.Current.Name -ceq 'Dashboard' -and $b -and $b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $status -and ($status.Current.Name.Contains('No local captures yet') -or $status.Current.Name.Contains('These captures stay on this PC'))){$b}
+                } 112 90
+                $clock.Stop(); Marker 'NativeLaunch' $i $clock
+                $total=[Diagnostics.Stopwatch]::StartNew()
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                InvokeControl $start $native.Id 113
+                $choices=WaitFor {
+                    $list=ById $native 'LocalCaptureChoices'
+                    if($list -and !$list.Current.IsOffscreen -and @(All $list | Where-Object {$_.Current.Name -like '*SRDesktopFixture*'}).Count -gt 0){$list}
+                } 114 90
+                $clock.Stop(); Marker 'NativeDiscover' $i $clock
+                SelectRow $native $choices 'SRDesktopFixture' 115
+                $save=WaitFor { $b=ById $native 'LocalCaptureSave'; if($b -and $b.Current.IsEnabled -and !$b.Current.IsOffscreen){$b} } 116
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                InvokeControl $save $native.Id 117
+                $null=WaitFor {
+                    $new=@(Files $records 'capture-*.srse' | Where-Object {$_ -cnotin $before})
+                    $status=ById $native 'LocalCaptureStatus'
+                    $ready=ById $native 'LocalCaptureStart'
+                    $new.Count -eq 1 -and $status -and $status.Current.Name.Contains('Capture saved') -and $ready -and $ready.Current.IsEnabled -and !$ready.Current.IsOffscreen
+                } 118 90
+                $clock.Stop();$total.Stop(); Marker 'NativeSave' $i $clock;Marker 'NativeTotal' $i $total
+                Check (CloseOwned $native) 119
+                $native=$null
+            }
+            Start-Sleep -Milliseconds 1300
+        }
+        Check (@(Files $snapshots 'session-*.json*').Count -eq $i -and @(Files $records 'capture-*.srse').Count -eq $i) 120
+    }
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'results\expected.json'),(@{fixture=$target}|ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
     & (Join-Path $PSScriptRoot 'probe\SessionRecovery.LegacyProbe.exe')
-    Check ($LASTEXITCODE -eq 0) 46
-    Check ((Inventory $legacy) -ceq $oldBefore) 47
-    $list=WaitFor {ById $native 'LocalCaptureHistory'} 48
-    SelectRow $native $list 'Imported' 49
-    Click $native 'LocalCaptureOpenRestore' 50
-    $choices=WaitFor {ById $native 'LocalRestoreChoices' $true} 51
-    $initial=ById $native 'LocalRestoreOpen' $true
-    Check (!$initial -or !$initial.Current.IsEnabled) 52
-    SelectRow $native $choices 'SRDesktopFixture.exe' 53
-    Click $native 'LocalRestoreNext' 54 $true
-    $exact=WaitFor {ById $native 'LocalRestoreExactItems' $true} 55
-    $null=WaitFor { @(All $exact | Where-Object {$_.Current.Name -ieq $target}).Count -eq 1 } 56
-    $consent=WaitFor {ById $native 'LocalRestoreConsentCheck' $true} 57
-    $pattern=$null
-    Check ($consent.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) 58
-    Check ($pattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) 59
-    $go=ById $native 'LocalRestoreOpen' $true
-    Check ($go -and !$go.Current.IsEnabled) 60
-    Check (@(Get-Process -Name SRDesktopFixture -ErrorAction SilentlyContinue).Count -eq 0) 61
-    $pattern.Toggle()
-    Write-Output 'W08 ExactConsent 1'
-    Click $native 'LocalRestoreOpen' 62 $true
-    $null=WaitFor { $status=ById $native 'LocalRestoreStatus' $true; $status -and $status.Current.Name.Contains('Windows acknowledged 1 requests') -and $status.Current.Name.Contains('App windows observed: 1/1')} 63 60
-    $reopened=WaitFor {
-        $p=@(Get-Process -Name SRDesktopFixture -ErrorAction SilentlyContinue)
-        if($p.Count -eq 1 -and $p[0].Id -ne $original -and $p[0].Path -ieq $target -and $p[0].MainWindowHandle -ne 0 -and $p[0].MainWindowTitle -ceq 'Disposable lab window'){$p[0]}
-    } 64 60
-    Write-Output 'W08 RestoredOwnedWindow 1'
-    Check ((Inventory $legacy) -ceq $oldBefore) 65
-    Write-Output 'W08 LegacyManifestRestore 1'
-    Check (CloseOwned $reopened) 66; $reopened=$null
-    Click $native 'LocalRestoreBack' 67 $true
-    $null=WaitFor {
-        $native.Refresh()
-        $title=ById $native 'DesktopPageTitle'
-        $title -and !$title.Current.IsOffscreen -and $null -eq (ById $native 'LocalRestoreChoices' $true)
-    } 67
-    # Actual restore is already proved. Disarm background protection in this
-    # disposable native profile before the cleanup-only normal close.
-    Click $native 'DesktopProtection' 68
-    foreach($id in @('ProtectionActive','CloseToTray','ProtectAfterExit')){
-        $option=WaitFor {ById $native $id} 69
-        $toggle=$null
-        Check ($option.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$toggle)) 69
-        if($toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On){$toggle.Toggle()}
-    }
-    Click $native 'PrimaryButton' 72
-    $null=WaitFor { $status=ById $native 'LocalCaptureStatus'; $status -and $status.Current.Name.Contains('Protection settings saved') } 73
-    $native.Refresh()
-    Check (CloseOwned $native) 74; $native=$null
-    Check ((Inventory $legacy) -ceq $oldBefore) 75
-    Write-Output 'W08 NormalCleanup 1'
+    Check ($LASTEXITCODE -eq 0) 121
+    Check (CloseOwned $fixture) 122
+    $fixture=$null
+    Write-Output 'W08 PerformanceVerified 4'
 } catch {
     if($_.Exception.Message -cmatch '^W08 Failure [0-9]+$'){Write-Output $_.Exception.Message}
     else {Write-Output ('W08 Unexpected '+$_.Exception.GetType().Name+' '+$_.InvocationInfo.ScriptLineNumber)}

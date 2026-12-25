@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 if(!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
    $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne 'refs/heads/dot/session-recovery-legacy-portable-proof' -or $env:GITHUB_JOB -cne 'legacy-proof' -or
+   $env:GITHUB_REF -cne 'refs/heads/dot/session-recovery-package-speed-proof' -or $env:GITHUB_JOB -cne 'legacy-proof' -or
    $ExpectedRevision -cne $env:GITHUB_SHA -or (git rev-parse HEAD) -cne $ExpectedRevision){throw 'Wrong disposable proof scope'}
 $reviewed='8999d17e4b652c577192a1f48cc4f419707dc042'
 git merge-base --is-ancestor $reviewed HEAD
@@ -60,10 +60,22 @@ try{
   $stages=@(Get-Content -LiteralPath $log)
   $stages | ForEach-Object {if($_ -cmatch '^W08 [A-Za-z]+ [0-9]+( [0-9]+)?$' -or $_ -cmatch '^W08 (Unexpected|WorkerUnexpected) [A-Za-z]+( [0-9]+)?$'){Write-Output $_}}
   if(!$done -or $worker.ExitCode -ne 0 -or $stages[-1] -cne 'W08 Complete 1'){throw 'Incomplete packaged migration proof'}
-  foreach($proof in @('W08 StandardUser 1','W08 PackagedChecksum 1','W08 NativePackagedChecksum 1','W08 Dashboard 1','W08 ManualCaptures 3','W08 OwnedTargets 3','W08 DiagnosticsImported 3','W08 LegacyManifestFirst 1','W08 RepeatNoNewIds 1','W08 LegacyManifestRepeat 1','W08 OriginalTimesAndOwnedTargets 3','W08 ExactConsent 1','W08 RestoredOwnedWindow 1','W08 LegacyManifestRestore 1','W08 NormalCleanup 1')){
+  foreach($proof in @('W08 StandardUser 1','W08 PackagedChecksum 1','W08 NativePackagedChecksum 1','W08 ExactNativeCaptures 4','W08 PerformanceVerified 4')){
     if($proof -cnotin $stages){throw 'Missing required proof marker'}
   }
-  Write-Output "Verified CI-packaged branch artifacts 17708067063 -> 17769008724 on Windows build $([Environment]::OSVersion.Version.Build), not MSI or release ZIP."
+  foreach($metric in @('OldLaunch','OldCapture','NativeLaunch','NativeDiscover','NativeSave','NativeTotal')){
+    $times=@()
+    foreach($sample in 1..4){
+      $matches=@($stages | Where-Object {$_ -cmatch "^W08 $metric $sample [0-9]+$"})
+      if($matches.Count -ne 1){throw 'Missing or duplicate timed sample'}
+      $value=[long](($matches[0] -split ' ')[3])
+      if($value -le 0){throw 'Invalid zero timing'}
+      $times+=$value
+    }
+    $warm=@($times[1..3] | Sort-Object)
+    Write-Output "W08 $metric milliseconds fresh=$($times[0]) warmMedian=$($warm[1]) warmRange=$($warm[0])..$($warm[2])"
+  }
+  Write-Output "Same host Windows build $([Environment]::OSVersion.Version.Build); 1 fresh-profile and 3 warm-launch samples per exact CI ZIP; polling granularity 200ms, no cold-machine or installed MSI claim."
 } finally {
   if($null -ne $worker -and !$worker.HasExited){Stop-Process -Id $worker.Id -Force}
   Remove-LocalUser -Name $name
