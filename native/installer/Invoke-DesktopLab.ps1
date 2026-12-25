@@ -60,7 +60,7 @@ try {
             @('W02 LayoutFittedMaximized 1')
         } else {
             @('W02 ThumbnailOff 1','W02 ThumbnailExcluded 1','W02 ThumbnailManualColors 1','W02 ThumbnailPeriodic 1',
-              'W02 ThumbnailToggleRetention 1','W02 ThumbnailReportPrivacy 1','W02 ThumbnailBrowser 1')
+              'W02 ThumbnailToggleRetention 1','W02 ThumbnailReportPrivacy 1','W02 ThumbnailBrowserRuntimeVerified 1','W02 ThumbnailBrowser 1')
         }
         foreach($stage in $required){if($stages -cnotcontains $stage){throw 'Missing exact scenario evidence.'}}
         if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}

@@ -117,6 +117,8 @@ async Task<IBrowserContext> Start(string folder)
 }
 if(thumbnailOnly)
 {
+    if(!string.Equals(image,Environment.GetEnvironmentVariable("SR_TEST_BROWSER"),StringComparison.OrdinalIgnoreCase))
+        return 54; // actual actor and installed capture must use the same verified executable.
     bool preexisting=BrowserProfiles.Running(image);
     Console.WriteLine($"W02 ThumbnailBrowserPreexisting {(preexisting?1:0)}");
     if(preexisting) return 53; // never attribute an unrelated window to this fixture.

@@ -54,8 +54,19 @@ try {
         foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'thumbnail payload'}
         $env:SR_LAB_THUMBNAILS='1'
         $env:SR_LAB_BROWSER='Chromium'
-        $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
+        # Other independently verified standard-user scenarios may leave a
+        # restored browser visible in this Windows session. A user-specific
+        # copy of the same pinned browser runtime gives this actor its own
+        # executable identity as well as its own profile; never close another
+        # scenario's restored window to make a cleanup test pass.
+        $fixtureBrowsers=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
+        $fixtureExe=(Get-ChildItem -LiteralPath $fixtureBrowsers -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+        $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:TEMP 'StudioThumbnailBrowsers'
+        Check (!(Test-Path -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH)) 'fresh thumbnail browser runtime'
+        Copy-Item -LiteralPath $fixtureBrowsers -Destination $env:PLAYWRIGHT_BROWSERS_PATH -Recurse
         $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+        Check ($env:SR_TEST_BROWSER -ine $fixtureExe -and (Digest $env:SR_TEST_BROWSER) -eq (Digest $fixtureExe)) 'thumbnail browser executable identity'
+        Stage 'W02 ThumbnailBrowserRuntimeVerified 1'
         $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
         $env:GITHUB_ACTIONS='true'
         $studio=Start-Process -FilePath $exe -PassThru
