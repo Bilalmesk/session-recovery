@@ -1,0 +1,49 @@
+name: Native sibling-window hint evidence
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths: ['native/SessionRecovery.SiblingWindowLab/**', 'native/SessionRecovery.Core/**', 'native/installer/Invoke-SiblingWindowLab.ps1', '.github/workflows/native-sibling-window-lab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-sibling-window-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+jobs:
+  sibling-window-lab:
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'dot/native-sibling-window-hints'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind the actual integrated source
+        shell: pwsh
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tree = git rev-parse 'HEAD^{tree}'
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or
+              (git show -s --format=%P HEAD) -cne "$env:EXPECTED_BASE $env:EXPECTED_HEAD" -or
+              $tree -cne (git rev-parse "$env:EXPECTED_HEAD^{tree}")) { throw 'Refresh and verify the integrated source.' }
+          "Verified exact integrated tree $tree" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run disposable standard-user fixture with no installed app
+        shell: pwsh
+        run: |
+          ./native/installer/Invoke-SiblingWindowLab.ps1
+          'Verified 4/4 bounded scans and 4/4 unique fixture review rows, synthetic HWND/process scope, first-window geometry and thumbnail readback, negative distinct process, disabled hint and pre-native cancellation. Hosted Windows Server only.' >> $env:GITHUB_STEP_SUMMARY
