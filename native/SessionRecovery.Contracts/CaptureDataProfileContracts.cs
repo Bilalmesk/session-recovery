@@ -211,6 +211,43 @@ internal static class CaptureDataProfileContracts
             WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
             "VLC uses the matching local file and saved time, never an unrelated recent item");
 
+        // A recent media time is not a live position. Only a confirmed auto-resume
+        // policy lets the first sample seed the estimator from that saved time.
+        var sample = new VlcSample(8,12,media.File,media.Seconds,0,1000,0);
+        foreach (var (major, config, expected) in new[]
+        {
+            (3, "[qt]\r\nqt-continue=2\r\n", 126),
+            (3, "qt-continue=1\n", 0),
+            (3, "qt-continue=0\n", 0),
+            (3, "#qt-continue=2\n", 0),
+            (3, "qt-continue-playback=2\n", 0),
+            (3, "qt-continue=2\nqt-continue=1\n", 0),
+            (3, "\uFEFFqt-continue=0\nqt-continue=2\n", 126),
+            (3, "qt-continue=2\nqt-continue=oops\n", 0),
+            (3, " qt-continue=2\n", 0),
+            (4, "qt-continue=2\n", 0),
+            (0, "qt-continue=2\n", 0),
+        })
+        {
+            int seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(major, config));
+            check(seconds == expected && media.File == @"C:\Video\test.mp4",
+                "VLC Qt mode preserves file capture but seeds only a verified Always-resume position");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            var file = Path.Combine(scratch, "synthetic-vlc.mp4");
+            File.WriteAllBytes(file, []);
+            foreach (var (policy, expectedArgs) in new[] {
+                ("qt-continue=1", new[] { file }),
+                ("qt-continue=2", new[] { "--start-time=126", file }) })
+            {
+                var seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(3, policy));
+                var context = new AppContextData(null, false, 0, file, seconds);
+                check(context.Arguments(@"C:\Fixture\vlc.exe").Single().SequenceEqual(expectedArgs),
+                    "approved VLC restore argument projection: file only for Ask, position for Always");
+            }
+        }
+
         var anchor=new VlcSample(8,12,"clip",126,500,2000,126);
         var playing=anchor with {Tick=182000,CpuMs=1250};
         check(VlcPlayback.Estimate(anchor,playing,true)==306 &&

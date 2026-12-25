@@ -25,19 +25,35 @@ internal static class VlcPlayback
         return (int)Math.Min(2147484L,prior.Position+ms/1000);
     }
 
+    // VLC 3 Qt: 0 = Never, 1 = Ask, 2 = Always. A RecentsMRL time is
+    // historical; the Ask prompt is not evidence that the user accepted it.
+    internal static bool QtAlwaysResumes(int major, string vlcrc)
+    {
+        if (major != 3) return false;
+        ReadOnlySpan<char> data = vlcrc.AsSpan();
+        if (!data.IsEmpty && data[0] == '\uFEFF') data = data[1..];
+        const string key = "qt-continue=";
+        bool always = false;
+        foreach (var range in data.Split('\n'))
+        {
+            var line = data[range].TrimEnd('\r');
+            if (line.StartsWith(key, StringComparison.Ordinal))
+                always = line[key.Length..].SequenceEqual("2");
+        }
+        return always;
+    }
+
     internal static int Observe(uint processId,string file,int saved,string directory)
     {
-        bool autoResume=false;
-        try
-        {
-            var settings=BrowserProfiles.ReadBounded(Path.Combine(directory,"vlcrc"),1024*1024);
-            autoResume=Encoding.UTF8.GetString(settings).Split('\n').Any(line=>line.Trim()=="qt-continue=1");
-        }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { }
         try
         {
             using var player=Process.GetProcessById(checked((int)processId));
             if(!player.ProcessName.Equals("vlc",StringComparison.OrdinalIgnoreCase) || player.HasExited) return 0;
+            // Unknown releases must not inherit a stale VLC 3 setting.
+            int major=player.MainModule?.FileVersionInfo.FileMajorPart ?? 0;
+            if (major != 3) return 0;
+            var settings=BrowserProfiles.ReadBounded(Path.Combine(directory,"vlcrc"),1024*1024);
+            bool autoResume=QtAlwaysResumes(major,Encoding.UTF8.GetString(settings));
             var sample=new VlcSample(player.Id,player.StartTime.ToUniversalTime().Ticks,file,saved,
                 player.TotalProcessorTime.TotalMilliseconds,Environment.TickCount64,0);
             lock(Gate)
@@ -47,6 +63,6 @@ internal static class VlcPlayback
                 return position;
             }
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { return autoResume?saved:0; }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { return 0; }
     }
 }
