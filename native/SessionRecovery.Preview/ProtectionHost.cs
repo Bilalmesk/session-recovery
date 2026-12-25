@@ -64,37 +64,62 @@ internal static class ProtectionHost
         window.Content=panel;
         window.Closed+=(_,_)=>stop.Set();
         bool paused=policy.Paused(DateTimeOffset.UtcNow);
-        bool localPause=false;
+        bool holdOnError=false;
+        DesktopTray? currentTray=null;
+        void ShowState()
+        {
+            label.Text = holdOnError ? "Automatic capture is suspended in this worker. Protection settings could not be saved or verified. Retry in the tray or open Studio." :
+                paused ? "Automatic protection is paused." : "Protection is running. Studio is closed.";
+            currentTray?.Enable(true);
+        }
         void Command(int choice)
         {
-            if(choice==4) stop.Set();
-            if(choice==3)
+            if(stop.WaitOne(0)) return;
+            if(choice==4) { stop.Set(); return; }
+            if(choice is DesktopTray.PauseCommand or DesktopTray.ResumeBackgroundCommand)
             {
-                if(paused) choice=1;
-                else localPause=!localPause;
+                try
+                {
+                    policy=BackgroundProtectionPause.SetForCurrentUser(choice == DesktopTray.PauseCommand);
+                    if(!policy.Enabled || !policy.ProtectAfterExit) { stop.Set(); return; }
+                    paused=policy.Paused(DateTimeOffset.UtcNow);
+                    holdOnError=false;
+                    ShowState();
+                }
+                catch(Exception e) when(e is not OutOfMemoryException)
+                {
+                    // Never keep capturing after a failed pause or imply it will survive restart.
+                    holdOnError=true;
+                    ShowState();
+                    currentTray?.Notice(label.Text);
+                    window.Activate();
+                }
+                return;
             }
             if(choice==1)
             {
                 try { StartPeer(Studio); }
                 catch(Exception e) when(e is not OutOfMemoryException) { window.Activate(); }
             }
-            if(choice==5 && policy.HibernateGuard && !paused && !localPause) _=HibernateCheckpoint();
+            if(choice==5 && policy.HibernateGuard && !paused && !holdOnError) _=HibernateCheckpoint();
         }
         static async Task HibernateCheckpoint()
         {
             try { await LocalCaptureStore.ProtectWorkspaceAsync(false,CancellationToken.None,true); }
             catch(Exception e) when(e is not OutOfMemoryException) { }
         }
-        using var tray=new DesktopTray(window,Command,()=>paused || localPause){MonitorOnly=true};
-        tray.Enable(true);
+        using var tray=new DesktopTray(window,Command,()=>paused){MonitorOnly=true};
+        currentTray=tray;
+        ShowState();
         if(!tray.Active) window.Activate();
-        else tray.Notice("Studio closed. Protection is running. Use the tray menu to pause or stop.");
+        else tray.Notice(paused ? "Studio closed. Automatic protection is paused." : "Studio closed. Protection is running. Use the tray menu to pause or stop.");
         using var cancel=new CancellationTokenSource();
         _=StudioUpdates.WatchAsync(tray.Notice,cancel.Token);
         var wait=ThreadPool.RegisterWaitForSingleObject(stop,(_,_)=>cancel.Cancel(),null,Timeout.Infinite,true);
         var next=DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
         var last=DateTimeOffset.UtcNow;
         DateTimeOffset? changed=null;
+        var nextPausedReview=DateTimeOffset.UtcNow.AddSeconds(30);
         nint prior=0;
         try
         {
@@ -102,10 +127,21 @@ internal static class ProtectionHost
             {
                 await Task.Delay(1500,cancel.Token);
                 var now=DateTimeOffset.UtcNow;
+                if((paused || holdOnError) && now>=nextPausedReview)
+                {
+                    nextPausedReview=now.AddSeconds(30);
+                    try { policy=settings.Read().Protection; }
+                    catch(Exception e) when(e is not OutOfMemoryException)
+                    {
+                        if(!holdOnError) { holdOnError=true; ShowState(); tray.Notice(label.Text); }
+                        continue;
+                    }
+                    if(!policy.Enabled || !policy.ProtectAfterExit) break;
+                }
                 bool wasPaused=paused;
                 paused=policy.Paused(now);
-                if(wasPaused!=paused || localPause) tray.Enable(true);
-                if(paused || localPause || policy.PauseIdle && DesktopTray.Idle(policy.Tuning?.IdleMinutes??15) ||
+                if(wasPaused!=paused) ShowState();
+                if(paused || holdOnError || policy.PauseIdle && DesktopTray.Idle(policy.Tuning?.IdleMinutes??15) ||
                     policy.PauseFullscreen && DesktopTray.Fullscreen()) continue;
                 var foreground=DesktopTray.GetForegroundWindow();
                 if(foreground!=0 && foreground!=prior)

@@ -7,6 +7,7 @@ namespace SessionRecovery.Preview;
 
 internal sealed class DesktopTray : IDisposable
 {
+    internal const int PauseCommand = 3, ResumeBackgroundCommand = 9;
     private const string AutoKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string AutoValue = "Bilalmesk.SessionRecovery.Studio53";
     private static string Command => "\"" + Environment.ProcessPath + "\" --sign-in";
@@ -185,7 +186,9 @@ internal sealed class DesktopTray : IDisposable
         {
             AppendMenuW(menu, 0, 1, "Open Studio");
             if(!MonitorOnly) AppendMenuW(menu, 0, 2, "Review a capture…");
-            AppendMenuW(menu, 0, 3, paused() ? "Resume protection" : "Pause protection");
+            bool isPaused = paused();
+            var pauseAction = MonitorOnly && isPaused ? ResumeBackgroundCommand : PauseCommand;
+            AppendMenuW(menu, 0, (nuint)pauseAction, isPaused ? "Resume protection" : "Pause protection");
             if(!MonitorOnly) AppendMenuW(menu, 0, 7, "Workspaces…");
             if(!MonitorOnly) AppendMenuW(menu, 0, 8, "Review last undo…");
             if(!MonitorOnly) AppendMenuW(menu, 0, 6, "Hibernate with checkpoint…");
@@ -195,7 +198,7 @@ internal sealed class DesktopTray : IDisposable
         }
         finally { DestroyMenu(menu); }
         if (choice is 1 or 2 or 6 or 7 or 8) Show();
-        if (choice is 2 or 3 or 4 or 6 or 7 or 8) invoke((int)choice);
+        if (choice is 2 or PauseCommand or ResumeBackgroundCommand or 4 or 6 or 7 or 8) invoke((int)choice);
     }
 
     private nint Handle(nint hwnd, uint msg, nuint wp, nint lp, nuint id, nuint context)

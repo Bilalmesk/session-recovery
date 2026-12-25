@@ -4,6 +4,7 @@ internal static class DesktopPreferencesContracts
 {
     internal static void Run(string parent, Action<bool, string> check)
     {
+        CheckBackgroundPause(parent, check);
         var limits=new DesktopTuning { LaunchOrder="brave.exe, 3\r\nnotepad.exe", IdleMinutes=10,KeepDays=3 };
         check(limits.IsValid() && limits.RuleFor(new(0,ApprovedRestoreKind.Application,@"C:\Browser\Brave.exe"))==(0,3)
             && limits.RuleFor(new(1,ApprovedRestoreKind.Folder,@"C:\brave.exe"))==(int.MaxValue,0),"Launch order only matches approved applications");
@@ -49,4 +50,49 @@ internal static class DesktopPreferencesContracts
         catch (InvalidDataException) { rejected = true; }
         check(rejected, "Unreadable preferences cannot become an empty profile");
     }
+
+    private static void CheckBackgroundPause(string parent, Action<bool, string> check)
+    {
+        string root = Path.Combine(parent, "background-pause"), other = Path.Combine(parent, "independent-profile");
+        static DesktopPreferenceStore Open(string path) => new(path, bytes => bytes.ToArray(), bytes => bytes.ToArray());
+        var store = Open(root);
+        var lease = new FileCheckpointWriteLease(Path.Combine(parent, "pause-captures"));
+        var now = DateTimeOffset.UnixEpoch;
+        DesktopProtection Request(bool pause) => BackgroundProtectionPause.Set(store, lease, pause, now);
+        var initial = store.Read().Edit(2, null, null) with { Protection = new() { Enabled = true, ProtectAfterExit = true, Minutes = 60 } };
+        store.Write(initial);
+        check(Request(true).PauseUntil == DateTimeOffset.MaxValue && Open(root).Read().Protection.Paused(now.AddYears(1)),
+            "Background pause survives restart and is visible to Studio");
+        check(!Open(other).Read().Protection.Paused(now) && !Directory.Exists(other), "A separate profile is unaffected");
+        Request(true);
+        check(store.Read().Revision == initial.Revision + 1, "Repeating Pause does not resume or write a new revision");
+        var first = store.Read();
+        store.Write(first.Edit(1, null, null) with { Palette = 3, Protection = first.Protection with { PauseUntil = now.AddHours(1) } });
+        check(Request(true).PauseUntil == now.AddHours(1) && !Open(root).Read().Protection.Paused(now.AddHours(1)),
+            "An already active timed pause is not extended");
+        using (lease.TryAcquire() ?? throw new IOException("Fixture writer unavailable"))
+        {
+            bool busy = false; try { Request(false); } catch (IOException) { busy = true; }
+            check(busy && Open(root).Read().Protection.Paused(now), "Busy writer cannot silently resume protection");
+        }
+        bool denied = false;
+        var deniedStore = new DesktopPreferenceStore(root, _ => throw new IOException("Synthetic storage failure"), bytes => bytes.ToArray());
+        try { BackgroundProtectionPause.Set(deniedStore, lease, false, now); } catch (IOException) { denied = true; }
+        check(denied && Open(root).Read().Protection.Paused(now), "A failed write cannot report a successful Resume");
+        Request(false);
+        var resumed = Open(root).Read();
+        check(resumed.Protection.PauseUntil == null && resumed.Theme == 1 && resumed.Palette == 3 && resumed.Protection.Minutes == 60,
+            "Resume persists without discarding newer unrelated preferences");
+        Request(false);
+        check(store.Read().Revision == resumed.Revision, "Repeating Resume does not pause or change the revision");
+        foreach (var disabled in new[] { resumed.Protection with { Enabled = false }, resumed.Protection with { ProtectAfterExit = false } })
+        {
+            var current = store.Read(); store.Write(current.Edit(current.Theme, null, null) with { Protection = disabled });
+            int revision = store.Read().Revision;
+            var policy = Request(true);
+            check((!policy.Enabled || !policy.ProtectAfterExit) && !policy.Paused(now) && store.Read().Revision == revision,
+                "A background action does not re-enable protection or change an opted-out profile");
+        }
+    }
+
 }
