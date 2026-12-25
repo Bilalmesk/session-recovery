@@ -63,6 +63,11 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("$fixtureStarts.Count -ne $fixtureExpected", supervisor)
         self.assertIn("$stages -cnotcontains $stage", supervisor)
         self.assertIn("W02 LayoutFittedMaximized 1", supervisor)
+        self.assertIn("W02 LayoutNormalVerified 1", supervisor)
+        workflow = text(NATIVE.parent / ".github" / "workflows", "desktop-lab.yml")
+        self.assertIn("$targets=@('Chromium','StudioLayout','StudioThumbnails')", workflow)
+        self.assertEqual(workflow.count(". ./native/installer/Invoke-HostedDesktopTestCompile.ps1"), 1)
+        self.assertIn("-Installer $setup -Digest $receipt.SetupSha256", workflow)
         for proof in ["ThumbnailOff", "ThumbnailExcluded", "ThumbnailManualColors",
                       "ThumbnailPeriodic", "ThumbnailToggleRetention",
                       "ThumbnailReportPrivacy", "ThumbnailBrowser"]:

@@ -160,6 +160,25 @@ internal static class CaptureDataProfileContracts
         check(missingDisplay == new WindowBox(0,0,1280,680,true),
             "disconnected monitors fit the selected work area and retain maximize state");
         check(!new WindowBox(int.MinValue,4,123,450,false).Valid, "hostile coordinates rejected");
+        var originalMaximized = new WindowBox(3000,-1500,1500,940,true);
+        check(WindowRecovery.VerifiedLayoutStatus(originalMaximized,missingDisplay,missingDisplay)==10,
+            "a maximized rectangle fitted to a changed display is fitted, not exact");
+        var normal = new WindowBox(35,48,600,400,false);
+        check(WindowRecovery.VerifiedLayoutStatus(normal,normal,normal)==1 &&
+            WindowRecovery.VerifiedLayoutStatus(normal,normal,normal with {Maximized=true})==0 &&
+            WindowRecovery.VerifiedLayoutStatus(normal,normal,normal with {X=36})==0 &&
+            WindowRecovery.VerifiedLayoutStatus(originalMaximized,missingDisplay,null)==0,
+            "only observed exact rectangle and maximize state prove layout");
+        check(PlacementObservation.Layout([1,10],2)==10 && PlacementObservation.Layout([10,9],2)==9 &&
+            PlacementObservation.Layout([1,0],2)==6 && PlacementObservation.Layout([],1)==6 &&
+            PlacementObservation.Layout([0],0)==0,
+            "a fitted result cannot mask a failed, absent or unobserved layout");
+        check(PlacementObservation.Desktop([DesktopPlacementStatus.Verified,DesktopPlacementStatus.Unverified],2)==DesktopPlacementStatus.Unverified &&
+            PlacementObservation.Desktop([DesktopPlacementStatus.Verified,DesktopPlacementStatus.Unavailable],2)==DesktopPlacementStatus.Unavailable &&
+            PlacementObservation.Desktop([DesktopPlacementStatus.Verified],2)==DesktopPlacementStatus.Unverified &&
+            PlacementObservation.Desktop([DesktopPlacementStatus.Verified],1)==DesktopPlacementStatus.Verified &&
+            PlacementObservation.Desktop([],0)==DesktopPlacementStatus.NotRequested,
+            "desktop evidence is separate and missing or unavailable cannot become verified");
         var tabs = new AppContextData(null,false,2,"0\thttps://example.org/page\n1\thttps://example.org/two",0);
         check(tabs.Valid(@"C:\Browser\chrome.exe") && !tabs.Valid(@"C:\Other\reader.exe") &&
             !(tabs with { Resources = "0\tfile:///C:/bad" }).Valid(@"C:\Browser\chrome.exe") &&

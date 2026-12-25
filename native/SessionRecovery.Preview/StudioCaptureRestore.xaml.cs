@@ -281,7 +281,15 @@ public sealed partial class StudioCaptureRestore : UserControl
             if (completed.Result.LayoutStatus>0)
                 RestoreStatus.Text+=completed.Result.LayoutStatus==1 ? L(" Layout verified [L01]"," تم التحقق من التخطيط [L01]") :
                     completed.Result.LayoutStatus==10 ? L(" Layout fitted to display [L10]"," تم ضبط التخطيط [L10]") :
-                    FormattableString.Invariant($" Layout unverified [L{completed.Result.LayoutStatus:D2}]");
+                    L(FormattableString.Invariant($" Layout unverified [L{completed.Result.LayoutStatus:D2}]"),
+                        FormattableString.Invariant($" لم يتم التحقق من التخطيط [L{completed.Result.LayoutStatus:D2}]"));
+            RestoreStatus.Text+=completed.Result.DesktopStatus switch
+            {
+                DesktopPlacementStatus.Verified => L(" Virtual desktop verified."," تم التحقق من سطح المكتب الافتراضي."),
+                DesktopPlacementStatus.Unavailable => L(" Virtual desktop unavailable."," سطح المكتب الافتراضي غير متاح."),
+                DesktopPlacementStatus.Unverified => L(" Virtual desktop unverified."," لم يتم التحقق من سطح المكتب الافتراضي."),
+                _ => ""
+            };
             FocusWhenVisible(weakStage: LocalRestoreStage.Finished, RestoreBack);
         }
         catch (Exception error) when (IsLocalError(error) || error is OperationCanceledException)

@@ -24,11 +24,14 @@ internal sealed class TargetReviewException(RestoreIssue issue) : IOException
 {
     public RestoreIssue Issue { get; }=issue;
 }
+public enum DesktopPlacementStatus { NotRequested, Verified, Unavailable, Unverified }
+
 public sealed record ApprovedRestoreResult(ApprovedRestoreStatus Status, int AcknowledgedRequests,
     int? UncertainIndex = null)
 {
     public int AlreadyOpen { get; init; }
     public int LayoutStatus { get; init; }
+    public DesktopPlacementStatus DesktopStatus { get; init; }
 }
 
 /// <summary>Manual launch only for the Preview's own protected local-capture store.</summary>

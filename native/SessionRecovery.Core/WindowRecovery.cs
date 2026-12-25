@@ -39,6 +39,8 @@ internal static class WindowRecovery
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
 
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window,out Rect rect);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(nint window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     internal static WindowBox? Capture(nint window)
     {
         var place = new Placement { Length = Marshal.SizeOf<Placement>() };
@@ -73,14 +75,22 @@ internal static class WindowRecovery
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint window,nint after,int left,int top,int width,int height,uint flags);
 
-    internal static int Apply(Process process, WindowBox saved)
+    // Success is evidence of both the requested/fitted rectangle and the
+    // observed normal/maximized state. Never turn a fitted placement into exact.
+    internal static int VerifiedLayoutStatus(WindowBox saved, WindowBox fitted, WindowBox? observed)
+        => observed == fitted ? (saved == fitted ? 1 : 10) : 0;
+
+    internal static int Apply(Process process, WindowBox saved) => Apply(process,saved,out _);
+
+    internal static int Apply(Process process, WindowBox saved,out DesktopPlacementStatus desktopStatus)
     {
+        desktopStatus=saved.Desktop.HasValue ? DesktopPlacementStatus.Unverified : DesktopPlacementStatus.NotRequested;
         if (!saved.Valid || process.HasExited) return 2;
         nint window = process.MainWindowHandle;
         if (window == 0 || GetWindowThreadProcessId(window, out uint pid) == 0 || pid != (uint)process.Id) return 3;
         if(saved.Desktop is { } desktop)
         {
-            if(OperatingSystem.IsWindows()) VirtualDesktop.TryPlace(window,desktop);
+            desktopStatus=OperatingSystem.IsWindows() ? VirtualDesktop.TryPlace(window,desktop) : DesktopPlacementStatus.Unavailable;
             saved=saved with {Desktop=null};
         }
         var r = new Rect { Left = saved.X, Top = saved.Y, Right = saved.X + saved.Width, Bottom = saved.Y + saved.Height };
@@ -106,13 +116,24 @@ internal static class WindowRecovery
                 GetWindowThreadProcessId(window,out uint actual)==0 || actual!=pid) return 7;
             if (box.Maximized)
             {
-                if (Capture(window)==box) return 1;
+                int verified=IsZoomed(window) && !IsIconic(window) ? VerifiedLayoutStatus(saved,box,Capture(window)) : 0;
+                if(verified!=0) return verified;
+                if (attempt==5) break;
                 status=SetWindowPlacement(window,ref place)?8:9;
                 continue;
             }
-            if (GetWindowRect(window,out var bounds) && bounds.Left==x && bounds.Top==y &&
-                bounds.Right-x==box.Width && bounds.Bottom-y==box.Height) return box==saved?1:10;
+            if (!IsZoomed(window) && !IsIconic(window) && GetWindowRect(window,out var bounds) &&
+                bounds.Left==x && bounds.Top==y && bounds.Right-x==box.Width && bounds.Bottom-y==box.Height)
+            {
+                int verified=VerifiedLayoutStatus(saved,box,Capture(window));
+                if(verified!=0) return verified;
+            }
             if (attempt==5) break;
+            if(IsZoomed(window) || IsIconic(window))
+            {
+                status=SetWindowPlacement(window,ref place)?8:9;
+                continue;
+            }
             if (attempt==0)
             {
                 status=SetWindowPos(window,0,x,y,box.Width,box.Height,noZOrder|noActivate|asyncPosition)?11:12;

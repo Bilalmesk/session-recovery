@@ -74,6 +74,8 @@ try {
         Write-Host "Verified publisher app lifecycle for SHA256=$Digest"
         return
     }
+    if($scenario -ceq 'Chromium' -and $env:GITHUB_HEAD_REF -cin @('dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence') -and
+       $stages -cnotcontains 'W02 LayoutNormalVerified 1') { throw 'Missing exact normal layout evidence.' }
     $observedFixture = @(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
     if ($observedFixture.Count -ne 2) { throw 'Expected only the initial fixture and its single approved return.' }
     $started = @(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)

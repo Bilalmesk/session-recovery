@@ -123,7 +123,8 @@ jobs:
           . ./native/installer/Invoke-HostedDesktopTestCompile.ps1 -ExpectedRevision $env:GITHUB_SHA -ExpectedTree $tree
           $target=Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt'
           $targets=@('PublisherApps','Chrome','Brave','Chromium')
-          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('StudioThumbnails') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') { $targets=@('Chromium','StudioLayout') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('Chromium','StudioLayout','StudioThumbnails') }
           foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
@@ -132,13 +133,19 @@ jobs:
           # A bounded, copyable report about the synthetic job only. No harness or user text.
           if ($receipt.OutputAssemblyVersion -notmatch '^\d+(\.\d+){2,3}$' -or
               $receipt.SetupSha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Unexpected receipt metadata." }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') {
+            'Verified in separate disposable accounts: normal and fitted maximized fixture geometry, maximize state and Studio result; exact installed Setup.' >> $env:GITHUB_STEP_SUMMARY
+            'Not verified: actual virtual-desktop assignment on a Windows client, Windows 10, owner recovery.' >> $env:GITHUB_STEP_SUMMARY
+          }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') {
             @(
-              '### Session Recovery | installed thumbnail evidence'
+              '### Session Recovery | combined installed layout and thumbnail evidence'
               "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
+              "Windows x64 build $([Environment]::OSVersion.Version.Build)"
               "Disposable Setup SHA-256 $($receipt.SetupSha256)"
-              'Verified: disabled/manual/periodic and browser cases, excluded fixture, visible synthetic colors, toggle retention and bounded support report.'
-              'Not run here: window placement, virtual desktops, physical Windows 10, restart and owner recovery.'
+              'Verified in three separate standard-user accounts: Chromium normal restored geometry, fitted maximized placement, thumbnail disabled/excluded/manual colors/periodic/toggle retention/report privacy/browser.'
+              'All three independently verified installed lifecycle, uninstall and retained capture hashes.'
+              'Not verified: Windows-client virtual desktops or high DPI, physical Windows 10, restart, owner recovery.'
               'Validation only; no installer retained.'
             ) >> $env:GITHUB_STEP_SUMMARY
             exit 0
