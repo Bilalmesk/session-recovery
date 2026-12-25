@@ -222,12 +222,27 @@ public static class W08Mouse {
                 Check ($before.Count -eq ($i-1)) 111
                 $clock=[Diagnostics.Stopwatch]::StartNew()
                 $native=Start-Process -FilePath (Join-Path $nativeRoot 'SessionRecovery.DesktopTest.exe') -WorkingDirectory $nativeRoot -PassThru
-                $start=WaitFor {
-                    $title=ById $native 'DesktopPageTitle'
-                    $b=ById $native 'LocalCaptureStart'
-                    $status=ById $native 'LocalCaptureStatus'
-                    if($title -and $title.Current.Name -ceq 'Dashboard' -and $b -and $b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $status -and ($status.Current.Name.Contains('No local captures yet') -or $status.Current.Name.Contains('These captures stay on this PC'))){$b}
-                } 112 90
+                try {
+                    $start=WaitFor {
+                        $title=ById $native 'DesktopPageTitle'
+                        $b=ById $native 'LocalCaptureStart'
+                        $stats=ById $native 'DesktopStats'
+                        $count=$i-1
+                        $readyStats=$stats -and $(if($count -eq 0){$stats.Current.Name.Contains('No snapshots yet')}else{$stats.Current.Name.StartsWith("$count snapshots")})
+                        if($title -and $title.Current.Name -ceq 'Dashboard' -and $b -and $b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $readyStats){$b}
+                    } 112 90
+                } catch {
+                    $native.Refresh()
+                    if($native.HasExited){Write-Output ("W08 NativeExited {0} {1}" -f $i,$native.ExitCode)}
+                    else {
+                        $title=ById $native 'DesktopPageTitle';$button=ById $native 'LocalCaptureStart';$stats=ById $native 'DesktopStats'
+                        Write-Output ("W08 NativeWindow {0} {1}" -f $i,[int]($native.MainWindowHandle -ne 0))
+                        Write-Output ("W08 NativeDashboard {0} {1}" -f $i,[int]($title -and $title.Current.Name -ceq 'Dashboard'))
+                        Write-Output ("W08 NativeStartReady {0} {1}" -f $i,[int]($button -and $button.Current.IsEnabled -and !$button.Current.IsOffscreen))
+                        Write-Output ("W08 NativeStatsReady {0} {1}" -f $i,[int]($stats -and ![string]::IsNullOrWhiteSpace($stats.Current.Name)))
+                    }
+                    throw
+                }
                 $clock.Stop(); Marker 'NativeLaunch' $i $clock
                 $total=[Diagnostics.Stopwatch]::StartNew()
                 $clock=[Diagnostics.Stopwatch]::StartNew()
