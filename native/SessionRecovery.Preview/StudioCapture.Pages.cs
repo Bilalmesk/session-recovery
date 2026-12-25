@@ -31,6 +31,7 @@ public sealed partial class StudioCapture
         PageAccept.Content = model.PrimaryButtonText;
         PageAccept.Visibility = string.IsNullOrEmpty(model.PrimaryButtonText) ? Visibility.Collapsed : Visibility.Visible;
         PageCancel.Content = model.CloseButtonText;
+        ClearThumbnails();
         DesktopBoard.Visibility = CaptureActions.Visibility = CaptureList.Visibility = Visibility.Collapsed;
         StudioPage.Visibility = Visibility.Visible;
         PageBody.ChangeView(null,0,null,true);
@@ -61,6 +62,7 @@ public sealed partial class StudioCapture
         CaptureActions.Visibility = CaptureList.Visibility = Visibility.Visible;
         UpdateDashboard();
         _inlineSection=null;
+        RefreshThumbnails();
         SectionChanged?.Invoke(_section);
         pending.TrySetResult(result);
     }

@@ -396,7 +396,8 @@ public sealed partial class StudioCapture : UserControl
             : L("Local capture history", "سجل اللقطات المحلية");
         UpdateDesktopTestReport();
 #if SESSION_RECOVERY_DESKTOP_TEST
-        if(phase!=Phase.History) WindowStrip.Visibility=Visibility.Collapsed;
+        if(phase!=Phase.History) ClearThumbnails();
+        else RefreshThumbnails();
         UpdateDashboard();
 #endif
     }

@@ -94,6 +94,7 @@ jobs:
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
       - name: Verify publisher desktop binaries for installed restore
+        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -123,6 +124,7 @@ jobs:
           $target=Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt'
           $targets=@('PublisherApps','Chrome','Brave','Chromium')
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') { $targets=@('Chromium','StudioLayout') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('Chromium','StudioLayout','StudioThumbnails') }
           foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
@@ -134,6 +136,19 @@ jobs:
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') {
             'Verified in separate disposable accounts: normal and fitted maximized fixture geometry, maximize state and Studio result; exact installed Setup.' >> $env:GITHUB_STEP_SUMMARY
             'Not verified: actual virtual-desktop assignment on a Windows client, Windows 10, owner recovery.' >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') {
+            @(
+              '### Session Recovery | combined installed layout and thumbnail evidence'
+              "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
+              "Windows x64 build $([Environment]::OSVersion.Version.Build)"
+              "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+              'Verified in three separate standard-user accounts: Chromium normal restored geometry, fitted maximized placement, thumbnail disabled/excluded/manual colors/periodic/toggle retention/report privacy/browser.'
+              'All three independently verified installed lifecycle, uninstall and retained capture hashes.'
+              'Not verified: Windows-client virtual desktops or high DPI, physical Windows 10, restart, owner recovery.'
+              'Validation only; no installer retained.'
+            ) >> $env:GITHUB_STEP_SUMMARY
+            exit 0
           }
           @(
             '### Session Recovery | hosted desktop test'

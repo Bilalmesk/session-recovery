@@ -5,6 +5,7 @@ internal static class DesktopPreferencesContracts
     internal static void Run(string parent, Action<bool, string> check)
     {
         CheckBackgroundPause(parent, check);
+        BackgroundProtectionInstalledLab.RunIfRequested(check);
         var limits=new DesktopTuning { LaunchOrder="brave.exe, 3\r\nnotepad.exe", IdleMinutes=10,KeepDays=3 };
         check(limits.IsValid() && limits.RuleFor(new(0,ApprovedRestoreKind.Application,@"C:\Browser\Brave.exe"))==(0,3)
             && limits.RuleFor(new(1,ApprovedRestoreKind.Folder,@"C:\brave.exe"))==(int.MaxValue,0),"Launch order only matches approved applications");
@@ -85,6 +86,20 @@ internal static class DesktopPreferencesContracts
             "Resume persists without discarding newer unrelated preferences");
         Request(false);
         check(store.Read().Revision == resumed.Revision, "Repeating Resume does not pause or change the revision");
+        using var exit = new EventWaitHandle(false, EventResetMode.ManualReset);
+        var pausedWorker = resumed.Protection with { PauseUntil = DateTimeOffset.MaxValue };
+        check(!BackgroundProtectionPause.StopIfOptedOut(pausedWorker, exit) && !exit.WaitOne(0),
+            "A paused, opted-in worker does not request orderly shutdown");
+        foreach (var disabled in new[] { pausedWorker with { Enabled = false }, pausedWorker with { ProtectAfterExit = false } })
+        {
+            var current = store.Read();
+            // A second writer takes the same lease and publishes the opt-out while the worker is paused.
+            using (lease.TryAcquire() ?? throw new IOException("Fixture writer unavailable"))
+                Open(root).Write(current.Edit(current.Theme, null, null) with { Protection = disabled });
+            exit.Reset();
+            check(BackgroundProtectionPause.StopIfOptedOut(store.Read().Protection, exit) && exit.WaitOne(0),
+                "A preference-driven opt-out signals the same orderly shutdown used by Stop");
+        }
         foreach (var disabled in new[] { resumed.Protection with { Enabled = false }, resumed.Protection with { ProtectAfterExit = false } })
         {
             var current = store.Read(); store.Write(current.Edit(current.Theme, null, null) with { Protection = disabled });

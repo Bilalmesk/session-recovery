@@ -43,7 +43,8 @@ if(channel=="updates")
 }
 Console.WriteLine($"Browser fixture {channel}");
 bool manual=channel.EndsWith("-native",StringComparison.Ordinal);
-bool installed=channel=="installed";
+bool thumbnailOnly=channel=="installed-thumbnails";
+bool installed=channel=="installed" || thumbnailOnly;
 if(installed)
 {
     if(Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP")!="1" ||
@@ -114,6 +115,14 @@ async Task<IBrowserContext> Start(string folder)
     await browser.RouteAsync(installed ? "http://"+listener.Server.LocalEndPoint+"/**" : "https://example.org/**",route=>route.FulfillAsync(new(){Status=200,ContentType="text/plain",Body="Studio fixture"}));
     return browser;
 }
+if(thumbnailOnly)
+{
+    if(!string.Equals(image,Environment.GetEnvironmentVariable("SR_TEST_BROWSER"),StringComparison.OrdinalIgnoreCase))
+        return 54; // actual actor and installed capture must use the same verified executable.
+    bool preexisting=BrowserProfiles.Running(image);
+    Console.WriteLine($"W02 ThumbnailBrowserPreexisting {(preexisting?1:0)}");
+    if(preexisting) return 53; // never attribute an unrelated window to this fixture.
+}
 var started=DateTime.UtcNow;
 string saved="";
 byte[] geckoFixture=null;
@@ -127,6 +136,14 @@ await using(var before=await Start(profile))
         File.WriteAllText("ready","");
         for(int i=0;i<270 && !File.Exists("stop");i++) await Task.Delay(1000);
         if(!File.Exists("stop") || !before.Pages.Select(p=>p.Url).SequenceEqual(examples)) return 12;
+        if(thumbnailOnly)
+        {
+            // DisposeAsync alone can disconnect from a persistent browser before
+            // its visible windows disappear. Request the normal context close.
+            // This actor owns the context and its unique temporary profile.
+            await before.CloseAsync();
+            Console.WriteLine("W02 ThumbnailBrowserCloseRequested 1");
+        }
     }
     else if(manual)
     {
@@ -173,8 +190,11 @@ await using(var before=await Start(profile))
 }
 if(installed)
 {
-    for(int i=0;i<40 && BrowserProfiles.Running(image);i++) await Task.Delay(250);
-    if(BrowserProfiles.Running(image)) return 13;
+    for(int i=0;i<(thumbnailOnly?100:40) && BrowserProfiles.Running(image);i++) await Task.Delay(250);
+    bool browserStillRunning=BrowserProfiles.Running(image);
+    if(thumbnailOnly) Console.WriteLine($"W02 ThumbnailBrowserStillRunning {(browserStillRunning?1:0)}");
+    if(browserStillRunning) return 13;
+    if(thumbnailOnly) { File.WriteAllText("closed",""); return 0; }
     // Playwright fulfilled the initial pages. Only a new browser can reach the listener now.
     listener.Server.Listen(8);
     File.WriteAllText("closed","");

@@ -81,7 +81,7 @@ internal static class ProtectionHost
                 try
                 {
                     policy=BackgroundProtectionPause.SetForCurrentUser(choice == DesktopTray.PauseCommand);
-                    if(!policy.Enabled || !policy.ProtectAfterExit) { stop.Set(); return; }
+                    if(BackgroundProtectionPause.StopIfOptedOut(policy,stop)) return;
                     paused=policy.Paused(DateTimeOffset.UtcNow);
                     holdOnError=false;
                     ShowState();
@@ -136,7 +136,7 @@ internal static class ProtectionHost
                         if(!holdOnError) { holdOnError=true; ShowState(); tray.Notice(label.Text); }
                         continue;
                     }
-                    if(!policy.Enabled || !policy.ProtectAfterExit) break;
+                    if(BackgroundProtectionPause.StopIfOptedOut(policy,stop)) break;
                 }
                 bool wasPaused=paused;
                 paused=policy.Paused(now);
@@ -157,7 +157,7 @@ internal static class ProtectionHost
                 try
                 {
                     policy=settings.Read().Protection;
-                    if(!policy.Enabled || !policy.ProtectAfterExit) break;
+                    if(BackgroundProtectionPause.StopIfOptedOut(policy,stop)) break;
                     var result=await Task.Run(()=>LocalCaptureStore.ProtectWorkspaceAsync(false,cancel.Token),cancel.Token);
                     if(result==CheckpointResult.Saved && policy.NotifySaved) tray.NotifySaved();
                     if(result==CheckpointResult.CapacityReached) tray.Notice("History full [A03]. Review storage in Studio.");

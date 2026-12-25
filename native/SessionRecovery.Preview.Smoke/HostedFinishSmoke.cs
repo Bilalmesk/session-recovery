@@ -232,8 +232,17 @@ internal static partial class HostedFinishSmoke
         RequireDesktopLab();
         var thread = new Thread(() =>
         {
+            var content=new System.Windows.Controls.Grid();
+            foreach(var color in new[]{System.Windows.Media.Brushes.Red,System.Windows.Media.Brushes.Lime,System.Windows.Media.Brushes.Blue})
+            {
+                var index=content.ColumnDefinitions.Count;
+                content.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
+                var band=new System.Windows.Controls.Border {Background=color};
+                System.Windows.Controls.Grid.SetColumn(band,index);
+                content.Children.Add(band);
+            }
             var window = new System.Windows.Window { Width = 320, Height = 140, Title = "Disposable lab window",
-                Content = "Synthetic capture target" };
+                Content = content };
             window.ShowDialog();
         });
         thread.SetApartmentState(ApartmentState.STA);
@@ -269,8 +278,13 @@ internal static partial class HostedFinishSmoke
                 Find("HomeOpenStudio") is { Current.IsEnabled: true };
         });
         if (desktop) ReviewReport(process);
+        bool thumbnail=desktop && Environment.GetEnvironmentVariable("SR_LAB_THUMBNAILS")=="1";
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 5");
         using var exitHandle = ObserveExit(process);
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 6");
         Require(process.CloseMainWindow(), "Could not close the installed preview.");
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 7");
         VerifyExit(exitHandle, 10000, "Installed preview");
+        if(thumbnail) Console.WriteLine("W02 ThumbnailCleanupStage 8");
     }
 }
