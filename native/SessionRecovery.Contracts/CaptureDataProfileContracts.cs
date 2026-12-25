@@ -2,6 +2,24 @@ using SessionRecovery.Core;
 
 internal static class CaptureDataProfileContracts
 {
+    // No VLC process, real profile, or desktop session: project arguments for an owned empty file.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void RunWindowsVlcProjection(string scratch, Action<bool, string> check)
+    {
+        var file = Path.Combine(scratch, "synthetic-vlc.mp4");
+        File.WriteAllBytes(file, []);
+        var media = WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n", "test.mp4 - VLC media player");
+        var sample = new VlcSample(8, 12, media.File, media.Seconds, 0, 1000, 0);
+        foreach (var (policy, expected, label) in new[] {
+            ("qt-continue=1\n", new[] { file }, "Ask: file only"),
+            ("qt-continue=2\n", new[] { "--start-time=126", file }, "Always: --start-time=126 then file") })
+        {
+            var seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(3, policy));
+            var context = new AppContextData(null, false, 0, file, seconds);
+            check(context.Arguments(@"C:\Fixture\vlc.exe").Single().SequenceEqual(expected), label);
+        }
+    }
+
     internal static void Run(string scratch, Action<bool, string> check)
     {
         var preview = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.Preview);
@@ -286,19 +304,7 @@ internal static class CaptureDataProfileContracts
                 "VLC Qt mode preserves file capture but seeds only an estimate under the known Always setting");
         }
         if (OperatingSystem.IsWindows())
-        {
-            var file = Path.Combine(scratch, "synthetic-vlc.mp4");
-            File.WriteAllBytes(file, []);
-            foreach (var (policy, expectedArgs) in new[] {
-                ("qt-continue=1\n", new[] { file }),
-                ("qt-continue=2\n", new[] { "--start-time=126", file }) })
-            {
-                var seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(3, policy));
-                var context = new AppContextData(null, false, 0, file, seconds);
-                check(context.Arguments(@"C:\Fixture\vlc.exe").Single().SequenceEqual(expectedArgs),
-                    "approved VLC restore argument projection: file only for Ask, position for Always");
-            }
-        }
+            RunWindowsVlcProjection(scratch, check);
 
         var anchor=new VlcSample(8,12,"clip",126,500,2000,126);
         var playing=anchor with {Tick=182000,CpuMs=1250};
