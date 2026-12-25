@@ -29,21 +29,29 @@ internal static class SiblingLab
         if (!value) throw new InvalidOperationException(tag);
     }
     private static string Need(string key)=>Environment.GetEnvironmentVariable(key)??throw new InvalidOperationException();
+    private static bool IsClientLane => Need("GITHUB_HEAD_REF")=="dot/windows11-arm-client-lab";
     private static void Guard()
     {
         using var account=WindowsIdentity.GetCurrent();
         using var self=Process.GetCurrentProcess();
+        var route=(Need("GITHUB_HEAD_REF"),Need("GITHUB_JOB"),Need("GITHUB_WORKFLOW_REF"));
+        var prefix="Bilalmesk/session-recovery/.github/workflows/";
+        var suffix="@"+Need("GITHUB_REF");
+        bool approvedRoute=route==("dot/native-sibling-window-hints","sibling-window-lab",prefix+"native-sibling-window-lab.yml"+suffix) ||
+            route==("dot/windows11-arm-client-lab","windows11-arm-client",prefix+"windows11-arm-client-lab.yml"+suffix);
         if (Need("GITHUB_ACTIONS")!="true" || Need("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Need("GITHUB_REPOSITORY")!="Bilalmesk/session-recovery" || Need("GITHUB_EVENT_NAME")!="pull_request" ||
-            Need("GITHUB_HEAD_REF")!="dot/native-sibling-window-hints" || Need("GITHUB_BASE_REF")!="main" ||
-            Need("GITHUB_JOB")!="sibling-window-lab" || Need("GITHUB_WORKFLOW_REF")!=
-                "Bilalmesk/session-recovery/.github/workflows/native-sibling-window-lab.yml@"+Need("GITHUB_REF") ||
+            !approvedRoute || Need("GITHUB_BASE_REF")!="main" ||
             !System.Text.RegularExpressions.Regex.IsMatch(Need("GITHUB_REF"),@"\Arefs/pull/[1-9][0-9]*/merge\z") ||
             !System.Text.RegularExpressions.Regex.IsMatch(Need("GITHUB_SHA"),@"\A[0-9a-f]{40}\z") ||
             Need("SR_SIBLING_SCOPE")!="1" || account.User?.Value!=Need("SR_SIBLING_SID") ||
             !System.Text.RegularExpressions.Regex.IsMatch(Environment.UserName,@"\AsrSibling[0-9a-f]{8}\z") ||
             new WindowsPrincipal(account).IsInRole(WindowsBuiltInRole.Administrator) ||
             !Environment.UserInteractive || !Environment.Is64BitProcess || self.SessionId==0) throw new InvalidOperationException();
+        if (IsClientLane && (!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000) ||
+            RuntimeInformation.OSArchitecture!=Architecture.Arm64 || RuntimeInformation.ProcessArchitecture!=Architecture.Arm64 ||
+            !string.Equals(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ProductOptions","ProductType",null) as string,
+                "WinNT",StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException();
         var registered=(string?)Registry.GetValue(
             @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\"+account.User.Value,
             "ProfileImagePath",null);
@@ -74,6 +82,7 @@ internal static class SiblingLab
         }
         if (args.Length!=0 || !string.Equals(Environment.ProcessPath,Path.Combine(AppContext.BaseDirectory,HarnessExe),StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException();
+        if (IsClientLane) Check(true,"native-windows-client-arm64"); // Guard checked the actual process and OS, not a runner label.
         var profile=CaptureProfilePaths.ForCurrentWindowsUser(CaptureDataProfile.DesktopTest);
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string productRoot=Path.Combine(local,"Bilalmesk");

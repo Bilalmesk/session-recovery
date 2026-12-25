@@ -3,14 +3,19 @@ param([switch]$Worker,[string]$ExpectedSid)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
+$serverLab = $env:GITHUB_HEAD_REF -ceq 'dot/native-sibling-window-hints' -and
+    $env:GITHUB_JOB -ceq 'sibling-window-lab' -and
+    $env:GITHUB_WORKFLOW_REF -ceq "Bilalmesk/session-recovery/.github/workflows/native-sibling-window-lab.yml@$env:GITHUB_REF"
+$clientLab = $env:GITHUB_HEAD_REF -ceq 'dot/windows11-arm-client-lab' -and
+    $env:GITHUB_JOB -ceq 'windows11-arm-client' -and
+    $env:GITHUB_WORKFLOW_REF -ceq "Bilalmesk/session-recovery/.github/workflows/windows11-arm-client-lab.yml@$env:GITHUB_REF" -and
+    $env:RUNNER_ARCH -ceq 'ARM64' -and [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -cne 'Bilalmesk/session-recovery' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or
-    $env:GITHUB_JOB -cne 'sibling-window-lab' -or
-    $env:GITHUB_HEAD_REF -cne 'dot/native-sibling-window-hints' -or
+    (-not $serverLab -and -not $clientLab) -or
     $env:GITHUB_BASE_REF -cne 'main' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    $env:GITHUB_WORKFLOW_REF -cne "Bilalmesk/session-recovery/.github/workflows/native-sibling-window-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') {throw 'Only the reviewed hosted sibling-window lab is allowed.'}
 
 if($Worker) {
@@ -32,7 +37,11 @@ if($Worker) {
     if([Environment]::GetFolderPath('LocalApplicationData','Create') -ine $env:LOCALAPPDATA){throw 'Wrong known folder.'}
     $env:TEMP=$env:TMP=Join-Path $env:LOCALAPPDATA 'Temp'
     [void][IO.Directory]::CreateDirectory($env:TEMP)
-    $env:DOTNET_ROOT=$env:DOTNET_ROOT_X64=Join-Path $env:ProgramFiles 'dotnet'
+    if ($clientLab) {
+        $env:DOTNET_ROOT=$env:DOTNET_ROOT_ARM64=Join-Path $env:ProgramFiles 'SRWin11ArmSdk'
+    } else {
+        $env:DOTNET_ROOT=$env:DOTNET_ROOT_X64=Join-Path $env:ProgramFiles 'dotnet'
+    }
     $env:SR_SIBLING_SCOPE='1'
     $env:SR_SIBLING_SID=$ExpectedSid
     $image=Join-Path $PSScriptRoot 'harness\SessionRecovery.Contracts.exe'
@@ -47,6 +56,13 @@ if($Worker) {
 }
 
 if($ExpectedSid -or $env:GITHUB_SHA -cne (git rev-parse HEAD)){throw 'Unexpected controller revision.'}
+if($clientLab) {
+    # Verify the workstation locally before creating an account, independent of the workflow's first step.
+    $os=Get-CimInstance Win32_OperatingSystem
+    if ([int]$os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $os.Caption -notmatch '\bWindows 11\b') {
+        throw 'Windows 11 client evidence requires a workstation.'
+    }
+}
 $name='srSibling'+[Guid]::NewGuid().ToString('N').Substring(0,8)
 $root=Join-Path $env:ProgramData $name
 $results=Join-Path $root 'results'
@@ -84,6 +100,9 @@ try {
         'different-process-same-image','marked-different-process-does-not-taint-first','pre-cancel-discovery','cancelled-save',
         'native-worker-entered','in-flight-cancel-bounded','cancellation-no-publication','no-restore-requests','owned-fixture-cleanup','complete')
     foreach($tag in $required){if(@($stages|Where-Object {$_ -ceq "PASS $tag"}).Count -ne 1){throw "Missing exact stage: $tag"}}
+    if($clientLab -and @($stages|Where-Object {$_ -ceq 'PASS native-windows-client-arm64'}).Count -ne 1) {
+        throw 'Native Windows 11 ARM64 process evidence missing.'
+    }
     if(@($stages|Where-Object {$_ -ceq "PASS synthetic-sid-session-image-owned"}).Count -ne 2){throw "Both exact owned processes were not verified."}
     foreach($tag in @('scan-bounded','one-owned-review-row')){
         $count=@($stages|Where-Object {$_ -ceq "PASS $tag"}).Count

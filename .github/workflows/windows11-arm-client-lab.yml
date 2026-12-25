@@ -1,0 +1,84 @@
+name: Windows 11 ARM64 client evidence
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths: ['native/SessionRecovery.SiblingWindowLab/**', 'native/SessionRecovery.Core/**', 'native/installer/Invoke-SiblingWindowLab.ps1', '.github/workflows/windows11-arm-client-lab.yml', 'native/SessionRecovery.Contracts/**']
+permissions:
+  contents: read
+concurrency:
+  group: win11-arm-client-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+jobs:
+  windows11-arm-client:
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'dot/windows11-arm-client-lab'
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind the actual integrated source
+        shell: pwsh
+        env:
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tree = git rev-parse 'HEAD^{tree}'
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or
+              (git show -s --format=%P HEAD) -cne "$env:EXPECTED_BASE $env:EXPECTED_HEAD" -or
+              $tree -cne (git rev-parse "$env:EXPECTED_HEAD^{tree}")) { throw 'Refresh and verify the integrated source.' }
+          "Verified exact integrated tree $tree" >> $env:GITHUB_STEP_SUMMARY
+      - name: Require a Windows 11 ARM64 workstation and provision native test SDK
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          if ([int]$os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or
+              $os.Caption -notmatch '\bWindows 11\b' -or $arch -ne 'Arm64' -or $env:RUNNER_ARCH -ne 'ARM64') {
+            throw 'Requires a Windows 11 ARM64 workstation, not Server or an x64 runner.'
+          }
+          "Client: $($os.Caption); build $($os.BuildNumber); product type $($os.ProductType); OS $arch" >> $env:GITHUB_STEP_SUMMARY
+          # Pin the native SDK: a working x64 dotnet host under emulation isn't ARM64 proof.
+          $dir = Join-Path $env:ProgramFiles 'SRWin11ArmSdk'
+          if (Test-Path -LiteralPath $dir) { throw 'Expected a fresh hosted VM.' }
+          $zip = Join-Path $env:RUNNER_TEMP 'dotnet-sdk-10.0.405-win-arm64.zip'
+          $uri = 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-arm64.zip'
+          $pin = 'a96be4113967276934d3824b673339ed64eb1ec5420b101540453b7d47a235597885541de1cd0aba92d6b7ddb287d98681dbc9fa017cf431a66ec7dd20e6b8be'
+          Invoke-WebRequest -Uri $uri -OutFile $zip -TimeoutSec 240
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA512).Hash -ine $pin) { throw 'Unexpected SDK checksum.' }
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+          $dir >> $env:GITHUB_PATH
+          "DOTNET_ROOT_ARM64=$dir" >> $env:GITHUB_ENV
+          "DOTNET_ROOT=$dir" >> $env:GITHUB_ENV
+      - name: Verify native SDK and run two synthetic Windows VLC projections
+        shell: pwsh
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en-US
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dotnet = Join-Path $env:DOTNET_ROOT_ARM64 'dotnet.exe'
+          $version = (& $dotnet --version).Trim()
+          $info = (& $dotnet --info) -join "`n"
+          if ($version -cne '10.0.405' -or $info -cnotmatch '(?m)^\s*RID:\s+win-arm64\s*$' -or
+              $info -cnotmatch '(?m)^\s*Architecture:\s+arm64\s*$') { throw 'Unexpected SDK version, native host architecture or runtime ID.' }
+          "dotnet --info: SDK $version; RID win-arm64; host architecture arm64" >> $env:GITHUB_STEP_SUMMARY
+          $project = './native/SessionRecovery.Contracts/SessionRecovery.Contracts.csproj'
+          & $dotnet restore $project --locked-mode
+          & $dotnet run --no-restore --project $project -c Release -- --windows-vlc-projection
+      - name: Exercise isolated standard-user capture, thumbnail and protected review
+        shell: pwsh
+        run: |
+          ./native/installer/Invoke-SiblingWindowLab.ps1
+          'Native Windows 11 ARM64: four bounded fixture scans, four unique review rows, same-process unsaved marker, geometry, thumbnail readback, DPAPI-protected review, cancellation, and no restore launch.' >> $env:GITHUB_STEP_SUMMARY
+          'No Setup was installed: this is a test of the capture engine, not the x64 installer, tray, or restore workflow.' >> $env:GITHUB_STEP_SUMMARY
