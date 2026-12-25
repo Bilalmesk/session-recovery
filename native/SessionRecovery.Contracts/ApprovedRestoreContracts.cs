@@ -14,10 +14,12 @@ internal static class ApprovedRestoreContracts
         Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
         Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") == "Bilalmesk/session-recovery";
 
-    private sealed class TestWindow(Func<bool> read) : IRequestedWindow
+    private sealed class TestWindow(Func<bool> read,int layout=0,DesktopPlacementStatus desktop=DesktopPlacementStatus.NotRequested) : IRequestedWindow
     {
         internal bool Released { get; private set; }
         public bool HasWindow() => read();
+        public int LayoutStatus => layout;
+        public DesktopPlacementStatus DesktopStatus => desktop;
         public void Dispose() => Released = true;
     }
 
@@ -92,6 +94,18 @@ internal static class ApprovedRestoreContracts
             "a delayed window counts once and folder requests never count as observed apps");
         check((await mixed.ExecuteAndObserveAsync(once, default)).Result.Status == ApprovedRestoreStatus.AlreadyUsed &&
             sample.Requests.Count == 2, "observing a window cannot reuse approval");
+        var observations=new Queue<IRequestedWindow>([
+            new TestWindow(()=>true,10,DesktopPlacementStatus.Verified),
+            new TestWindow(()=>true,9,DesktopPlacementStatus.Unverified)]);
+        var layoutMock=new Mock { ObserveWindow=()=>observations.Dequeue() };
+        var layoutContext=new AppContextData(new WindowBox(20,20,400,300,false) {Desktop=Guid.NewGuid()},false,0,"",0);
+        layoutMock.Capture=layoutMock.Capture! with { Targets=layoutMock.Capture!.Targets.Select(t=>
+            t.Kind==ApprovedRestoreKind.Application ? t with { Context=layoutContext } : t).ToArray() };
+        var combined=layoutMock.Plan(Receipts("window-layout-mixed"),0,2);
+        var layoutEvidence=await combined.ExecuteAndObserveAsync(combined.Approve(combined.ReviewId),default);
+        check(layoutEvidence is { Observed:2, Result.LayoutStatus:9, Result.DesktopStatus:DesktopPlacementStatus.Unverified },
+            "a fitted observed window cannot hide a failed layout or unverified desktop of another observed window");
+
         var brokenWindow = new TestWindow(() => throw new IOException("disposable probe"));
         var unavailable = new Mock { ObserveWindow = () => brokenWindow }.Plan(Receipts("window-unavailable"), 2);
         var unknown = await unavailable.ExecuteAndObserveAsync(unavailable.Approve(unavailable.ReviewId), default);

@@ -47,6 +47,28 @@ try {
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio53',$null)
     }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioLayout') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'layout fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'layout setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'layout payload'}
+        $env:SR_LAB_LAYOUT='1'
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ }}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'layout installed UI'
+        $records=@(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -Filter 'capture-*.srse' -File)
+        Check ($records.Count -eq 1) 'layout capture count'
+        $record=$records[0].FullName
+        $before=Digest $record
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'layout uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'layout uninstall'
+        Check ((Digest $record) -eq $before) 'layout capture retained'
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'PublisherApps') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app)) 'publisher fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru

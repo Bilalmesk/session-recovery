@@ -5,7 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
     $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection') -or $env:GITHUB_BASE_REF -cne 'main' -or
+    $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence') -or $env:GITHUB_BASE_REF -cne 'main' -or
     $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
 if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
@@ -43,7 +43,31 @@ try {
     $stages = @(Get-Content -LiteralPath $log)
     $stages | ForEach-Object { Write-Host "Desktop lab: $_" }
     if (-not $exited -or $worker.ExitCode -ne 0 -or $stages[-1] -ne 'complete') { throw 'Incomplete lifecycle.' }
-    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'PublisherApps') {
+    $scenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+    if($scenario -cin @('StudioLayout','StudioThumbnails')) {
+        $started=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+        $fixtureStarts=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        $fixtureExpected=if($scenario -ceq 'StudioLayout'){2}else{1}
+        if($started.Count -ne 1 -or $expectedIds.Count -ne 1 -or $fixtureStarts.Count -ne $fixtureExpected) {
+            throw 'Unexpected independent Studio or owned fixture launch count.'
+        }
+        $trace=$started[0].SourceEventArgs.NewEvent
+        if($trace.ProcessID -ne [int]$expectedIds[0] -or $trace.ParentProcessID -ne $worker.Id) {
+            throw 'Independent Studio launch did not match the standard-user worker.'
+        }
+        $required=if($scenario -ceq 'StudioLayout') {
+            @('W02 LayoutFittedMaximized 1')
+        } else {
+            @('W02 ThumbnailOff 1','W02 ThumbnailExcluded 1','W02 ThumbnailManualColors 1','W02 ThumbnailPeriodic 1',
+              'W02 ThumbnailToggleRetention 1','W02 ThumbnailReportPrivacy 1','W02 ThumbnailBrowser 1')
+        }
+        foreach($stage in $required){if($stages -cnotcontains $stage){throw 'Missing exact scenario evidence.'}}
+        if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        Write-Host "Verified $scenario independent launches and installed lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        return
+    }
+    if($scenario -ceq 'PublisherApps') {
         if (@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue).Count -ne 1 -or
             (Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest -or
             !($stages -match '^W02 PublisherVerified 2$') -or !($stages -match '^W02 PublisherRepeated 2$')) { throw 'Incomplete publisher replay.' }

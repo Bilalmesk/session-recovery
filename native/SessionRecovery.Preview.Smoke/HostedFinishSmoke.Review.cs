@@ -31,6 +31,11 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        if(Environment.GetEnvironmentVariable("SR_LAB_LAYOUT")=="1")
+        {
+            MaximizedLayoutParity(app,Find,Click);
+            return;
+        }
         if(Environment.GetEnvironmentVariable("SR_LAB_APPS")=="1")
         {
             PublisherApps(app,Find,Click);
@@ -304,6 +309,13 @@ internal static partial class HostedFinishSmoke
             if(!undoFixture.HasExited) undoFixture.CloseMainWindow();
             throw;
         }
+        var restoredWindow=AutomationElement.FromHandle(reopened.MainWindowHandle);
+        Require(restoredWindow.TryGetCurrentPattern(WindowPattern.Pattern,out var restoredPattern) &&
+            ((WindowPattern)restoredPattern).Current.WindowVisualState==WindowVisualState.Normal,
+            "The normal fixture must be observed normal, not just at matching pixels.");
+        Require(Find("LocalRestoreStatus")?.Current.Name.Contains("Layout verified [L01]")==true,
+            "Actual normal geometry and the Studio result must agree.");
+        Console.WriteLine("W02 LayoutNormalVerified 1");
         Require(string.Equals(reopened.MainModule?.FileName, fixturePath, StringComparison.OrdinalIgnoreCase) &&
             reopened.CloseMainWindow() && reopened.WaitForExit(15000), "Could not close the reopened fixture.");
         Click("LocalRestoreBack");
