@@ -41,6 +41,21 @@ class ProtectionLifecycleWiring(unittest.TestCase):
         self.assertIn("worker.ExitCode == 0 && Marker() == 0", source)
         self.assertIn("worker.WaitForExit(10000) && Marker() == before", source)
 
+    def test_native_menu_diagnostics_are_bounded_and_distinguish_readiness(self):
+        worker = (INSTALLER / "DesktopLabWorker.ps1").read_text(encoding="utf-8")
+        source = (NATIVE / "SessionRecovery.Contracts/OwnedProtectionTrayMenu.cs").read_text(encoding="utf-8")
+        lab = (NATIVE / "SessionRecovery.Contracts/BackgroundProtectionInstalledLab.cs").read_text(encoding="utf-8")
+        for phase in ("MenuWindow", "MenuIconRect", "MenuFallbackVisible", "MenuCallback", "MenuPopup", "MenuAccessible", "MenuShape", "MenuInvoked"):
+            self.assertIn(f'"{phase}"', source)
+            self.assertIn(f"'{phase}'", worker)
+        for phase in ("MenuArmed", "MenuInitialState", "MenuPersisted"):
+            self.assertIn(f'"{phase}"', lab)
+            self.assertIn(f"'{phase}'", worker)
+        self.assertIn("Shell_NotifyIconGetRect", source)
+        self.assertLess(source.index("ObserveNotificationIcon(owner"), source.index("PostMessageW(owner"))
+        self.assertIn("if ($line -cin $allowedProtectionEvidence)", worker)
+        self.assertNotIn("Get-Content -LiteralPath $errors", worker)
+
     def test_authorization_refresh_precedes_every_capture_suppression(self):
         host = (NATIVE / "SessionRecovery.Preview/ProtectionHost.cs").read_text(encoding="utf-8")
         loop = host.split("await Task.Delay(1500,cancel.Token);", 1)[1]

@@ -72,7 +72,15 @@ try {
         $contract=Start-Process -FilePath $probe -RedirectStandardOutput $output -RedirectStandardError $errors -PassThru
         $contract.Id | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\protection-contract.pid') -Encoding ascii
         $done=$contract.WaitForExit(300000)
-        if(Test-Path -LiteralPath $output){Get-Content -LiteralPath $output | ForEach-Object {if($_ -match '^W03 [A-Za-z]+ [0-9]+$'){Stage $_}}}
+        # Report only finite phase/result pairs from the synthetic lifecycle.
+        # Never print contract stderr, window text, native handles or profile paths.
+        $allowedProtectionEvidence=@(foreach($phase in 'OptOutArmed','OptOutCleared','ForcedArmed','ForcedMarkerRetained',
+            'TrayMenuPauseSaved','TrayMenuResumeAfterRestart','RunningOptOutCleared','NoDesktopCapture') { "W03 $phase 1" }
+            foreach($phase in 'MenuArmed','MenuInitialState','MenuWindow','MenuIconRect','MenuFallbackVisible','MenuCallback',
+                'MenuPopup','MenuAccessible','MenuShape','MenuInvoked','MenuPersisted'){ "W03 $phase 0"; "W03 $phase 1" })
+        if(Test-Path -LiteralPath $output){foreach($line in (Get-Content -LiteralPath $output)) {
+            if ($line -cin $allowedProtectionEvidence) { Stage $line }
+        }}
         Check ($done -and $contract.ExitCode -eq 0) 'protection lifecycle contracts'
         $saved=@(Get-ChildItem -LiteralPath (Join-Path $data 'Preferences') -Filter 'preferences-*.srp' -File)
         Check ($saved.Count -ge 2) 'protection persisted preference revisions'

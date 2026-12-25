@@ -139,12 +139,14 @@ internal static class BackgroundProtectionInstalledLab
                 string.Equals(worker.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
             try
             {
-                check(Wait(() => worker.HasExited || Marker() is var next && next > 0 && next != previous, TimeSpan.FromSeconds(25)) && Owned(),
+                check(OwnedProtectionTrayMenu.Evidence("MenuArmed",
+                    Wait(() => worker.HasExited || Marker() is var next && next > 0 && next != previous, TimeSpan.FromSeconds(25)) && Owned()),
                     "Installed menu worker armed in the disposable session");
                 bool Paused() => DesktopPreferenceStore.ForCurrentUser().Read().Protection.Paused(DateTimeOffset.UtcNow);
-                check(Paused() == resume, "Restarted worker inherits the actual saved menu action");
+                check(OwnedProtectionTrayMenu.Evidence("MenuInitialState", Paused() == resume), "Restarted worker inherits the actual saved menu action");
                 OwnedProtectionTrayMenu.Select(worker, exe, resume);
-                check(Wait(() => worker.HasExited || Paused() != resume, TimeSpan.FromSeconds(8)) && Owned() && Paused() != resume,
+                check(OwnedProtectionTrayMenu.Evidence("MenuPersisted",
+                    Wait(() => worker.HasExited || Paused() != resume, TimeSpan.FromSeconds(8)) && Owned() && Paused() != resume),
                     "Exact installed tray action changed the protected on-disk preference");
                 if (!resume)
                 {

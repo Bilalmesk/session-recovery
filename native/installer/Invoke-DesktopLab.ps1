@@ -72,6 +72,9 @@ try {
         foreach($stage in @('W03 TrayMenuPauseSaved 1','W03 TrayMenuResumeAfterRestart 1','W03 RunningOptOutCleared 1','W03 OptOutArmed 1','W03 OptOutCleared 1','W03 ForcedArmed 1','W03 ForcedMarkerRetained 1','W03 NoDesktopCapture 1','background uninstall and preference retention verified')) {
             if($stages -cnotcontains $stage){throw 'Missing exact protection lifecycle evidence.'}
         }
+        foreach($phase in 'MenuArmed','MenuInitialState','MenuWindow','MenuCallback','MenuPopup','MenuAccessible','MenuShape','MenuInvoked','MenuPersisted') {
+            if (@($stages -ceq "W03 $phase 1").Count -ne 2 -or $stages -ccontains "W03 $phase 0") {throw 'Incomplete native menu phase.'}
+        }
         if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
         Write-Host "Verified four independent background launches, no Studio launch and protected lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
         return
