@@ -200,6 +200,7 @@ try
     await DryRestoreContracts.RunAsync(root, own, now, Check);
     RestoreReceiptContracts.Run(Check);
     OwnedWindowContracts.Run(Check);
+    SiblingWindowHintContracts.Run(Check);
     await LocalCaptureContracts.RunAsync(root, Check);
     await AutomaticCheckpointContracts.RunAsync(root, Check);
     await SnapshotComparisonContracts.RunAsync(root, Check);
