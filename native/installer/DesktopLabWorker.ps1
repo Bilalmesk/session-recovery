@@ -77,7 +77,8 @@ try {
         $allowedProtectionEvidence=@(foreach($phase in 'OptOutArmed','OptOutCleared','ForcedArmed','ForcedMarkerRetained',
             'TrayMenuPauseSaved','TrayMenuResumeAfterRestart','RunningOptOutCleared','NoDesktopCapture') { "W03 $phase 1" }
             foreach($phase in 'MenuArmed','MenuInitialState','MenuWindow','MenuIconRect','MenuFallbackVisible','MenuCallback',
-                'MenuPopup','MenuAccessible','MenuShape','MenuInvoked','MenuPersisted'){ "W03 $phase 0"; "W03 $phase 1" })
+                'MenuPopup','MenuAccessible','MenuShape','MenuInvoked','MenuPersisted','NativeIconExtracted','ShellPresent',
+                'ShellSameSession','ShellTokenReadable','ShellSameUser','TaskbarSameShell','MenuEnvironmentUnavailable'){ "W03 $phase 0"; "W03 $phase 1" })
         if(Test-Path -LiteralPath $output){foreach($line in (Get-Content -LiteralPath $output)) {
             if ($line -cin $allowedProtectionEvidence) { Stage $line }
         }}

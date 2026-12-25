@@ -61,6 +61,8 @@ try {
     if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
     $stages = @(Get-Content -LiteralPath $log)
     $stages | ForEach-Object { Write-Host "Desktop lab: $_" }
+    if ($protectionLane -and $stages -ccontains 'W03 NativeIconExtracted 0') { throw 'Installed worker icon extraction failed.' }
+    if ($protectionLane -and $stages -ccontains 'W03 MenuEnvironmentUnavailable 1') { throw 'Disposable test account lacks a verified owned notification area; native tray gate remains open.' }
     if (-not $exited -or $worker.ExitCode -ne 0 -or $stages[-1] -ne 'complete') { throw 'Incomplete lifecycle.' }
     if($protectionLane) {
         $started=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
@@ -71,6 +73,9 @@ try {
         foreach($start in $protection){if($start.SourceEventArgs.NewEvent.ParentProcessID -ne $probeId){throw 'Unexpected background process parent.'}}
         foreach($stage in @('W03 TrayMenuPauseSaved 1','W03 TrayMenuResumeAfterRestart 1','W03 RunningOptOutCleared 1','W03 OptOutArmed 1','W03 OptOutCleared 1','W03 ForcedArmed 1','W03 ForcedMarkerRetained 1','W03 NoDesktopCapture 1','background uninstall and preference retention verified')) {
             if($stages -cnotcontains $stage){throw 'Missing exact protection lifecycle evidence.'}
+        }
+        foreach($stage in 'W03 NativeIconExtracted 1','W03 ShellPresent 1','W03 ShellSameSession 1','W03 ShellTokenReadable 1','W03 ShellSameUser 1','W03 TaskbarSameShell 1','W03 MenuEnvironmentUnavailable 0') {
+            if($stages -cnotcontains $stage){throw 'Missing exact notification-area prerequisites.'}
         }
         foreach($phase in 'MenuArmed','MenuInitialState','MenuWindow','MenuCallback','MenuPopup','MenuAccessible','MenuShape','MenuInvoked','MenuPersisted') {
             if (@($stages -ceq "W03 $phase 1").Count -ne 2 -or $stages -ccontains "W03 $phase 0") {throw 'Incomplete native menu phase.'}

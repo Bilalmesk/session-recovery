@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 // Used only by the disposable installed-process lab. No global input, Explorer
 // manipulation or production test switch. Exercise the owned native popup, not
@@ -15,6 +17,13 @@ internal static class OwnedProtectionTrayMenu
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, StringBuilder text, int size);
     [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, StringBuilder text, int size);
     [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("shell32", CharSet=CharSet.Unicode)] private static extern nint ExtractIconW(nint instance, string file, uint index);
+    [DllImport("user32")] private static extern bool DestroyIcon(nint icon);
+    [DllImport("user32")] private static extern nint GetShellWindow();
+    [DllImport("user32", CharSet=CharSet.Unicode)] private static extern nint FindWindowW(string cls, string? title);
+    [DllImport("kernel32")] private static extern bool ProcessIdToSessionId(uint pid, out uint session);
+    [DllImport("kernel32")] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("advapi32")] private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
     [StructLayout(LayoutKind.Sequential)]
     private struct IconIdentifier { public uint Size; public nint Window; public uint Id; public Guid Guid; }
     [StructLayout(LayoutKind.Sequential)]
@@ -45,6 +54,49 @@ internal static class OwnedProtectionTrayMenu
         Console.WriteLine($"W03 {phase} {(success ? 1 : 0)}");
         Console.Out.Flush();
         return success;
+    }
+
+    // The alternate-credential lab may have an interactive desktop but no
+    // notification area belonging to its account. Verify that separately from
+    // the installed resource. Query-only handles; no shell process or input.
+    internal static void RequireEnvironment(string image)
+    {
+        nint icon = ExtractIconW(0, image, 0);
+        bool extracted = icon > 1;
+        Evidence("NativeIconExtracted", extracted);
+        if (extracted && !DestroyIcon(icon)) throw new IOException("Could not free the test icon.");
+        uint shellPid = 0, taskbarPid = 0;
+        nint shell = GetShellWindow(), taskbar = FindWindowW("Shell_TrayWnd", null);
+        bool shellPresent = shell != 0 && GetWindowThreadProcessId(shell, out shellPid) != 0 && shellPid != 0;
+        using var self = Process.GetCurrentProcess();
+        bool sameSession = shellPresent && ProcessIdToSessionId(shellPid, out uint session) && session == self.SessionId;
+        bool tokenReadable = false, sameUser = false;
+        if (sameSession)
+        {
+            using var process = OpenProcess(0x1000, false, shellPid); // PROCESS_QUERY_LIMITED_INFORMATION only.
+            if (!process.IsInvalid && OpenProcessToken(process, 8, out var token)) // TOKEN_QUERY only.
+            {
+                using (token)
+                using (var current = WindowsIdentity.GetCurrent())
+                using (var shellIdentity = new WindowsIdentity(token.DangerousGetHandle()))
+                {
+                    var currentSid = current.User;
+                    var shellSid = shellIdentity.User;
+                    tokenReadable = currentSid is not null && shellSid is not null;
+                    sameUser = currentSid is not null && shellSid is not null && currentSid.Equals(shellSid);
+                }
+            }
+        }
+        bool taskbarSameShell = shellPresent && taskbar != 0 && GetWindowThreadProcessId(taskbar, out taskbarPid) != 0 && taskbarPid == shellPid;
+        Evidence("ShellPresent", shellPresent);
+        Evidence("ShellSameSession", sameSession);
+        Evidence("ShellTokenReadable", tokenReadable);
+        Evidence("ShellSameUser", sameUser);
+        Evidence("TaskbarSameShell", taskbarSameShell);
+        bool unavailable = !shellPresent || !sameSession || !sameUser || !taskbarSameShell;
+        Evidence("MenuEnvironmentUnavailable", unavailable);
+        if (!extracted) throw new IOException("Installed worker icon extraction failed.");
+        if (unavailable) throw new IOException("Owned notification-area environment unavailable.");
     }
 
     internal static void Select(Process worker, string image, bool resume)

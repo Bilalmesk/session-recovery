@@ -56,6 +56,25 @@ class ProtectionLifecycleWiring(unittest.TestCase):
         self.assertIn("if ($line -cin $allowedProtectionEvidence)", worker)
         self.assertNotIn("Get-Content -LiteralPath $errors", worker)
 
+    def test_native_environment_preflight_is_read_only_and_never_substitutes_a_pass(self):
+        worker = (INSTALLER / "DesktopLabWorker.ps1").read_text(encoding="utf-8")
+        source = (NATIVE / "SessionRecovery.Contracts/OwnedProtectionTrayMenu.cs").read_text(encoding="utf-8")
+        lab = (NATIVE / "SessionRecovery.Contracts/BackgroundProtectionInstalledLab.cs").read_text(encoding="utf-8")
+        for phase in ("NativeIconExtracted", "ShellPresent", "ShellSameSession", "ShellTokenReadable", "ShellSameUser", "TaskbarSameShell", "MenuEnvironmentUnavailable"):
+            self.assertIn(f'"{phase}"', source)
+            self.assertIn(f"'{phase}'", worker)
+        self.assertIn("ExtractIconW(0, image, 0)", source)
+        self.assertIn("DestroyIcon(icon)", source)
+        self.assertIn("GetShellWindow()", source)
+        self.assertIn("ProcessIdToSessionId", source)
+        self.assertIn("OpenProcessToken(process, 8", source)
+        self.assertIn("currentSid.Equals(shellSid)", source)
+        self.assertNotIn("CreateProcess", source)
+        self.assertNotIn("Process.Start", source)
+        self.assertLess(lab.index("Exercise(interrupted: true);"), lab.index("OwnedProtectionTrayMenu.RequireEnvironment(exe);"))
+        self.assertLess(lab.index("OwnedProtectionTrayMenu.RequireEnvironment(exe);"), lab.index("SelectInWorker(resume: false);"))
+        self.assertIn('throw new IOException("Owned notification-area environment unavailable.")', source)
+
     def test_authorization_refresh_precedes_every_capture_suppression(self):
         host = (NATIVE / "SessionRecovery.Preview/ProtectionHost.cs").read_text(encoding="utf-8")
         loop = host.split("await Task.Delay(1500,cancel.Token);", 1)[1]

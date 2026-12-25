@@ -170,6 +170,9 @@ internal static class BackgroundProtectionInstalledLab
         }
         Exercise(interrupted: false);
         Exercise(interrupted: true);
+        // These original even-without-a-shell proofs remain valid, but never
+        // present a missing same-user shell or failed icon as a tray pass.
+        OwnedProtectionTrayMenu.RequireEnvironment(exe);
         SelectInWorker(resume: false);
         SelectInWorker(resume: true);
         check(!Directory.EnumerateFiles(Path.Combine(data, "Local Captures"), "capture-*.srse").Any(),
