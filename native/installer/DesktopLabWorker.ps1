@@ -47,6 +47,44 @@ try {
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio53',$null)
     }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioThumbnails') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'thumbnail fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'thumbnail setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'thumbnail payload'}
+        $env:SR_LAB_THUMBNAILS='1'
+        $env:SR_LAB_BROWSER='Chromium'
+        # Other independently verified standard-user scenarios may leave a
+        # restored browser visible in this Windows session. A user-specific
+        # copy of the same pinned browser runtime gives this actor its own
+        # executable identity as well as its own profile; never close another
+        # scenario's restored window to make a cleanup test pass.
+        $fixtureBrowsers=Join-Path $env:ProgramFiles 'StudioBrowserFixture\browsers'
+        $fixtureExe=(Get-ChildItem -LiteralPath $fixtureBrowsers -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+        $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $env:TEMP 'StudioThumbnailBrowsers'
+        Check (!(Test-Path -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH)) 'fresh thumbnail browser runtime'
+        Copy-Item -LiteralPath $fixtureBrowsers -Destination $env:PLAYWRIGHT_BROWSERS_PATH -Recurse
+        $env:SR_TEST_BROWSER=(Get-ChildItem -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Filter chrome.exe -File -Recurse | Select-Object -First 1).FullName
+        Check ($env:SR_TEST_BROWSER -ine $fixtureExe -and (Digest $env:SR_TEST_BROWSER) -eq (Digest $fixtureExe)) 'thumbnail browser executable identity'
+        Stage 'W02 ThumbnailBrowserRuntimeVerified 1'
+        $env:SR_BROWSER_RESULTS=Join-Path $PSScriptRoot 'results'
+        $env:GITHUB_ACTIONS='true'
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ }}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'thumbnail installed UI'
+        $records=@(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -Filter 'capture-*.srse' -File)
+        Check ($records.Count -eq 4) 'thumbnail capture count'
+        $retained=@{}
+        foreach($record in $records){$retained[$record.FullName]=Digest $record.FullName}
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'thumbnail uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'thumbnail uninstall'
+        foreach($record in $retained.Keys){Check ((Digest $record) -eq $retained[$record]) 'thumbnail capture retained'}
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioLayout') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'layout fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru

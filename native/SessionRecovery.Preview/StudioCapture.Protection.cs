@@ -231,6 +231,7 @@ public sealed partial class StudioCapture
         try { settings.Write(next); }
         catch { if (change) DesktopTray.SetSignIn(prior); throw; }
         _preferences = next;
+        RefreshThumbnails();
         _next = DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
         ApplyProtection();
     }
@@ -300,11 +301,12 @@ public sealed partial class StudioCapture
             panel.Children.Add(pause);
             var desktops=Option("VirtualDesktops","Remember virtual desktops with window positions and try to restore them",policy.VirtualDesktops);
             var compression=Option("Compression","Compress new captures before protecting them for this account",policy.Compress);
-            var thumbnails=Option("Thumbnails","Include small window previews in manual captures. Selected non-browser windows may show sensitive content.",policy.Thumbnails);
+            var thumbnails=Option("Thumbnails", L("Include small previews in manual captures. Selected non-browser windows may show sensitive content. Turning this off hides saved previews.", "تضمين معاينات صغيرة في اللقطات اليدوية. قد تعرض النوافذ المحددة غير التابعة للمتصفح محتوى حساساً. إيقاف الخيار يخفي المعاينات المحفوظة."), policy.Thumbnails);
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include editor files, developer projects and Terminal folders", "تضمين مراجع الملفات والمشاريع والطرفية"), policy.Documents);
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
+            AutomationProperties.SetAutomationId(browser,"ProtectionBrowserMode");
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
             panel.Children.Insert(3,ReportText("Automatic protection reads regular tabs in Smart and Captured modes. Without a connector, visible browser tabs may switch briefly. Studio tries to return to your original tab. Keep the window unminimized. Hidden schemes default to HTTPS. Choose None to skip browsers."));
