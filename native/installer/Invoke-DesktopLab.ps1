@@ -67,13 +67,13 @@ try {
         $fixtures=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
         $protection=@(Get-Event -SourceIdentifier $protectionObserver -ErrorAction SilentlyContinue)
         $probeId=[int](Get-Content -LiteralPath (Join-Path $results 'protection-contract.pid') -Raw)
-        if($started.Count -ne 0 -or $fixtures.Count -ne 0 -or $protection.Count -ne 2 -or $probeId -le 0) {throw 'Unexpected independent background or Studio launch count.'}
+        if($started.Count -ne 0 -or $fixtures.Count -ne 0 -or $protection.Count -ne 4 -or $probeId -le 0) {throw 'Unexpected independent background or Studio launch count.'}
         foreach($start in $protection){if($start.SourceEventArgs.NewEvent.ParentProcessID -ne $probeId){throw 'Unexpected background process parent.'}}
-        foreach($stage in @('W03 OptOutArmed 1','W03 OptOutCleared 1','W03 ForcedArmed 1','W03 ForcedMarkerRetained 1','W03 NoDesktopCapture 1','background uninstall and preference retention verified')) {
+        foreach($stage in @('W03 TrayMenuPauseSaved 1','W03 TrayMenuResumeAfterRestart 1','W03 RunningOptOutCleared 1','W03 OptOutArmed 1','W03 OptOutCleared 1','W03 ForcedArmed 1','W03 ForcedMarkerRetained 1','W03 NoDesktopCapture 1','background uninstall and preference retention verified')) {
             if($stages -cnotcontains $stage){throw 'Missing exact protection lifecycle evidence.'}
         }
         if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
-        Write-Host "Verified two independent background launches, no Studio launch and protected lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        Write-Host "Verified four independent background launches, no Studio launch and protected lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
         return
     }
     if($scenario -cin @('StudioLayout','StudioThumbnails')) {

@@ -119,7 +119,10 @@ internal static class ProtectionHost
         var next=DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
         var last=DateTimeOffset.UtcNow;
         DateTimeOffset? changed=null;
-        var nextPausedReview=DateTimeOffset.UtcNow.AddSeconds(30);
+        var elapsed=Stopwatch.StartNew();
+        var policyMonitor=new BackgroundPolicyMonitor(() => settings.Read().Protection,
+            p => p.PauseIdle && DesktopTray.Idle(p.Tuning?.IdleMinutes ?? 15) ||
+                 p.PauseFullscreen && DesktopTray.Fullscreen());
         nint prior=0;
         try
         {
@@ -127,22 +130,18 @@ internal static class ProtectionHost
             {
                 await Task.Delay(1500,cancel.Token);
                 var now=DateTimeOffset.UtcNow;
-                if((paused || holdOnError) && now>=nextPausedReview)
+                bool allowed;
+                try { allowed=policyMonitor.AllowsCapture(elapsed.Elapsed, now, ref policy, holdOnError, stop); }
+                catch(Exception e) when(e is not OutOfMemoryException)
                 {
-                    nextPausedReview=now.AddSeconds(30);
-                    try { policy=settings.Read().Protection; }
-                    catch(Exception e) when(e is not OutOfMemoryException)
-                    {
-                        if(!holdOnError) { holdOnError=true; ShowState(); tray.Notice(label.Text); }
-                        continue;
-                    }
-                    if(BackgroundProtectionPause.StopIfOptedOut(policy,stop)) break;
+                    if(!holdOnError) { holdOnError=true; ShowState(); tray.Notice(label.Text); }
+                    continue;
                 }
+                if(stop.WaitOne(0)) break;
                 bool wasPaused=paused;
                 paused=policy.Paused(now);
                 if(wasPaused!=paused) ShowState();
-                if(paused || holdOnError || policy.PauseIdle && DesktopTray.Idle(policy.Tuning?.IdleMinutes??15) ||
-                    policy.PauseFullscreen && DesktopTray.Fullscreen()) continue;
+                if(!allowed) continue;
                 var foreground=DesktopTray.GetForegroundWindow();
                 if(foreground!=0 && foreground!=prior)
                 {

@@ -65,14 +65,16 @@ internal static class BackgroundProtectionInstalledLab
         check(digest.Length == 64 && Convert.ToHexString(SHA256.HashData(ownedImage)).Equals(digest, StringComparison.OrdinalIgnoreCase),
             "Background lifecycle worker matches verified installer inventory");
 
-        void SetOptIn(bool enabled)
+        void SetOptIn(bool enabled, bool? paused = true)
         {
             using var held = LocalCaptureStore.OpenProfile(CaptureDataProfile.DesktopTest).CreateCheckpointWriteLease().TryAcquire()
                 ?? throw new IOException("Background lifecycle preferences are busy.");
             var writer = DesktopPreferenceStore.ForCurrentUser();
             var current = writer.Read();
             writer.Write(current.Edit(current.Theme, null, null) with { Protection = current.Protection with {
-                Enabled = true, ProtectAfterExit = enabled, PauseUntil = DateTimeOffset.MaxValue, Minutes = 240, CrashPrompt = true } });
+                Enabled = true, ProtectAfterExit = enabled, PauseUntil = paused is null ? current.Protection.PauseUntil :
+                    paused.Value ? DateTimeOffset.MaxValue : null, Minutes = 240, Changes = false,
+                HibernateGuard = false, CrashPrompt = true } });
         }
         long Marker()
         {
@@ -116,8 +118,60 @@ internal static class BackgroundProtectionInstalledLab
             check(!Directory.EnumerateFiles(Path.Combine(data, "Local Captures"), "capture-*.srse").Any(),
                 "The paused lifecycle lab did not capture any desktop content");
         }
+        static bool Wait(Func<bool> ready, TimeSpan timeout)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (elapsed.Elapsed < timeout)
+            {
+                if (ready()) return true;
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+        void SelectInWorker(bool resume)
+        {
+            // The second launch inherits the actual pause written by the first menu.
+            if (!resume) SetOptIn(true, paused: false);
+            long previous = Marker();
+            using var worker = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = home })
+                ?? throw new IOException("Background worker did not start.");
+            bool Owned() => !worker.HasExited && worker.SessionId == self.SessionId &&
+                string.Equals(worker.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                check(Wait(() => worker.HasExited || Marker() is var next && next > 0 && next != previous, TimeSpan.FromSeconds(25)) && Owned(),
+                    "Installed menu worker armed in the disposable session");
+                bool Paused() => DesktopPreferenceStore.ForCurrentUser().Read().Protection.Paused(DateTimeOffset.UtcNow);
+                check(Paused() == resume, "Restarted worker inherits the actual saved menu action");
+                OwnedProtectionTrayMenu.Select(worker, exe, resume);
+                check(Wait(() => worker.HasExited || Paused() != resume, TimeSpan.FromSeconds(8)) && Owned() && Paused() != resume,
+                    "Exact installed tray action changed the protected on-disk preference");
+                if (!resume)
+                {
+                    Console.WriteLine("W03 TrayMenuPauseSaved 1");
+                    var scope = new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = true };
+                    using var stop = EventWaitHandle.OpenExisting(@"Local\SessionRecovery.Studio53.StopProtection", scope);
+                    check(stop.Set(), "Gracefully retire the first owned menu worker");
+                }
+                else
+                {
+                    Console.WriteLine("W03 TrayMenuResumeAfterRestart 1");
+                    // No capture is due for four hours. With the old paused-only
+                    // poll, this unpaused worker would never see opt-out in time.
+                    SetOptIn(false, paused: null);
+                }
+                check(worker.WaitForExit(65000) && worker.ExitCode == 0 && Marker() == 0,
+                    "Background menu worker retired and cleared its marker");
+                if (resume) Console.WriteLine("W03 RunningOptOutCleared 1");
+            }
+            finally { if (Owned()) { worker.Kill(); worker.WaitForExit(10000); } }
+        }
         Exercise(interrupted: false);
         Exercise(interrupted: true);
+        SelectInWorker(resume: false);
+        SelectInWorker(resume: true);
+        check(!Directory.EnumerateFiles(Path.Combine(data, "Local Captures"), "capture-*.srse").Any(),
+            "No desktop capture during the installed menu tests");
         Console.WriteLine("W03 NoDesktopCapture 1");
     }
 }

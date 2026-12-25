@@ -31,15 +31,25 @@ class ProtectionLifecycleWiring(unittest.TestCase):
         self.assertIn("'protection-scope.json'", supervisor)
         self.assertIn('Environment.GetEnvironmentVariable("GITHUB_REF") != "refs/pull/49/merge"', source)
         self.assertIn("$done -and $contract.ExitCode -eq 0", worker)
-        self.assertIn("$started.Count -ne 0 -or $fixtures.Count -ne 0 -or $protection.Count -ne 2", supervisor)
+        self.assertIn("$started.Count -ne 0 -or $fixtures.Count -ne 0 -or $protection.Count -ne 4", supervisor)
         self.assertIn("ParentProcessID -ne $probeId", supervisor)
         self.assertIn("(Digest $file) -eq $hashes[$file]", worker)
-        for evidence in ("OptOutArmed", "OptOutCleared", "ForcedArmed", "ForcedMarkerRetained", "NoDesktopCapture"):
+        for evidence in ("TrayMenuPauseSaved", "TrayMenuResumeAfterRestart", "RunningOptOutCleared", "OptOutArmed", "OptOutCleared", "ForcedArmed", "ForcedMarkerRetained", "NoDesktopCapture"):
             self.assertIn(f"W03 {evidence} 1", source)
             self.assertIn(f"W03 {evidence} 1", supervisor)
         self.assertIn("background uninstall and preference retention verified", supervisor)
         self.assertIn("worker.ExitCode == 0 && Marker() == 0", source)
         self.assertIn("worker.WaitForExit(10000) && Marker() == before", source)
+
+    def test_authorization_refresh_precedes_every_capture_suppression(self):
+        host = (NATIVE / "SessionRecovery.Preview/ProtectionHost.cs").read_text(encoding="utf-8")
+        loop = host.split("await Task.Delay(1500,cancel.Token);", 1)[1]
+        review = loop.index("policyMonitor.AllowsCapture(")
+        self.assertNotIn("continue;", loop[:review])
+        self.assertLess(review, loop.index("if(!allowed) continue;"))
+        self.assertLess(review, loop.index("now<next"))
+        self.assertIn("p.PauseIdle && DesktopTray.Idle", host)
+        self.assertIn("p.PauseFullscreen && DesktopTray.Fullscreen()", host)
 
     def test_both_background_sources_use_leased_authorization(self):
         host = (NATIVE / "SessionRecovery.Preview/ProtectionHost.cs").read_text(encoding="utf-8")

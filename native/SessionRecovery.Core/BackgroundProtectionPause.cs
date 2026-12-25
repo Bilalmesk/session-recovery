@@ -25,3 +25,22 @@ public static class BackgroundProtectionPause
         return next;
     }
 }
+
+// Capture suppression must never suppress the worker's own authorization poll.
+public sealed class BackgroundPolicyMonitor(Func<DesktopProtection> read, Func<DesktopProtection, bool> environmentPaused)
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+    private TimeSpan next = Interval;
+
+    public bool AllowsCapture(TimeSpan elapsed, DateTimeOffset now, ref DesktopProtection policy,
+        bool holdOnError, EventWaitHandle stop)
+    {
+        if (elapsed >= next)
+        {
+            next = elapsed + Interval; // Failed reads are bounded too. The host suspends on error.
+            policy = read();
+            if (BackgroundProtectionPause.StopIfOptedOut(policy, stop)) return false;
+        }
+        return !holdOnError && !policy.Paused(now) && !environmentPaused(policy);
+    }
+}

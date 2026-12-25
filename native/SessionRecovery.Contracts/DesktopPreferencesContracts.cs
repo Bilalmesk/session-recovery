@@ -101,6 +101,27 @@ internal static class DesktopPreferencesContracts
             check(BackgroundProtectionPause.StopIfOptedOut(store.Read().Protection, exit) && exit.WaitOne(0),
                 "A preference-driven opt-out signals the same orderly shutdown used by Stop");
         }
+        foreach (bool idle in new[] { true, false })
+        {
+            var environment = resumed.Protection with { PauseIdle = idle, PauseFullscreen = !idle };
+            var remote = environment;
+            int reads = 0, suppressions = 0;
+            var monitor = new BackgroundPolicyMonitor(() => { reads++; return remote; }, p => {
+                suppressions++;
+                return idle ? p.PauseIdle : p.PauseFullscreen;
+            });
+            exit.Reset();
+            for (int second = 1; second <= 59; second++)
+            {
+                if (second == 31) remote = remote with { ProtectAfterExit = false };
+                check(!monitor.AllowsCapture(TimeSpan.FromSeconds(second), now, ref environment, false, exit)
+                    && !exit.WaitOne(0), "Idle/fullscreen suppress capture without retiring an opted-in worker early");
+            }
+            check(reads == 1 && suppressions == 59, "Environmental suppression cannot force per-tick preference reads");
+            check(!monitor.AllowsCapture(TimeSpan.FromSeconds(60), now, ref environment, false, exit)
+                && reads == 2 && exit.WaitOne(0) && suppressions == 59,
+                "Opt-out retires even a continuously idle or fullscreen worker before checking capture conditions");
+        }
         foreach (var disabled in new[] { resumed.Protection with { Enabled = false }, resumed.Protection with { ProtectAfterExit = false } })
         {
             var current = store.Read(); store.Write(current.Edit(current.Theme, null, null) with { Protection = disabled });
