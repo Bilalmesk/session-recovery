@@ -199,8 +199,11 @@ public static class W08Mouse {
                 $old=Start-Process -FilePath (Join-Path $portable 'SessionRecovery.exe') -WorkingDirectory $portable -PassThru
                 $button=WaitFor {if((ByName $old 'Dashboard')){LegacyCaptureButton $old}} 102 90
                 $clock.Stop(); Marker 'OldLaunch' $i $clock
-                $old.Refresh()
-                Check ([W08Mouse]::Activate($old.MainWindowHandle,$old.Id)) 103
+                # Allow the actual launcher to finish taking foreground; no
+                # input is issued unless native PID/root/hit ownership holds.
+                if($i -eq 1){Import-Module (Join-Path $portable 'SessionRecovery.psm1') -Force -ErrorAction Stop}
+                $null=WaitFor {$old.Refresh(); if(!$old.HasExited -and $old.MainWindowHandle){[W08Mouse]::Activate($old.MainWindowHandle,$old.Id)}} 103 20
+                $button=WaitFor {LegacyCaptureButton $old} 103
                 $clock=[Diagnostics.Stopwatch]::StartNew()
                 Check ([W08Mouse]::ClickButton($old.MainWindowHandle,$old.Id,$button)) 104
                 $null=WaitFor {
@@ -210,7 +213,6 @@ public static class W08Mouse {
                 $clock.Stop(); Marker 'OldCapture' $i $clock
                 $found=@(Files $snapshots 'session-*.json*' | Where-Object {$_ -cnotin $before})
                 Check ($found.Count -eq 1) 106
-                if($i -eq 1){Import-Module (Join-Path $portable 'SessionRecovery.psm1') -Force -ErrorAction Stop}
                 $snap=Read-SRSnapshotFile -Path $found[0]
                 Check (@($snap.apps | Where-Object {$_.PSObject.Properties['exe'] -and $_.exe -ieq $target}).Count -ge 1) 107
                 Check (CloseOwned $old) 108
