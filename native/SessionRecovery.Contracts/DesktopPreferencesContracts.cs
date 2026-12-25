@@ -5,6 +5,7 @@ internal static class DesktopPreferencesContracts
     internal static void Run(string parent, Action<bool, string> check)
     {
         CheckBackgroundPause(parent, check);
+        CheckBackgroundCaptureLease(parent, check);
         BackgroundProtectionInstalledLab.RunIfRequested(check);
         var limits=new DesktopTuning { LaunchOrder="brave.exe, 3\r\nnotepad.exe", IdleMinutes=10,KeepDays=3 };
         check(limits.IsValid() && limits.RuleFor(new(0,ApprovedRestoreKind.Application,@"C:\Browser\Brave.exe"))==(0,3)
@@ -108,6 +109,49 @@ internal static class DesktopPreferencesContracts
             check((!policy.Enabled || !policy.ProtectAfterExit) && !policy.Paused(now) && store.Read().Revision == revision,
                 "A background action does not re-enable protection or change an opted-out profile");
         }
+    }
+
+    private static void CheckBackgroundCaptureLease(string parent, Action<bool, string> check)
+    {
+        var root = Path.Combine(parent, "background-capture-authorization");
+        static byte[] Copy(byte[] bytes) => bytes.ToArray();
+        var prefs = new DesktopPreferenceStore(Path.Combine(root, "prefs"), Copy, Copy);
+        var writers = new FileCheckpointWriteLease(Path.Combine(root, "captures"));
+        var initial = prefs.Read().Edit(0, null, null) with { Protection = new() {
+            Enabled = true, ProtectAfterExit = true, HibernateGuard = true, BeforeRestore = true } };
+        prefs.Write(initial);
+        var observedByWorker = prefs.Read();
+        using (writers.TryAcquire() ?? throw new IOException("Fixture writer unavailable"))
+        {
+            var peer = new DesktopPreferenceStore(Path.Combine(root, "prefs"), Copy, Copy);
+            peer.Write(initial.Edit(0, null, null) with { Protection = initial.Protection with { ProtectAfterExit = false } });
+            var busy = LocalCaptureStore.BeginProtection(writers, prefs, false, false, true, default);
+            using (busy.Lease) check(busy.Result == CheckpointResult.LeaseBusy, "A competing preference writer is not bypassed");
+        }
+        check(observedByWorker.Protection.ProtectAfterExit, "Worker had observed the old opt-in policy before publication");
+        void Probe(bool safety, bool hibernate, bool background, CheckpointResult expected, string label)
+        {
+            var permission = LocalCaptureStore.BeginProtection(writers, prefs, safety, hibernate, background, default);
+            using (permission.Lease)
+            {
+                check(permission.Result == expected && (permission.Lease is not null) == (expected == CheckpointResult.None), label);
+                if (permission.Lease is not null)
+                    using (var second = writers.TryAcquire()) check(second is null, "Protection keeps the same authorization lease for capture");
+            }
+        }
+        Probe(false, false, true, CheckpointResult.Blocked, "Committed opt-out blocks an already scheduled background capture");
+        Probe(false, true, true, CheckpointResult.Blocked, "Committed opt-out also blocks background automatic hibernate capture");
+        Probe(false, false, false, CheckpointResult.None, "Foreground Studio periodic capture is independent of after-exit opt-out");
+        Probe(false, true, false, CheckpointResult.None, "Foreground Studio hibernate behavior is unchanged");
+        Probe(true, false, false, CheckpointResult.None, "Foreground pre-restore safety checkpoint behavior is unchanged");
+        var current = prefs.Read();
+        prefs.Write(current.Edit(0, null, null) with { Protection = current.Protection with { ProtectAfterExit = true, PauseUntil = DateTimeOffset.MaxValue } });
+        Probe(false, true, true, CheckpointResult.Blocked, "A paused background worker cannot take an automatic hibernate capture");
+        Probe(false, false, true, CheckpointResult.Blocked, "A paused background worker cannot take periodic capture");
+        current = prefs.Read();
+        prefs.Write(current.Edit(0, null, null) with { Protection = current.Protection with { PauseUntil = null } });
+        Probe(false, false, true, CheckpointResult.None, "An opted-in, unpaused background worker can take periodic capture");
+        Probe(false, true, true, CheckpointResult.None, "An opted-in, unpaused background worker can take automatic hibernate capture");
     }
 
 }

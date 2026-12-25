@@ -21,7 +21,12 @@ internal static class BackgroundProtectionInstalledLab
             Environment.GetEnvironmentVariable("SR_DISPOSABLE_DESKTOP") != "1" ||
             Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") != "Bilalmesk/session-recovery" ||
-            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") != "pull_request" ||
+            Environment.GetEnvironmentVariable("GITHUB_JOB") != "desktop-lab" ||
+            Environment.GetEnvironmentVariable("GITHUB_REF") != "refs/pull/49/merge" ||
+            Environment.GetEnvironmentVariable("GITHUB_HEAD_REF") != "dot/background-tray-pause" ||
+            Environment.GetEnvironmentVariable("GITHUB_WORKFLOW_REF") != "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@refs/pull/49/merge")
             throw new InvalidOperationException("Background lifecycle lab requires a disposable hosted Windows user.");
         Run(digest, check);
     }
@@ -88,17 +93,20 @@ internal static class BackgroundProtectionInstalledLab
                     Thread.Sleep(100);
                 long before = Marker();
                 check(OwnsWorker() && before > 0, "Paused background worker has armed the recovery marker");
+                Console.WriteLine(interrupted ? "W03 ForcedArmed 1" : "W03 OptOutArmed 1");
                 if (interrupted)
                 {
                     worker.Kill(); // Only our own disposable, verified process; no Stop event signal.
                     check(worker.WaitForExit(10000) && Marker() == before,
                         "Interrupted worker preserves its recovery evidence");
+                    Console.WriteLine("W03 ForcedMarkerRetained 1");
                 }
                 else
                 {
                     SetOptIn(false); // Different preference handle; never signal Stop or open Studio.
                     check(worker.WaitForExit(65000) && worker.ExitCode == 0 && Marker() == 0,
                         "Preference-driven worker exit clears its recovery marker before Studio is opened");
+                    Console.WriteLine("W03 OptOutCleared 1");
                 }
             }
             finally
@@ -110,5 +118,6 @@ internal static class BackgroundProtectionInstalledLab
         }
         Exercise(interrupted: false);
         Exercise(interrupted: true);
+        Console.WriteLine("W03 NoDesktopCapture 1");
     }
 }

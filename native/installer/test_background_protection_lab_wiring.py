@@ -1,0 +1,59 @@
+"""Guard the isolated PR-49 proof without modifying the existing lab suites."""
+import pathlib
+import unittest
+
+NATIVE = pathlib.Path(__file__).resolve().parents[1]
+INSTALLER = NATIVE / "installer"
+
+
+class ProtectionLifecycleWiring(unittest.TestCase):
+    def test_pr_number_and_same_repository_guard_every_hosted_entry(self):
+        workflow = (NATIVE.parent / ".github/workflows/desktop-lab.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", workflow)
+        self.assertIn("(github.head_ref == 'dot/background-tray-pause' && github.event.pull_request.number == 49)", workflow)
+        self.assertIn("$parents -cne \"$env:EXPECTED_BASE $env:EXPECTED_HEAD\"", workflow)
+        self.assertIn("$tree -cne (git rev-parse \"$env:EXPECTED_HEAD^{tree}\")", workflow)
+        for name in ("Invoke-DesktopLab.ps1", "Invoke-HostedDesktopTestCompile.ps1"):
+            text = (INSTALLER / name).read_text(encoding="utf-8")
+            self.assertIn("($env:GITHUB_HEAD_REF -ceq 'dot/background-tray-pause' -and $env:GITHUB_REF -ceq 'refs/pull/49/merge')", text)
+            self.assertIn("$env:RUNNER_ENVIRONMENT -cne 'github-hosted'", text)
+        self.assertIn("$targets=@('ProtectionLifecycle')", workflow)
+        self.assertIn("$targets=@('Chromium','StudioLayout','StudioThumbnails')", workflow)
+        self.assertIn("$targets=@('PublisherApps','Chrome','Brave','Chromium')", workflow)
+
+    def test_distinct_native_evidence_and_retention_are_required(self):
+        worker = (INSTALLER / "DesktopLabWorker.ps1").read_text(encoding="utf-8")
+        supervisor = (INSTALLER / "Invoke-DesktopLab.ps1").read_text(encoding="utf-8")
+        source = (NATIVE / "SessionRecovery.Contracts/BackgroundProtectionInstalledLab.cs").read_text(encoding="utf-8")
+        self.assertIn("(($scenario -ceq 'ProtectionLifecycle') -ne $protectionLane)", supervisor)
+        self.assertIn("$files['SessionRecovery.Protection.exe']", worker)
+        self.assertIn("$scope.revision -ceq $inventoryRecord.revision", worker)
+        self.assertIn("'protection-scope.json'", supervisor)
+        self.assertIn('Environment.GetEnvironmentVariable("GITHUB_REF") != "refs/pull/49/merge"', source)
+        self.assertIn("$done -and $contract.ExitCode -eq 0", worker)
+        self.assertIn("$started.Count -ne 0 -or $fixtures.Count -ne 0 -or $protection.Count -ne 2", supervisor)
+        self.assertIn("ParentProcessID -ne $probeId", supervisor)
+        self.assertIn("(Digest $file) -eq $hashes[$file]", worker)
+        for evidence in ("OptOutArmed", "OptOutCleared", "ForcedArmed", "ForcedMarkerRetained", "NoDesktopCapture"):
+            self.assertIn(f"W03 {evidence} 1", source)
+            self.assertIn(f"W03 {evidence} 1", supervisor)
+        self.assertIn("background uninstall and preference retention verified", supervisor)
+        self.assertIn("worker.ExitCode == 0 && Marker() == 0", source)
+        self.assertIn("worker.WaitForExit(10000) && Marker() == before", source)
+
+    def test_both_background_sources_use_leased_authorization(self):
+        host = (NATIVE / "SessionRecovery.Preview/ProtectionHost.cs").read_text(encoding="utf-8")
+        core = (NATIVE / "SessionRecovery.Core/DesktopProtection.cs").read_text(encoding="utf-8")
+        self.assertIn("ProtectWorkspaceAsync(false,CancellationToken.None,true,background:true)", host)
+        self.assertIn("ProtectWorkspaceAsync(false,cancel.Token,background:true)", host)
+        start = core.index("BeginProtection(\n")
+        acquire = core.index("writers.TryAcquire(token)", start)
+        read = core.index("settings.Read()", acquire)
+        guard = core.index("!policy.ProtectAfterExit", read)
+        self.assertLess(acquire, read)
+        self.assertLess(read, guard)
+        self.assertIn("using var held = permission.Lease;", core)
+
+
+if __name__ == "__main__":
+    unittest.main()

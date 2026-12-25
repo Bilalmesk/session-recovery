@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence' || (github.head_ref == 'dot/background-tray-pause' && github.event.pull_request.number == 49))
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -77,6 +77,7 @@ jobs:
           python-version: '3.13.11'
           architecture: x64
       - name: Publish isolated browser test harness for the standard account
+        if: github.head_ref != 'dot/background-tray-pause'
         shell: pwsh
         run: |
           $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
@@ -94,7 +95,7 @@ jobs:
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
       - name: Verify publisher desktop binaries for installed restore
-        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence'
+        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence' && github.head_ref != 'dot/background-tray-pause'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -125,6 +126,12 @@ jobs:
           $targets=@('PublisherApps','Chrome','Brave','Chromium')
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') { $targets=@('Chromium','StudioLayout') }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('Chromium','StudioLayout','StudioThumbnails') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/background-tray-pause') {
+            $targets=@('ProtectionLifecycle')
+            $folder=Split-Path -Parent $target
+            if(Test-Path -LiteralPath $folder){throw 'Unexpected protection fixture directory.'}
+            New-Item -ItemType Directory -Path $folder | Out-Null
+          }
           foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
@@ -133,6 +140,18 @@ jobs:
           # A bounded, copyable report about the synthetic job only. No harness or user text.
           if ($receipt.OutputAssemblyVersion -notmatch '^\d+(\.\d+){2,3}$' -or
               $receipt.SetupSha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Unexpected receipt metadata." }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/background-tray-pause') {
+            @(
+              '### Session Recovery | background opt-out lifecycle proof'
+              "Version $($receipt.OutputAssemblyVersion) | source $($env:GITHUB_SHA.Substring(0,12))"
+              "Windows x64 build $([Environment]::OSVersion.Version.Build)"
+              "Disposable Setup SHA-256 $($receipt.SetupSha256)"
+              'Verified in a dedicated standard-user profile: paused worker armed the marker; independent preference opt-out exited and cleared the marker; separate forced termination retained its marker; no desktop captures or Studio launches; uninstall retained preference hashes.'
+              'Not verified by this scenario: native tray button clicks or foreground Studio interaction, owner desktop, Windows 10.'
+              'Validation only; no installer retained.'
+            ) >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') {
             'Verified in separate disposable accounts: normal and fitted maximized fixture geometry, maximize state and Studio result; exact installed Setup.' >> $env:GITHUB_STEP_SUMMARY
             'Not verified: actual virtual-desktop assignment on a Windows client, Windows 10, owner recovery.' >> $env:GITHUB_STEP_SUMMARY

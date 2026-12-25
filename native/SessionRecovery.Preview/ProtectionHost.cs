@@ -105,7 +105,7 @@ internal static class ProtectionHost
         }
         static async Task HibernateCheckpoint()
         {
-            try { await LocalCaptureStore.ProtectWorkspaceAsync(false,CancellationToken.None,true); }
+            try { await LocalCaptureStore.ProtectWorkspaceAsync(false,CancellationToken.None,true,background:true); }
             catch(Exception e) when(e is not OutOfMemoryException) { }
         }
         using var tray=new DesktopTray(window,Command,()=>paused){MonitorOnly=true};
@@ -158,7 +158,7 @@ internal static class ProtectionHost
                 {
                     policy=settings.Read().Protection;
                     if(BackgroundProtectionPause.StopIfOptedOut(policy,stop)) break;
-                    var result=await Task.Run(()=>LocalCaptureStore.ProtectWorkspaceAsync(false,cancel.Token),cancel.Token);
+                    var result=await Task.Run(()=>LocalCaptureStore.ProtectWorkspaceAsync(false,cancel.Token,background:true),cancel.Token);
                     if(result==CheckpointResult.Saved && policy.NotifySaved) tray.NotifySaved();
                     if(result==CheckpointResult.CapacityReached) tray.Notice("History full [A03]. Review storage in Studio.");
                 }

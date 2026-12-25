@@ -47,6 +47,46 @@ try {
     function StartupValue {
         [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run','Bilalmesk.SessionRecovery.Studio53',$null)
     }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'ProtectionLifecycle') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'protection fresh installer'
+        # The standard user only inherits the event scope validated by the supervisor.
+        $scope=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'protection-scope.json') | ConvertFrom-Json -AsHashtable
+        Check ($scope.setup -ceq $Expected -and $scope.inventory -ceq $Inventory -and $scope.revision -ceq $inventoryRecord.revision) 'protection exact event scope'
+        Check ($scope.GITHUB_ACTIONS -ceq 'true' -and $scope.RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+            $scope.GITHUB_REPOSITORY -ceq 'Bilalmesk/session-recovery' -and $scope.GITHUB_EVENT_NAME -ceq 'pull_request' -and
+            $scope.GITHUB_JOB -ceq 'desktop-lab' -and $scope.GITHUB_REF -ceq 'refs/pull/49/merge' -and
+            $scope.GITHUB_HEAD_REF -ceq 'dot/background-tray-pause' -and
+            $scope.GITHUB_WORKFLOW_REF -ceq 'Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@refs/pull/49/merge') 'protection allowed event'
+        foreach($key in 'GITHUB_ACTIONS','RUNNER_ENVIRONMENT','GITHUB_REPOSITORY','GITHUB_EVENT_NAME','GITHUB_JOB','GITHUB_REF','GITHUB_HEAD_REF','GITHUB_WORKFLOW_REF') {
+            [Environment]::SetEnvironmentVariable($key,[string]$scope[$key],'Process')
+        }
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'protection setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'protection payload'}
+        Check ($null -eq (StartupValue)) 'protection startup was not opted in'
+        $env:SR_BACKGROUND_OPTOUT_LAB_SHA256=$files['SessionRecovery.Protection.exe']
+        Check ($env:SR_BACKGROUND_OPTOUT_LAB_SHA256 -cmatch '^[0-9a-fA-F]{64}$') 'protection inventory digest'
+        $probe=Join-Path $PSScriptRoot 'contracts\SessionRecovery.Contracts.exe'
+        $output=Join-Path $PSScriptRoot 'results\protection-checks.txt'
+        $errors=Join-Path $PSScriptRoot 'results\protection-errors.txt'
+        $contract=Start-Process -FilePath $probe -RedirectStandardOutput $output -RedirectStandardError $errors -PassThru
+        $contract.Id | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\protection-contract.pid') -Encoding ascii
+        $done=$contract.WaitForExit(300000)
+        if(Test-Path -LiteralPath $output){Get-Content -LiteralPath $output | ForEach-Object {if($_ -match '^W03 [A-Za-z]+ [0-9]+$'){Stage $_}}}
+        Check ($done -and $contract.ExitCode -eq 0) 'protection lifecycle contracts'
+        $saved=@(Get-ChildItem -LiteralPath (Join-Path $data 'Preferences') -Filter 'preferences-*.srp' -File)
+        Check ($saved.Count -ge 2) 'protection persisted preference revisions'
+        $hashes=@{};foreach($file in $saved){$hashes[$file.FullName]=Digest $file.FullName}
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'protection uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'protection uninstall'
+        Check (!(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath (Join-Path $app 'SessionRecovery.Protection.exe')) -and !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'protection app removed'
+        foreach($file in $hashes.Keys){Check ((Digest $file) -eq $hashes[$file]) 'protection preference retained'}
+        Stage 'background uninstall and preference retention verified'
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioThumbnails') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'thumbnail fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
