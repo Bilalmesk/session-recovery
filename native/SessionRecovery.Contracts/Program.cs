@@ -7,6 +7,30 @@ using SessionRecovery.Core;
 
 // No arguments, home discovery, real captures, or dependence on a user's clock.
 // An exception makes the executable fail in CI; no test framework is needed.
+if (args is ["--windows-vlc-projection"])
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Windows VLC projection requires Windows; no projection assertions ran.");
+        Environment.ExitCode = 64;
+        return;
+    }
+    var scratch = Directory.CreateTempSubdirectory("sr-vlc-contract-");
+    try
+    {
+        int passed = 0;
+        CaptureDataProfileContracts.RunWindowsVlcProjection(scratch.FullName, (ok, label) =>
+        {
+            if (!ok) throw new InvalidOperationException($"FAILED VLC projection: {label}");
+            Console.WriteLine($"PASS VLC projection: {label}");
+            passed++;
+        });
+        if (passed != 2) throw new InvalidOperationException($"Expected two Windows VLC projection assertions; ran {passed}.");
+        Console.WriteLine($"Windows VLC projection assertions passed: {passed}");
+    }
+    finally { scratch.Delete(recursive: true); }
+    return;
+}
 if (ApprovedRestoreContracts.TryRunFixture(args)) return;
 if (WindowsRestoreLab.Handles(args))
 {
