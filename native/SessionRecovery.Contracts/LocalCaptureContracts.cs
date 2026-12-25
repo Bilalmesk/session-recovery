@@ -6,6 +6,19 @@ internal static class LocalCaptureContracts
 {
     internal static async Task RunAsync(string scratch, Action<bool, string> check)
     {
+        // Synthetic window captions only. These are hints, never evidence that document contents were saved.
+        foreach (var (caption, expected) in new (string, bool)[]
+        {
+            ("notes.txt●", true), ("مسودة•", true), ("● ملف.txt", true), ("•\u00a0ملف.txt", true),
+            ("report.doc*", true), ("*scratch*", true), ("[+] main.c - VIM", true),
+            ("main.c [+] - VIM", true), ("ملف[+]", true),
+            ("**", false), ("● •", false), ("report **", false), ("5 * 3 - Calculator", false),
+            ("notes[+]archive.txt", false), ("[+]prefix.txt", false), ("main.c [+]suffix", false),
+            ("تقرير نهائي", false), ("", false)
+        })
+            check(WindowRecovery.HasMarker(caption) == expected,
+                $"unsaved-work hint matches the expected synthetic title convention: {caption}");
+
         var app = new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Photos\Painting.exe");
         var second = new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Notes\Painting.exe");
         var dir = new LocalCaptureTarget(LocalCaptureTargetKind.Folder, @"C:\Fixtures\مسودة");
