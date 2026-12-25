@@ -57,8 +57,8 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         var box = policy.Layout ? WindowRecovery.Capture(window) : null;
         if(box!=null && policy.VirtualDesktops && OperatingSystem.IsWindows())
             box=box with {Desktop=VirtualDesktop.Read(window)};
-        bool dirty = !browser && policy.Unsaved && WindowRecovery.HasMarker(WindowRecovery.Caption(window));
-        var value = new AppContextData(box,dirty,0,"",0);
+        // WindowsLocalCapture aggregates verified title hints without duplicating opener context.
+        var value = new AppContextData(box,false,0,"",0);
         if (browser)
         {
             if (policy.Browser == 0 || policy.Browser == 3 && policy.BlockedSites.Length > 0) return value;

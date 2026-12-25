@@ -350,6 +350,9 @@ internal static class WindowsLocalCapture
         var distinct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new HashSet<nint>();
         var processes = new Dictionary<uint, string?>();
+        var hints = new SiblingWindowHints();
+        using var owners = new HintProcessOwners(session,user);
+        var thumbnailSources = new List<(int Index,nint Window,uint Pid)>();
         foreach (nint hwnd in windows)
         {
             token.ThrowIfCancellationRequested();
@@ -375,7 +378,13 @@ internal static class WindowsLocalCapture
                 string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
                 GetWindowThreadProcessId(hwnd, out uint actualPid) == 0 || actualPid != pid) continue;
             var target = new LocalCaptureTarget(LocalCaptureTargetKind.Application, path);
-            if (!distinct.Add(path) || !LocalCapturePath.VerifyLocalTarget(target)) continue;
+            if (!distinct.Add(path))
+            {
+                hints.AddIfTracked(path,hwnd,pid);
+                continue;
+            }
+            if (!LocalCapturePath.VerifyLocalTarget(target)) continue;
+            hints.Track(target,hwnd,pid,preferences,owners.Pin);
             if (preferences is not null && !preferences.Excludes(target))
             {
                 var context = AppContextData.Inspect(path, hwnd, preferences,pid,automatic ? token : null);
@@ -386,10 +395,12 @@ internal static class WindowsLocalCapture
                 }
                 target = target with { Context = context };
                 if(manual && preferences.Protection.Thumbnails && !BrowserProfiles.Supported(path))
-                    WindowThumbnail.Attach(target,hwnd,pid);
+                    thumbnailSources.Add((result.Count,hwnd,pid));
             }
             result.Add(target);
         }
+
+        hints.Complete(result,thumbnailSources,owners.Read,WindowThumbnail.Attach,token);
 
         bool missingFolders = false;
         if (folders.Count != 0)
@@ -400,6 +411,44 @@ internal static class WindowsLocalCapture
             }
         if (preferences != null) result = result.OrderByDescending(t => t.Context?.Unsaved == true).ToList();
         return (result.AsReadOnly(), truncated || missingFolders);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class HintProcessOwners(uint session,SecurityIdentifier user) : IDisposable
+    {
+        private readonly Dictionary<uint,SafeProcessHandle> handles=new();
+
+        // Pin the first process before capturing its context. Never reopen a PID later to read a caption.
+        internal bool Pin(nint window,uint pid,string image)
+        {
+            var process=OpenProcess(0x00101000 /* SYNCHRONIZE | QUERY_LIMITED_INFORMATION */,false,pid);
+            bool retained=false;
+            try
+            {
+                if (process.IsInvalid || !Current(process,window,pid) ||
+                    !string.Equals(OwnProcessPath(process,pid,session,user),image,StringComparison.OrdinalIgnoreCase) ||
+                    !Current(process,window,pid) || !handles.TryAdd(pid,process)) return false;
+                retained=true;
+                return true;
+            }
+            finally { if (!retained) process.Dispose(); }
+        }
+
+        internal bool Read(nint window,uint pid,string image)
+        {
+            if (!handles.TryGetValue(pid,out var process)) return false;
+            return SiblingWindowHints.ReadVerified(image,OwnProcessPath(process,pid,session,user),
+                ()=>Current(process,window,pid),()=>SiblingWindowHints.CompleteMarker(WindowRecovery.Caption(window)));
+        }
+
+        // WAIT_TIMEOUT means the original process object is still alive; WAIT_FAILED and all other
+        // results fail closed. A new process with a recycled numeric PID cannot satisfy this check.
+        private static bool Current(SafeProcessHandle process,nint window,uint pid) =>
+            GetWindowThreadProcessId(window,out uint livePid)!=0 && livePid==pid &&
+            IsWindowVisible(window) && GetWindow(window,4)==0 && (GetWindowLongPtr(window,-20).ToInt64()&0x08000080)==0 &&
+            DwmGetWindowAttribute(window,14,out int hidden,sizeof(int))==0 && hidden==0 && WaitForSingleObject(process,0)==258;
+
+        public void Dispose() { foreach (var process in handles.Values) process.Dispose(); }
     }
 
     [SupportedOSPlatform("windows")]
@@ -422,9 +471,15 @@ internal static class WindowsLocalCapture
     [SupportedOSPlatform("windows")]
     private static string? OwnProcessPath(uint pid, uint session, SecurityIdentifier user)
     {
-        if (!ProcessIdToSessionId(pid, out uint actual) || actual != session) return null;
         using var process = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
-        if (process.IsInvalid || !OpenProcessToken(process, 0x0008 /* TOKEN_QUERY */, out var token)) return null;
+        return process.IsInvalid ? null : OwnProcessPath(process,pid,session,user);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? OwnProcessPath(SafeProcessHandle process,uint pid,uint session,SecurityIdentifier user)
+    {
+        if (!ProcessIdToSessionId(pid, out uint actual) || actual != session ||
+            !OpenProcessToken(process, 0x0008 /* TOKEN_QUERY */, out var token)) return null;
         using (token)
         {
             try
@@ -503,6 +558,7 @@ internal static class WindowsLocalCapture
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int length);
     [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(uint pid, out uint session);
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(SafeProcessHandle process,uint milliseconds);
     [DllImport("kernel32.dll")] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(SafeProcessHandle handle, uint access, out SafeAccessTokenHandle token);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
