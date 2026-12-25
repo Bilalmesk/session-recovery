@@ -2,6 +2,24 @@ using SessionRecovery.Core;
 
 internal static class CaptureDataProfileContracts
 {
+    // No VLC process, real profile, or desktop session: project arguments for an owned empty file.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void RunWindowsVlcProjection(string scratch, Action<bool, string> check)
+    {
+        var file = Path.Combine(scratch, "synthetic-vlc.mp4");
+        File.WriteAllBytes(file, []);
+        var media = WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n", "test.mp4 - VLC media player");
+        var sample = new VlcSample(8, 12, media.File, media.Seconds, 0, 1000, 0);
+        foreach (var (policy, expected, label) in new[] {
+            ("qt-continue=1\n", new[] { file }, "Ask: file only"),
+            ("qt-continue=2\n", new[] { "--start-time=126", file }, "Always: --start-time=126 then file") })
+        {
+            var seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(3, policy));
+            var context = new AppContextData(null, false, 0, file, seconds);
+            check(context.Arguments(@"C:\Fixture\vlc.exe").Single().SequenceEqual(expected), label);
+        }
+    }
+
     internal static void Run(string scratch, Action<bool, string> check)
     {
         var preview = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.Preview);
@@ -210,6 +228,83 @@ internal static class CaptureDataProfileContracts
         check(media == (@"C:\Video\test.mp4",126) &&
             WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
             "VLC uses the matching local file and saved time, never an unrelated recent item");
+
+        // Qt 5 QSettings::IniFormat serializes a QStringList by quoting items
+        // with literal commas. Its escape and the URI's percent encoding differ.
+        foreach (var entry in new[] { "\"file:///C:/Video/Act, Finale.mkv\"",
+            "\"file:///C:/Video/Act,%20Finale.mkv\"", "file:///C:/Video/Act%2C%20Finale.mkv" })
+        {
+            string list = "[RecentsMRL]\nlist=file:///C:/Video/Other.mkv, " + entry +
+                ", file:///C:/Video/After.mkv\n";
+            string timed = list + "times=-1, 126000, 97000\n";
+            check(WorkspaceFiles.Media(list, "Act, Finale.mkv - VLC media player") == (@"C:\Video\Act, Finale.mkv",0)
+                && WorkspaceFiles.Media(timed, "Act, Finale.mkv - VLC media player") == (@"C:\Video\Act, Finale.mkv",126)
+                && WorkspaceFiles.Media(timed, "After.mkv - VLC media player") == (@"C:\Video\After.mkv",97),
+                "quoted and encoded commas preserve the media name and subsequent time index");
+        }
+        foreach (string bad in new[] { "\"file:///C:/Video/Act, Finale.mkv", "\"file:///C:/Video/Act, Finale.mkv\"junk" })
+        {
+            string list = "[RecentsMRL]\nlist=file:///C:/Video/Other.mkv, " + bad + "\ntimes=97000, 126000\n";
+            check(WorkspaceFiles.Media(list, "Other.mkv - VLC media player") == ("",0),
+                "malformed Qt lists never assign an uncertain item or time");
+        }
+
+        const string escapedMedia = "[RecentsMRL]\nlist=file:///C:/Video/First\\, part.mkv, file:///C:/Video/After.mkv\ntimes=111000, 222000, 333000\n";
+        check(WorkspaceFiles.Media(escapedMedia, "After.mkv - VLC media player") == (@"C:\Video\After.mkv",222)
+            && WorkspaceFiles.Media(escapedMedia, "First part.mkv - VLC media player") == ("",0),
+            "unquoted Qt escape consumes a delimiter without shifting the next valid media time");
+        const string malformedMedia = "[RecentsMRL]\nlist=file:///C:/Video/Before.mkv, file:///C:/Video/Broken\\\ntimes=126000, 97000\n";
+        check(WorkspaceFiles.Media(malformedMedia, "Before.mkv - VLC media player") == ("",0),
+            "an unfinished Qt escape must not assign times from a possibly continued media list");
+        const string quotedTimes = "[RecentsMRL]\nlist=file:///C:/Video/A.mkv, file:///C:/Video/B.mkv, file:///C:/Video/C.mkv\ntimes=\"1, 126000\", 97000\n";
+        check(WorkspaceFiles.Media(quotedTimes, "A.mkv - VLC media player") == (@"C:\Video\A.mkv",0)
+            && WorkspaceFiles.Media(quotedTimes, "B.mkv - VLC media player") == (@"C:\Video\B.mkv",97)
+            && WorkspaceFiles.Media(quotedTimes, "C.mkv - VLC media player") == (@"C:\Video\C.mkv",0),
+            "a quoted invalid timestamp occupies one slot instead of shifting subsequent times");
+        const string malformedTimes = "[RecentsMRL]\nlist=file:///C:/Video/A.mkv, file:///C:/Video/B.mkv\ntimes=126000, \"97000\n";
+        check(WorkspaceFiles.Media(malformedTimes, "A.mkv - VLC media player") == (@"C:\Video\A.mkv",0),
+            "malformed time-list structure withholds position but retains the unambiguous media");
+        const string leafPreferred = "[RecentsMRL]\nlist=file:///C:/Other/Clip.mp4.mkv, file:///C:/Video/Clip.mp4\ntimes=111000, 222000\n";
+        check(WorkspaceFiles.Media(leafPreferred, "Clip.mp4 - VLC media player") == (@"C:\Video\Clip.mp4",222),
+            "exact leaf beats a different file's extensionless title");
+        const string duplicateLeaves = "[RecentsMRL]\nlist=file:///C:/Other/Clip.mp4, file:///C:/Video/Clip.mp4\ntimes=111000, 222000\n";
+        check(WorkspaceFiles.Media(duplicateLeaves, "Clip.mp4 - VLC media player") == ("",0),
+            "two equally matching distinct paths are ambiguous even if they share a leaf");
+        const string duplicateStems = "[RecentsMRL]\nlist=file:///C:/Other/Clip.mp4, file:///C:/Video/Clip.mkv\ntimes=111000, 222000\n";
+        check(WorkspaceFiles.Media(duplicateStems, "Clip - VLC media player") == ("",0),
+            "two equally matching distinct paths are ambiguous when only the stem is known");
+        const string duplicatePaths = "[RecentsMRL]\nlist=file:///C:/Video/Clip.mp4, file:///C:/Video/Cl%69p.mp4\ntimes=111000, 222000\n";
+        check(WorkspaceFiles.Media(duplicatePaths, "Clip.mp4 - VLC media player") == (@"C:\Video\Clip.mp4",0),
+            "a uniquely identified path stays recoverable but conflicting duplicate times do not seed it");
+
+        // A recent media time is not a live position. Only a supported on-disk
+        // Always setting allows seeding an estimate, not proof of a live position.
+        var sample = new VlcSample(8,12,media.File,media.Seconds,0,1000,0);
+        foreach (var (major, config, expected) in new[]
+        {
+            (3, "[qt]\r\nqt-continue=2\r\n", 126),
+            (3, "qt-continue=2", 0),
+            (3, "qt-continue=2\r", 0),
+            (3, "qt-continue=2\nqt-continue=2", 0),
+            (3, "qt-continue=2\n[other]", 126),
+            (3, "qt-continue=1\n", 0),
+            (3, "qt-continue=0\n", 0),
+            (3, "#qt-continue=2\n", 0),
+            (3, "qt-continue-playback=2\n", 0),
+            (3, "qt-continue=2\nqt-continue=1\n", 0),
+            (3, "\uFEFFqt-continue=0\nqt-continue=2\n", 126),
+            (3, "qt-continue=2\nqt-continue=oops\n", 0),
+            (3, " qt-continue=2\n", 0),
+            (4, "qt-continue=2\n", 0),
+            (0, "qt-continue=2\n", 0),
+        })
+        {
+            int seconds = VlcPlayback.Estimate(null, sample, VlcPlayback.QtAlwaysResumes(major, config));
+            check(seconds == expected && media.File == @"C:\Video\test.mp4",
+                "VLC Qt mode preserves file capture but seeds only an estimate under the known Always setting");
+        }
+        if (OperatingSystem.IsWindows())
+            RunWindowsVlcProjection(scratch, check);
 
         var anchor=new VlcSample(8,12,"clip",126,500,2000,126);
         var playing=anchor with {Tick=182000,CpuMs=1250};
