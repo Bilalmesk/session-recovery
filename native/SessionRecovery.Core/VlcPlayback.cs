@@ -27,6 +27,7 @@ internal static class VlcPlayback
 
     // VLC 3 Qt: 0 = Never, 1 = Ask, 2 = Always. A RecentsMRL time is
     // historical; the Ask prompt is not evidence that the user accepted it.
+    // Even Always is only a heuristic when the running input overrides it.
     internal static bool QtAlwaysResumes(int major, string vlcrc)
     {
         if (major != 3) return false;
@@ -38,7 +39,9 @@ internal static class VlcPlayback
         {
             var line = data[range].TrimEnd('\r');
             if (line.StartsWith(key, StringComparison.Ordinal))
-                always = line[key.Length..].SequenceEqual("2");
+                // VLC 3's config loader drops the last byte of each line, even
+                // when EOF is reached without a newline. Do not trust that setting.
+                always = range.End.GetOffset(data.Length) < data.Length && line[key.Length..].SequenceEqual("2");
         }
         return always;
     }

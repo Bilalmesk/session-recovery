@@ -112,35 +112,38 @@ internal static class WorkspaceFiles
         return StateEntries(node,app).Take(200).ToArray();
     }
 
-    // Qt 5 QSettings quotes list elements containing a comma; splitting
-    // the decoded path would shift every subsequent parallel time entry.
-    private static string[]? RecentMediaList(ReadOnlySpan<char> input)
+    // Qt 5 QSettings quotes list elements and consumes backslash escapes
+    // before testing delimiters in both quoted and unquoted items. An unsupported
+    // escape loses just that slot, while structural uncertainty rejects the list.
+    private static string[]? QtRecentList(ReadOnlySpan<char> input)
     {
         var items = new List<string>();
         while (true)
         {
             input = input.TrimStart(" \t");
-            ReadOnlySpan<char> item;
-            if (!input.IsEmpty && input[0] == '"')
+            bool quoted = !input.IsEmpty && input[0] == '"';
+            int start = quoted ? 1 : 0;
+            bool escaped = false;
+            int end = start;
+            for (; end < input.Length; end++)
             {
-                int end = 1;
-                bool escaped = false;
-                for (; end < input.Length && input[end] != '"'; end++)
-                    if (input[end] == '\\') { escaped = true; end++; }
-                if (end >= input.Length) return null;
-                // VLC file URIs use percent escapes. Don't turn an unsupported
-                // Qt escape into a different local path; retain its time slot.
-                item = escaped ? default : input[1..end];
-                input = input[(end + 1)..].TrimStart(" \t");
+                char c = input[end];
+                if (c == '\\')
+                {
+                    escaped = true;
+                    if (++end == input.Length) return null; // incomplete or continued line
+                    continue;
+                }
+                if (quoted ? c == '"' : c == ',') break;
+                if (!quoted && c is '"' or ';') return null;
             }
-            else
-            {
-                int end = input.IndexOfAny(',', '"');
-                if (end < 0) end = input.Length;
-                item = input[..end].TrimEnd(" \t");
-                input = input[end..];
-            }
-            if (items.Count < 30) items.Add(item.ToString());
+            if (quoted && end == input.Length) return null;
+            var item = input[start..end];
+            if (!quoted) item = item.TrimEnd(" \t");
+            // VLC normally percent-encodes local URIs; do not manufacture a path
+            // (or a timestamp) by guessing how an unsupported escape decodes.
+            if (items.Count < 30) items.Add(escaped ? "" : item.ToString());
+            input = quoted ? input[(end + 1)..].TrimStart(" \t") : input[end..];
             if (input.IsEmpty) return items.ToArray();
             if (input[0] != ',') return null;
             input = input[1..];
@@ -153,22 +156,39 @@ internal static class WorkspaceFiles
         if (section.Length < 2) return ("",0);
         var lines = section[1].Split('\n').Select(l=>l.Trim()).TakeWhile(l=>!l.StartsWith('[')).ToArray();
         var list = lines.FirstOrDefault(l=>l.StartsWith("list=",StringComparison.Ordinal));
-        var files = list == null ? [] : RecentMediaList(list.AsSpan(5));
+        var files = list == null ? [] : QtRecentList(list.AsSpan(5));
         if (files == null) return ("",0);
-        var times = lines.FirstOrDefault(l=>l.StartsWith("times=",StringComparison.Ordinal))?[6..].Split(',',StringSplitOptions.TrimEntries) ?? [];
+        var timeList = lines.FirstOrDefault(l=>l.StartsWith("times=",StringComparison.Ordinal));
+        var times = timeList == null ? [] : QtRecentList(timeList.AsSpan(6)) ?? [];
         if (files.Length==0)
             files=lines.Where(line=>line.Contains('=') && line[..line.IndexOf('=')].Split('\\') is [var a,var b] &&
                 int.TryParse(a,out _) && int.TryParse(b,out _)).Select(line=>line[(line.IndexOf('=')+1)..]).Take(30).ToArray();
+        // Prefer the full leaf to a title without its extension. If multiple
+        // equally matching, distinct paths remain, the caption cannot identify
+        // a unique resource to reopen. Never silently pick the first recent.
+        string selected = "";
+        int priority = 0, selectedSeconds = 0;
+        bool ambiguous = false;
         for (int i=0;i<Math.Min(files.Length,30);i++)
         {
             string path = Normalize(files[i].Trim('"'));
             if (!Format("vlc.exe",path)) continue;
             string leaf = path[(path.LastIndexOf('\\')+1)..];
-            if (!title.StartsWith(leaf+" - ",StringComparison.OrdinalIgnoreCase) &&
-                !title.StartsWith(Path.GetFileNameWithoutExtension(leaf)+" - ",StringComparison.OrdinalIgnoreCase)) continue;
-            return (path,i < times.Length && int.TryParse(times[i],out int ms) && ms > 0 ? ms/1000 : 0);
+            int match = title.StartsWith(leaf+" - ",StringComparison.OrdinalIgnoreCase) ? 2
+                : title.StartsWith(Path.GetFileNameWithoutExtension(leaf)+" - ",StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            if (match == 0 || match < priority) continue;
+            int seconds = i < times.Length && int.TryParse(times[i],out int ms) && ms > 0 ? ms/1000 : 0;
+            if (match > priority)
+            {
+                selected = path;
+                selectedSeconds = seconds;
+                priority = match;
+                ambiguous = false;
+            }
+            else if (!string.Equals(selected,path,StringComparison.Ordinal)) ambiguous = true;
+            else if (selectedSeconds != seconds) selectedSeconds = 0;
         }
-        return ("",0);
+        return ambiguous ? ("",0) : (selected,selectedSeconds);
     }
 
     internal static (string Resources,int Seconds) Discover(string app,nint window,DesktopPreferences rules,uint processId)
