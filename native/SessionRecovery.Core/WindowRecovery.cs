@@ -62,9 +62,27 @@ internal static class WindowRecovery
 
     internal static bool HasMarker(string text)
     {
-        var name = text.Trim();
-        return name.Length > 1 && (name[0] is '*' or '●' or '•' ||
-            name[^1] == '*' && !char.IsWhiteSpace(name[^2]) || name.Contains("[+]", StringComparison.Ordinal));
+        // Inspect the caption only for an editor hint; never retain it or infer document contents.
+        var title = text.AsSpan().Trim();
+        if (title.Length < 2) return false;
+        static bool Marker(char c) => c is '*' or '●' or '•';
+        static bool Other(char c) => !Marker(c) && !char.IsWhiteSpace(c);
+
+        if (Marker(title[0]) && title[1..].TrimStart() is [var first, ..] && Other(first)) return true;
+        if (Marker(title[^1]) && Other(title[^2])) return true;
+
+        // Vim uses a standalone [+] token or appends it to the buffer name.
+        for (int start = 0; start < title.Length;)
+        {
+            int offset = title[start..].IndexOf("[+]", StringComparison.Ordinal);
+            if (offset < 0) break;
+            int i = start + offset;
+            start = i + 3;
+            if (start == title.Length && i > 0 && Other(title[i - 1])) return true;
+            if ((i == 0 || char.IsWhiteSpace(title[i - 1])) &&
+                (start == title.Length || char.IsWhiteSpace(title[start]))) return true;
+        }
+        return false;
     }
 
     internal static string Caption(nint window)
