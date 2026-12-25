@@ -211,6 +211,26 @@ internal static class CaptureDataProfileContracts
             WorkspaceFiles.Media("[RecentsMRL]\nlist=file:///C:/Video/test.mp4\ntimes=126000\n","other.mp4 - VLC media player").File.Length == 0,
             "VLC uses the matching local file and saved time, never an unrelated recent item");
 
+        // Qt 5 QSettings::IniFormat serializes a QStringList by quoting items
+        // with literal commas. Its escape and the URI's percent encoding differ.
+        foreach (var entry in new[] { "\"file:///C:/Video/Act, Finale.mkv\"",
+            "\"file:///C:/Video/Act,%20Finale.mkv\"", "file:///C:/Video/Act%2C%20Finale.mkv" })
+        {
+            string list = "[RecentsMRL]\nlist=file:///C:/Video/Other.mkv, " + entry +
+                ", file:///C:/Video/After.mkv\n";
+            string timed = list + "times=-1, 126000, 97000\n";
+            check(WorkspaceFiles.Media(list, "Act, Finale.mkv - VLC media player") == (@"C:\Video\Act, Finale.mkv",0)
+                && WorkspaceFiles.Media(timed, "Act, Finale.mkv - VLC media player") == (@"C:\Video\Act, Finale.mkv",126)
+                && WorkspaceFiles.Media(timed, "After.mkv - VLC media player") == (@"C:\Video\After.mkv",97),
+                "quoted and encoded commas preserve the media name and subsequent time index");
+        }
+        foreach (string bad in new[] { "\"file:///C:/Video/Act, Finale.mkv", "\"file:///C:/Video/Act, Finale.mkv\"junk" })
+        {
+            string list = "[RecentsMRL]\nlist=file:///C:/Video/Other.mkv, " + bad + "\ntimes=97000, 126000\n";
+            check(WorkspaceFiles.Media(list, "Other.mkv - VLC media player") == ("",0),
+                "malformed Qt lists never assign an uncertain item or time");
+        }
+
         // A recent media time is not a live position. Only a confirmed auto-resume
         // policy lets the first sample seed the estimator from that saved time.
         var sample = new VlcSample(8,12,media.File,media.Seconds,0,1000,0);

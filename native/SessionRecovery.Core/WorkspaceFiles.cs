@@ -112,12 +112,49 @@ internal static class WorkspaceFiles
         return StateEntries(node,app).Take(200).ToArray();
     }
 
+    // Qt 5 QSettings quotes list elements containing a comma; splitting
+    // the decoded path would shift every subsequent parallel time entry.
+    private static string[]? RecentMediaList(ReadOnlySpan<char> input)
+    {
+        var items = new List<string>();
+        while (true)
+        {
+            input = input.TrimStart(" \t");
+            ReadOnlySpan<char> item;
+            if (!input.IsEmpty && input[0] == '"')
+            {
+                int end = 1;
+                bool escaped = false;
+                for (; end < input.Length && input[end] != '"'; end++)
+                    if (input[end] == '\\') { escaped = true; end++; }
+                if (end >= input.Length) return null;
+                // VLC file URIs use percent escapes. Don't turn an unsupported
+                // Qt escape into a different local path; retain its time slot.
+                item = escaped ? default : input[1..end];
+                input = input[(end + 1)..].TrimStart(" \t");
+            }
+            else
+            {
+                int end = input.IndexOfAny(',', '"');
+                if (end < 0) end = input.Length;
+                item = input[..end].TrimEnd(" \t");
+                input = input[end..];
+            }
+            if (items.Count < 30) items.Add(item.ToString());
+            if (input.IsEmpty) return items.ToArray();
+            if (input[0] != ',') return null;
+            input = input[1..];
+        }
+    }
+
     internal static (string File,int Seconds) Media(string ini,string title)
     {
         var section = ini.Split("[RecentsMRL]",StringSplitOptions.None);
         if (section.Length < 2) return ("",0);
         var lines = section[1].Split('\n').Select(l=>l.Trim()).TakeWhile(l=>!l.StartsWith('[')).ToArray();
-        var files = lines.FirstOrDefault(l=>l.StartsWith("list=",StringComparison.Ordinal))?[5..].Split(", ") ?? [];
+        var list = lines.FirstOrDefault(l=>l.StartsWith("list=",StringComparison.Ordinal));
+        var files = list == null ? [] : RecentMediaList(list.AsSpan(5));
+        if (files == null) return ("",0);
         var times = lines.FirstOrDefault(l=>l.StartsWith("times=",StringComparison.Ordinal))?[6..].Split(',',StringSplitOptions.TrimEntries) ?? [];
         if (files.Length==0)
             files=lines.Where(line=>line.Contains('=') && line[..line.IndexOf('=')].Split('\\') is [var a,var b] &&
