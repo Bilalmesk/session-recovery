@@ -5,6 +5,7 @@ internal static class LocalRestoreConsentContracts
 {
     internal static void Run(Action<bool, string> check)
     {
+        RestoreIssueTextContracts.Run(check);
         var state = new LocalRestoreConsent();
         check(state.RequestReview([]) is null && state.RequestReview([2, 2]) is null &&
               state.RequestReview(Enumerable.Range(0, LocalRestoreConsent.MaxItems + 1)) is null &&

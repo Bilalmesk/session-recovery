@@ -25,6 +25,38 @@ internal static class NativeLanguage
         return row[i-3];
     }
 
+    internal static string RestoreIssueText(CultureInfo culture, RestoreIssue issue)
+    {
+        string L(string en, string ar) => Label(culture, en, ar);
+        return issue switch
+        {
+            RestoreIssue.Missing => L("Missing [R11] · Reopen the app or folder and save a new snapshot.",
+                "غير موجود [R11] · أعد فتح التطبيق أو المجلد ثم احفظ لقطة جديدة."),
+            RestoreIssue.Access => L("Access denied [R12] · Open this app from Start or check folder access.",
+                "الوصول مرفوض [R12] · افتح التطبيق من قائمة ابدأ أو تحقّق من صلاحيات الوصول إلى المجلد."),
+            RestoreIssue.Busy => L("In use [R13] · Wait for the app or its updater to finish, then retry.",
+                "قيد الاستخدام [R13] · انتظر انتهاء التطبيق أو انتهاء تحديثه، ثم أعد المحاولة."),
+            RestoreIssue.Duplicate => L("Duplicate [R14] · The same target is already selected.",
+                "مكرر [R14] · هذا العنصر محدد بالفعل."),
+            RestoreIssue.Large => L("Unsupported size [R15] · Choose a nonempty application up to 512 MiB.",
+                "الحجم غير مدعوم [R15] · اختر ملف تطبيق غير فارغ لا يتجاوز حجمه 512 ميبيبايت."),
+            RestoreIssue.Linked => L("Linked or unavailable [R16] · Use a direct, locally available location.",
+                "مرتبط أو غير متاح [R16] · استخدم مسارًا محليًا مباشرًا ومتاحًا."),
+            _ => L("Unsupported target [R17] · Open it manually and capture again.",
+                "عنصر غير مدعوم [R17] · افتحه يدويًا ثم احفظ لقطة جديدة.")
+        };
+    }
+
+    internal static string BlockedRestoreStatus(CultureInfo culture, int itemNumber, string reason, int remaining)
+    {
+        var format = remaining == 0
+            ? Label(culture, "Item {0} · {1} Nothing opened. Select again to retry.",
+                "العنصر {0} · {1} لم يُفتح أي عنصر. حدّد العناصر من جديد لإعادة المحاولة.")
+            : Label(culture, "Item {0} · {1} Nothing opened. Review the {2} remaining items to continue.",
+                "العنصر {0} · {1} لم يُفتح أي عنصر. العناصر المتبقية: {2}. راجعها للمتابعة.");
+        return string.Format(culture, format, itemNumber, reason, remaining);
+    }
+
     private static readonly Dictionary<string,string[]> Labels=Translations.Split('\n',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
         .Select(line=>line.Split('|')).Where(parts=>parts.Length==8).ToDictionary(parts=>parts[0],parts=>parts[1..]);
     private const string Translations="""
