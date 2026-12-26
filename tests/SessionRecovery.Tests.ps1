@@ -1063,6 +1063,16 @@ Describe 'Installer payload' {
         $propertyIds | Should -Not -Contain 'MSIINSTALLPERUSER'
     }
 
+    It 'starts the uninstall shortcut outside the directory being removed' {
+        $packagePath = Join-Path $PSScriptRoot '..\installer\Package.wxs'
+        [xml]$xml = Get-Content -LiteralPath $packagePath -Raw
+        $shortcuts = @($xml.SelectNodes('//*[local-name()="Shortcut" and @Id="UninstallStartMenu"]'))
+        $shortcuts.Count | Should -Be 1
+        $shortcuts[0].Target | Should -Be '[SystemFolder]msiexec.exe'
+        $shortcuts[0].Arguments | Should -Be '/x [ProductCode]'
+        $shortcuts[0].WorkingDirectory | Should -Be 'SystemFolder'
+    }
+
     It 'removes every unversioned payload before installing the new copy' {
         # Windows Installer refuses to overwrite an unversioned file that it
         # considers modified, which left old UI strings in place after an
