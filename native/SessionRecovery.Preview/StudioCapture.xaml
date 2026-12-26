@@ -33,7 +33,7 @@
                     <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
                 </StackPanel>
                 <Grid x:Name="ScoreDial" Grid.Column="2" Width="106" Height="106">
-                    <ProgressRing x:Name="ScoreGauge" Minimum="0" Maximum="100" IsActive="True" IsIndeterminate="False" Foreground="#60DADB" Width="106" Height="106" AutomationProperties.Name="Recovery score"/>
+                    <ProgressRing x:Name="ScoreGauge" Minimum="0" Maximum="100" IsActive="False" Visibility="Collapsed" IsIndeterminate="False" Foreground="#60DADB" Width="106" Height="106" AutomationProperties.Name="Recovery score"/>
                     <StackPanel Spacing="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <TextBlock x:Name="ScoreValue" FontSize="23" FontWeight="SemiBold" Text="—" Foreground="{ThemeResource StudioOnSpotlight}" HorizontalAlignment="Center"/>
                         <TextBlock Text="RECOVERY" FontSize="10" Foreground="{ThemeResource StudioSpotlightSecondary}" CharacterSpacing="40"/>
@@ -76,7 +76,7 @@
                     </Border>
                     <Border Grid.Column="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
                         <StackPanel Spacing="3">
-                            <TextBlock Text="LOCAL STORAGE" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
+                            <TextBlock x:Name="LocalSizeTitle" Text="READABLE ACTIVE CAPTURES" TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon Glyph="&#xEDA2;" Foreground="{ThemeResource StudioMint}" FontSize="18"/>
                                 <TextBlock x:Name="LocalSize" Text="—" FontSize="21" FontWeight="SemiBold" />

@@ -105,6 +105,44 @@ try {
         Stage 'complete'
         exit 0
     }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioCaptureStorage') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg)) 'storage fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'storage setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'storage payload'}
+        $env:SR_LAB_CAPTURE_STORAGE='1'
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W02 [a-zA-Z]+ [0-9]+$') {Stage $_}}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'storage installed UI'
+        $records=Join-Path $data 'Local Captures'
+        $captures=@(Get-ChildItem -LiteralPath $records -Filter 'capture-*.srse' -File)
+        $archived=@(Get-ChildItem -LiteralPath (Join-Path $records 'Archive') -Filter 'capture-*.srse' -File)
+        $unrelated=Get-Item -LiteralPath (Join-Path $records 'scope-sentinel.bin')
+        Check ($captures.Count -eq 2 -and $archived.Count -eq 1 -and $unrelated.Length -eq 16384) 'storage exact durable counts'
+        foreach($published in (Join-Path $data 'Restore Requests'),(Join-Path $records 'Outcomes')){
+            if(Test-Path -LiteralPath $published){Check (@(Get-ChildItem -LiteralPath $published -Force).Count -eq 0) 'unexpected storage restore publication'}
+        }
+        $retained=@{}
+        foreach($record in @($captures)+@($archived)+@($unrelated)){
+            Check (!$record.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and $record.Length -gt 0) 'storage ordinary evidence'
+            $retained[$record.FullName]=Digest $record.FullName
+        }
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'storage uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'storage uninstall'
+        Check (Wait-DesktopLabRemoval $app) 'storage removal deadline'
+        $appExists=Test-Path -LiteralPath $app
+        $exeExists=Test-Path -LiteralPath $exe
+        $registrationExists=Test-Path -LiteralPath $reg
+        Check (!$appExists -and !$exeExists -and !$registrationExists -and $null -eq (StartupValue)) 'storage removed and no sign-in registration'
+        foreach($file in $retained.Keys){Check ((Digest $file) -eq $retained[$file]) 'storage evidence retained'}
+        Check ((Digest $setup) -eq $Expected) 'storage unchanged setup'
+        Stage 'W02 StorageRetained 1'
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioUndoReceipt') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg)) 'undo fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru

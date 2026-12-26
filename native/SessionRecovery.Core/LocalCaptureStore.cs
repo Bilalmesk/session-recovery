@@ -187,7 +187,7 @@ public sealed partial class LocalCaptureStore
         return images;
     }
 
-    private (WriterIntent Intent, LocalCaptureSnapshot Snapshot)? ReadRecord(Guid id, string? expectedSourceSha256,Action<byte[][]>? preview=null)
+    private (WriterIntent Intent, LocalCaptureSnapshot Snapshot, int FrameLength)? ReadRecord(Guid id, string? expectedSourceSha256,Action<byte[][]>? preview=null)
     {
         if (id == Guid.Empty) throw new ArgumentException("An exact saved capture is required.");
         string path = Path.Combine(root, Name(id));
@@ -223,7 +223,7 @@ public sealed partial class LocalCaptureStore
             }
             return (record.Scope == DesktopPeriodicScope ? WriterIntent.DesktopPeriodic :
                 record.Scope == automaticScope ? WriterIntent.Automatic : WriterIntent.Manual,
-                new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest, record.Imported, record.EnvironmentInfo));
+                new(id, record.CapturedAt, Array.AsReadOnly(record.Targets), digest, record.Imported, record.EnvironmentInfo), frame.Length);
         }
         catch (JsonException) { throw new IOException("This protected capture has an unsupported format."); }
         finally { CryptographicOperations.ZeroMemory(clear); }

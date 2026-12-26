@@ -126,6 +126,27 @@ LocalRestoreConsentContracts.Run(Check);
 await SnapshotComparisonSessionContracts.RunAsync(Check);
 await BrowserTabReviewSessionContracts.RunAsync(Check);
 DesktopTestSupportContracts.Run(Check);
+var storageEn=CaptureStorageText.Format(1024,3072,en);
+Check(storageEn.Caption=="READABLE ACTIVE CAPTURES" &&
+    storageEn.ActiveBytes.Contains("1.0 KiB") &&
+    storageEn.Detail.Contains("Readable active captures: 1.0 KiB") &&
+    storageEn.Detail.Contains("Free space on profile drive: 3.0 KiB") &&
+    storageEn.Detail.Contains("Logical file lengths") && storageEn.Detail.Contains("archive") &&
+    storageEn.Detail.Contains("unreadable") && storageEn.Detail.Contains("other profile data"),
+    "English storage labels distinguish the existing logical metric from actual available drive capacity");
+var storageAr=CaptureStorageText.Format(1024,3072,CultureInfo.GetCultureInfo("ar-MA"));
+Check(storageAr.Caption.Contains("اللقطات النشطة المقروءة") &&
+    storageAr.Detail.Contains("الأرشيف") && storageAr.Detail.Contains("غير المقروءة") &&
+    storageAr.Detail.Contains("المساحة الحرة") && storageAr.Detail.Contains("أطوال الملفات المنطقية"),
+    "Arabic storage labels preserve scope and excluded data");
+var storageUnknown=CaptureStorageText.Format(0,null,en);
+Check(storageUnknown.ActiveBytes=="0 B" && storageUnknown.Detail.Contains("Readable active captures: 0 B") &&
+    storageUnknown.Detail.Contains("Free space on profile drive: unavailable"),
+    "available zero readable capture bytes remains distinct from unavailable drive capacity");
+Check(CaptureStorageText.Format(null,null,en).ActiveBytes=="—" &&
+    CaptureStorageText.Format(13,null,en).ActiveBytes=="13 B",
+    "unknown capture size is not zero and a small verified file is not rounded away");
+
 
 sealed class ScratchCopies : IDisposable
 {

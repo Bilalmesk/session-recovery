@@ -231,6 +231,7 @@ try
     CaptureFixtureDiagnosticsContracts.Run(Check);
     CaptureDataProfileContracts.Run(root, Check);
     DesktopPreferencesContracts.Run(root, Check);
+    CaptureStorageContracts.Run(root, Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     BrowserTabReviewContracts.Run(Check);

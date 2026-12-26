@@ -2,16 +2,18 @@
 param([string]$Installer,[string]$Digest,[string]$Inventory,[string]$InventoryHash)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$storage = $env:GITHUB_HEAD_REF -ceq 'dot/verified-capture-storage-evidence' -and $env:GITHUB_REF -ceq 'refs/pull/67/merge'
 $undo = $env:GITHUB_HEAD_REF -ceq 'dot/undo-receipt-binding' -and $env:GITHUB_REF -ceq 'refs/pull/66/merge'
 $drill = $env:GITHUB_HEAD_REF -ceq 'dot/no-launch-drill-policy' -and $env:GITHUB_REF -ceq 'refs/pull/59/merge'
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
     $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    (!$drill -and !$undo -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
+    (!$drill -and !$undo -and !$storage -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
     $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
 if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
 $scenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+if(($scenario -ceq 'StudioCaptureStorage') -ne $storage) { throw 'Wrong capture storage scenario.' }
 if(($scenario -ceq 'StudioUndoReceipt') -ne $undo) { throw 'Wrong undo receipt scenario.' }
 if(($scenario -ceq 'StudioDrill') -ne $drill) { throw 'Wrong drill scenario.' }
 $name = 'srLab' + [guid]::NewGuid().ToString('N').Substring(0,8)
@@ -39,6 +41,7 @@ $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
 $observer = 'DesktopTestStart'
 $fixtureObserver = 'FixtureStart'
 $fixtureQuery="SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SRDesktopFixture.exe'"
+if($storage) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($undo) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($drill) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
 Register-CimIndicationEvent -Query $fixtureQuery -SourceIdentifier $fixtureObserver | Out-Null
@@ -57,6 +60,40 @@ try {
     # The drill branch still requires the same complete lifecycle before success.
     if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }
     if($scenario -cne (Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()) { throw 'Changed scenario.' }
+    if($scenario -ceq 'StudioCaptureStorage') {
+        if(!$storage){throw 'Wrong capture storage proof scope.'}
+        $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+        $storageFixtureEvents=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+        if($studioStarts.Count -ne 1 -or $expectedIds.Count -ne 1 -or $storageFixtureEvents.Count -ne 1) {
+            throw 'Unexpected independent storage proof launch count.'
+        }
+        $studioTrace=$studioStarts[0].SourceEventArgs.NewEvent
+        if($studioTrace.ProcessID -ne [int]$expectedIds[0] -or $studioTrace.ParentProcessID -ne $worker.Id) {
+            throw 'Unexpected storage proof Studio parent.'
+        }
+        function StoragePid([string]$name) {
+            $rows=@($stages | Where-Object {$_ -cmatch "^W02 $name [1-9][0-9]*$"})
+            if($rows.Count -ne 1){throw 'Missing or ambiguous storage process receipt.'}
+            return [int]$rows[0].Split(' ')[2]
+        }
+        $harnessPid=StoragePid 'StorageHarnessPid'
+        $fixturePid=StoragePid 'StorageFixturePid'
+        if(@(@($harnessPid,$fixturePid,[int]$expectedIds[0],$worker.Id) | Sort-Object -Unique).Count -ne 4){
+            throw 'Storage process identities are not distinct.'
+        }
+        $fixtureTrace=$storageFixtureEvents[0].SourceEventArgs.NewEvent
+        if($fixtureTrace.ProcessID -ne $fixturePid -or $fixtureTrace.ParentProcessID -ne $harnessPid -or
+           $fixtureTrace.ProcessName -cne 'SRDesktopFixture.exe'){throw 'Unexpected storage fixture start.'}
+        foreach($stage in 'W02 StorageFirstMetric 1','W02 StorageArchiveExcluded 1','W02 StorageFreeMeasured 1','W02 StorageScore 1',
+            'W02 StorageDiagnostics 1','W02 StorageNoLaunch 1','W02 StorageRetained 1'){
+            if(@($stages | Where-Object {$_ -ceq $stage}).Count -ne 1){throw 'Missing or ambiguous exact storage evidence.'}
+        }
+        if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        Write-Host 'Desktop lab: W02 StorageIndependentStartsMatched 1'
+        Write-Host "Verified installed readable active capture storage and separate drive capacity for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        return
+    }
     if($scenario -ceq 'StudioUndoReceipt') {
         if(!$undo){throw 'Wrong undo receipt proof scope.'}
         $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using SessionRecovery.Core;
+using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
 
@@ -274,16 +275,33 @@ public sealed partial class StudioCapture
         {
             var report=await Task.Run(()=>LocalCaptureStore.OpenProfile(_profile).Overview(_windowToken),_windowToken);
             if(version!=_scoreRevision || _windowToken.IsCancellationRequested) return;
-            ScoreValue.Text=report.Score.ToString(_culture);
-            ScoreGauge.Value=report.Score;
-            LocalSize.Text=report.Bytes>=1048576?$"{report.Bytes/1048576.0:N1} MB":$"{report.Bytes/1024.0:N1} KB";
-            StorageValue.Text=$"{report.Bytes/1024.0:N1} KiB local · {report.Unreadable} unreadable";
+            DisplayScore(report.AssessedScore);
+            var storage=CaptureStorageText.Format(report.Bytes,report.FreeBytes,_culture);
+            LocalSizeTitle.Text=storage.Caption;
+            LocalSize.Text=storage.ActiveBytes;
+            StorageValue.Text=storage.Detail+"\n"+L($"{report.Unreadable} unreadable captures",$"{report.Unreadable} لقطات غير مقروءة");
             ToolTipService.SetToolTip(ScoreValue,string.Join("\n",report.Findings));
         }
         catch(Exception ex) when(ex is not OutOfMemoryException)
         {
-            if(version==_scoreRevision && !_windowToken.IsCancellationRequested) ScoreValue.Text="—";
+            if(version==_scoreRevision && !_windowToken.IsCancellationRequested)
+            {
+                DisplayScore(null);
+                ToolTipService.SetToolTip(ScoreValue,L("Recovery score unavailable.","درجة الاستعادة غير متاحة."));
+                var storage=CaptureStorageText.Format(null,null,_culture);
+                LocalSizeTitle.Text=storage.Caption;
+                LocalSize.Text=storage.ActiveBytes;
+                StorageValue.Text=storage.Detail;
+            }
         }
+    }
+
+    private void DisplayScore(int? score)
+    {
+        ScoreValue.Text=score?.ToString(_culture)??"—";
+        ScoreGauge.Value=score??0;
+        ScoreGauge.IsActive=score.HasValue;
+        ScoreGauge.Visibility=score.HasValue?Visibility.Visible:Visibility.Collapsed;
     }
 
     private void UpdateClock()
