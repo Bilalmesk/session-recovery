@@ -81,6 +81,11 @@ public sealed record DesktopPreferences(int Revision, int Theme, Dictionary<stri
                 System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator);
 }
 
+public sealed class StaleDesktopPreferencesException : IOException
+{
+    internal StaleDesktopPreferencesException() : base("Stale preferences.") { }
+}
+
 // Every revision is a new, current-user protected file. No fallback to another channel.
 public sealed class DesktopPreferenceStore
 {
@@ -140,10 +145,18 @@ public sealed class DesktopPreferenceStore
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    public void Write(DesktopPreferences next)
+    // A caller coordinating another explicit settings side effect may
+    // preflight this exact proposed revision while holding the writer lease.
+    // This does not reserve or write anything; Write checks again.
+    public void VerifyWriteCandidate(DesktopPreferences next)
     {
         next.Validate();
-        if (Read().Revision != next.Revision - 1) throw new IOException("Stale preferences.");
+        if (Read().Revision != next.Revision - 1) throw new StaleDesktopPreferencesException();
+    }
+
+    public void Write(DesktopPreferences next)
+    {
+        VerifyWriteCandidate(next);
         Directory.CreateDirectory(root);
         LocalCapturePath.CheckOrdinaryPath(root, false);
         var path = FileName(next.Revision);

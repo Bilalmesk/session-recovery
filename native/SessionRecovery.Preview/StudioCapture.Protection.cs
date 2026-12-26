@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using SessionRecovery.Core;
+using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
 
@@ -221,16 +222,52 @@ public sealed partial class StudioCapture
 
     private void SaveProtection(DesktopPreferences prefs, DesktopProtection policy, bool? startup)
     {
-        using var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+        using var lease=LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
             ?? throw new IOException();
+        WriteProtectionUnderLease(prefs,policy,startup);
+        ApplySavedProtection(policy);
+    }
+
+    // Both callers hold the established checkpoint writer lease; tray pause
+    // retains its original lease lifetime, while the editor commits before closing.
+    private void WriteProtectionUnderLease(DesktopPreferences prefs,DesktopProtection policy,bool? startup)
+    {
         var settings = DesktopPreferenceStore.ForCurrentUser();
         var next = prefs.Edit(prefs.Theme, null, null) with { Protection = policy };
         bool prior = DesktopTray.AtSignIn();
         bool change = startup.HasValue && startup.Value != prior;
-        if (change) DesktopTray.SetSignIn(!prior);
+        if(change)
+        {
+            // Validate the exact protected revision before touching the
+            // existing owned sign-in entry. Write rechecks before publishing.
+            settings.VerifyWriteCandidate(next);
+            try { DesktopTray.SetSignIn(!prior); }
+            catch(Exception ex) when(ex is not OutOfMemoryException)
+            {
+                // The mutation/readback may have failed after changing the
+                // entry. Do not claim it is unchanged or blindly retry it.
+                throw new StartupChangeUnconfirmedException();
+            }
+        }
         try { settings.Write(next); }
-        catch { if (change) DesktopTray.SetSignIn(prior); throw; }
+        catch
+        {
+            if(change)
+            {
+                // The first change was confirmed by SetSignIn. Retain the
+                // existing exact-owned rollback and verified readback.
+                try { DesktopTray.SetSignIn(prior); }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { throw new StartupChangeUnconfirmedException(); }
+            }
+            throw;
+        }
         _preferences = next;
+    }
+
+    private sealed class StartupChangeUnconfirmedException : IOException { }
+
+    private void ApplySavedProtection(DesktopProtection policy)
+    {
         RefreshThumbnails();
         _next = DateTimeOffset.UtcNow.AddMinutes(policy.Minutes);
         ApplyProtection();
@@ -245,13 +282,47 @@ public sealed partial class StudioCapture
 
     private async void EditProtection(object sender, RoutedEventArgs args)
     {
-        if (_editing || !MayReviewDesktopReport || _preferences is not { } prefs || XamlRoot is not { } root) return;
+        if (_editing || !MayReviewDesktopReport || _preferences is not { } previous || XamlRoot is not { } root) return;
         _editing = true;
+        PreviewDepartureGuard? departure=null;
+        bool navigationAllowed=false;
+        DesktopProtection? committed=null;
         try
         {
+            DesktopPreferences prefs;
+            try { prefs=await Task.Run(()=>DesktopPreferenceStore.ForCurrentUser().Read(),_windowToken); }
+            catch(Exception ex) when(ex is not OutOfMemoryException)
+            {
+                if(MayReviewDesktopReport)
+                    Status.Text=L("Could not read current protection settings. Keeping the last known view. [B01]",
+                        "تعذرت قراءة إعدادات الحماية الحالية. عُرضت آخر إعدادات معروفة. [B01]");
+                return;
+            }
+            if(!MayReviewDesktopReport) return;
+            if(prefs.Revision<previous.Revision)
+            {
+                Status.Text=L("Could not verify the current protection revision. Keeping the last known view. [B01]",
+                    "تعذر التحقق من النسخة الحالية لإعدادات الحماية. عُرضت آخر إعدادات معروفة. [B01]");
+                return;
+            }
+            if(!ReferenceEquals(_preferences,previous))
+            {
+                Status.Text=L("Settings changed while opening Protection. Reopen to read the latest revision. [B01]",
+                    "تغيّرت الإعدادات أثناء فتح الحماية. أعد الفتح لقراءة أحدث نسخة. [B01]");
+                return;
+            }
+            // Only a newly opened editor refreshes its saved baseline; never
+            // replace the controls or rebase an existing unsaved draft.
+            _preferences=prefs;
             var policy = prefs.Protection;
             var health = await Task.Run(() => LocalCaptureStore.OpenProfile(_profile).Health(_windowToken), _windowToken);
             if (!MayReviewDesktopReport) return;
+            if(!ReferenceEquals(_preferences,prefs))
+            {
+                Status.Text=L("Settings changed while opening Protection. Reopen to read the latest revision. [B01]",
+                    "تغيّرت الإعدادات أثناء فتح الحماية. أعد الفتح لقراءة أحدث نسخة. [B01]");
+                return;
+            }
             var panel = new StackPanel { Spacing = 8 };
             CheckBox Option(string id, string title, bool value)
             {
@@ -376,38 +447,136 @@ public sealed partial class StudioCapture
                 Content = new ScrollViewer { Content = panel, MaxHeight = 400 },
                 PrimaryButtonText = L("Save", "حفظ"), CloseButtonText = L("Cancel", "إلغاء"),
                 DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
-            if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
-            if(new[]{age.Value,keep.Value,custom.Value}.Any(v=>!double.IsFinite(v)||Math.Truncate(v)!=v))
-            { Status.Text="Enter whole numbers for recovery age, interval and retention [B18]. Settings unchanged."; return; }
-            var advanced=tuning.Read();
-            if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
-            SaveProtection(prefs, policy with
+            bool TrySave()
             {
-                AutomaticUpdates=updates.IsChecked==true, ProtectAfterExit=separate.IsChecked==true, BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,
-                Tuning=advanced==new DesktopTuning()?null:advanced,
-                PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
-                CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
-                Enabled = active.IsChecked == true, Tray = tray.IsChecked == true || background.IsChecked==true, OfferLatest = offer.IsChecked == true,
-                Changes = changes.IsChecked == true, Minutes = interval.SelectedIndex==Intervals.Length?(int)custom.Value:Intervals[interval.SelectedIndex],
-                ReviewEverySignIn=always.IsChecked==true, CrashPrompt=crash.IsChecked==true, MaxAgeHours=(int)age.Value,
-                HibernateGuard = guard.IsChecked == true,
-                VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
-                Layout = layout.IsChecked == true, SiteOnly=siteOnly.IsChecked==true, Media=media.IsChecked==true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
-                Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
-                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                Archive = archive.IsChecked == true, Keep = (int)keep.Value, BeforeRestore = safety.IsChecked == true,
-                PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
-                    2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
-            }, startup.IsChecked == true);
+                if(!MayReviewDesktopReport || !ReferenceEquals(_preferences,prefs))
+                {
+                    PageHint.Text=L("Settings changed elsewhere. Discard these edits and reopen Protection to see the latest settings. [B01]",
+                        "تغيّرت الإعدادات في مكان آخر. تجاهل هذه التعديلات وأعد فتح الحماية للاطلاع على أحدث الإعدادات. [B01]");
+                    return false;
+                }
+                try
+                {
+                    if(new[]{age.Value,keep.Value,custom.Value}.Any(v=>!double.IsFinite(v)||Math.Truncate(v)!=v))
+                    {
+                        PageHint.Text=L("Enter whole numbers for recovery age, interval and retention. Your edits remain. [B18]",
+                            "أدخل أعداداً صحيحة لعمر الاستعادة والفاصل والاحتفاظ. تعديلاتك باقية. [B18]");
+                        return false;
+                    }
+                    var advanced=tuning.Read();
+                    if(!advanced.IsValid())
+                    {
+                        PageHint.Text=L("Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line. Your edits remain. [B15]",
+                            "تحقق من ترتيب التشغيل. استخدم app.exe فريداً وتأخيراً اختيارياً من 0 إلى 15 ثانية لكل سطر. تعديلاتك باقية. [B15]");
+                        return false;
+                    }
+                    var proposed=policy with
+                    {
+                        AutomaticUpdates=updates.IsChecked==true, ProtectAfterExit=separate.IsChecked==true, BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,
+                        Tuning=advanced==new DesktopTuning()?null:advanced,
+                        PauseIdle=idle.IsChecked==true, PauseFullscreen=fullscreen.IsChecked==true,
+                        CaptureHotkey=shortcut.IsChecked==true, NotifySaved=notify.IsChecked==true,
+                        Enabled = active.IsChecked == true, Tray = tray.IsChecked == true || background.IsChecked==true, OfferLatest = offer.IsChecked == true,
+                        Changes = changes.IsChecked == true, Minutes = interval.SelectedIndex==Intervals.Length?(int)custom.Value:Intervals[interval.SelectedIndex],
+                        ReviewEverySignIn=always.IsChecked==true, CrashPrompt=crash.IsChecked==true, MaxAgeHours=(int)age.Value,
+                        HibernateGuard = guard.IsChecked == true,
+                        VirtualDesktops=desktops.IsChecked==true, Compress=compression.IsChecked==true, Thumbnails=thumbnails.IsChecked==true,
+                        Layout = layout.IsChecked == true, SiteOnly=siteOnly.IsChecked==true, Media=media.IsChecked==true, Documents = files.IsChecked == true, Unsaved = dirty.IsChecked == true,
+                        Browser = browser.SelectedIndex, DeduplicateTabs=dedup.IsChecked==true, BlockedSites = blocked.Text.Replace('\r','\n').Split('\n',
+                            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                        Archive = archive.IsChecked == true, Keep = (int)keep.Value, BeforeRestore = safety.IsChecked == true,
+                        PauseUntil = pause.SelectedIndex switch { 1 => DateTimeOffset.UtcNow.AddMinutes(15),
+                            2 => DateTimeOffset.UtcNow.AddHours(1), 3 => DateTimeOffset.MaxValue, 4 => policy.PauseUntil, _ => null }
+                    };
+                    using var lease=LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+                        ?? throw new IOException();
+                    WriteProtectionUnderLease(prefs,proposed,startup.IsChecked==true);
+                    committed=proposed;
+                    return true;
+                }
+                catch(StaleDesktopPreferencesException)
+                {
+                    PageHint.Text=L("Settings changed elsewhere. Discard these edits and reopen Protection to see the latest settings. [B01]",
+                        "تغيّرت الإعدادات في مكان آخر. تجاهل هذه التعديلات وأعد فتح الحماية للاطلاع على أحدث الإعدادات. [B01]");
+                    return false;
+                }
+                catch(StartupChangeUnconfirmedException)
+                {
+                    PageHint.Text=L("Could not confirm the startup setting or the save. Your edits remain; discard and reopen Protection to check Start at sign-in before retrying. [B01]",
+                        "تعذر تأكيد إعداد بدء التشغيل أو الحفظ. تعديلاتك باقية؛ تجاهلها وأعد فتح الحماية للتحقق من بدء التشغيل عند تسجيل الدخول قبل إعادة المحاولة. [B01]");
+                    return false;
+                }
+                catch(Exception ex) when(ex is not OutOfMemoryException)
+                {
+                    PageHint.Text=L("Could not confirm the save. Your edits remain; check settings and retry. [B01]",
+                        "تعذر تأكيد الحفظ. تعديلاتك باقية؛ تحقق من الإعدادات وحاول مجدداً. [B01]");
+                    return false;
+                }
+            }
+            departure=new PreviewDepartureGuard(policy.Thumbnails);
+            var outcome=await ShowPageAsync(dialog,TrySave,departure,thumbnails);
+            if(!MayReviewDesktopReport) return;
+            if(outcome!=ContentDialogResult.Primary)
+            {
+                navigationAllowed=!departure.CloseFailed;
+                if(departure.CloseFailed)
+                    Status.Text=L("Edits not saved. The editor could not refresh. [B01]",
+                        "لم تُحفظ التعديلات. تعذر تحديث المحرر. [B01]");
+                return;
+            }
+            if(committed is null) return;
+            // The protected revision is already saved. UI/worker refresh is
+            // kept separate so failure cannot trigger a duplicate write.
+            try { ApplySavedProtection(committed); }
+            catch(Exception ex) when(ex is not OutOfMemoryException)
+            {
+                Status.Text=L("Protection settings saved. Some controls could not refresh. [B01]",
+                    "تم حفظ إعدادات الحماية. تعذر تحديث بعض عناصر التحكم. [B01]");
+                return;
+            }
+            if(departure.CloseFailed)
+            {
+                Status.Text=L("Protection settings saved. The editor could not refresh. [B01]",
+                    "تم حفظ إعدادات الحماية. تعذر تحديث المحرر. [B01]");
+                return;
+            }
             _=RefreshScoreAsync();
-            Status.Text = shortcut.IsChecked==true && _tray?.ShortcutActive!=true ? "Saved. Ctrl+Alt+S unavailable [B12]" :
-                tray.IsChecked == true && _tray?.Active != true ?
-                L("Tray unavailable. Studio stays visible [B05]", "الرمز غير متاح. ستبقى النافذة ظاهرة [B05]") :
+            // Use the effective saved policy: close-to-tray can request a
+            // tray icon even when its separate checkbox was not selected.
+            bool shortcutUnavailable=committed.CaptureHotkey && _tray?.ShortcutActive!=true;
+            bool trayUnavailable=committed.Tray && _tray?.Active!=true;
+            Status.Text = shortcutUnavailable ? L("Saved. Ctrl+Alt+S unavailable [B12]",
+                "تم الحفظ. اختصار Ctrl+Alt+S غير متاح [B12]") :
+                trayUnavailable ?
+                L("Saved. Tray unavailable. Studio stays visible [B05]", "تم الحفظ. الرمز غير متاح. ستبقى النافذة ظاهرة [B05]") :
                 L("Protection settings saved.", "تم حفظ إعدادات الحماية.");
+            navigationAllowed=!shortcutUnavailable && !trayUnavailable;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
-        { if (MayReviewDesktopReport) Status.Text = L("Check protection settings [B01]", "تحقق من إعدادات الحماية [B01]"); }
-        finally { _editing = false; }
+        {
+            if(MayReviewDesktopReport)
+                Status.Text=committed!=null?
+                    L("Protection settings saved. Some controls could not refresh. [B01]",
+                        "تم حفظ إعدادات الحماية. تعذر تحديث بعض عناصر التحكم. [B01]"):
+                    L("Check protection settings [B01]","تحقق من إعدادات الحماية [B01]");
+        }
+        finally
+        {
+            _editing=false;
+            // Do not let a delayed sidebar route replace a saved-but-refresh
+            // warning or run when the editor could not close.
+            var destination=departure?.TakeDestination(navigationAllowed);
+            if(_pageResult==null && _inlineSection=="Protection")
+            {
+                _inlineSection=null;
+                SectionChanged?.Invoke(_section);
+            }
+            if(destination!=null && MayReviewDesktopReport && _pageResult==null)
+            {
+                OpenSection(destination);
+                SectionChanged?.Invoke(CurrentSection);
+            }
+        }
     }
 }
 #endif

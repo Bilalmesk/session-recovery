@@ -10,12 +10,16 @@ public sealed partial class StudioCapture
 {
     private TaskCompletionSource<ContentDialogResult>? _pageResult;
     private Func<bool>? _canAccept;
+    private PreviewDepartureGuard? _previewDeparture;
+    private CheckBox? _previewOption;
+    private ContentDialog? _previewDepartureDialog;
     internal event Action<string>? SectionChanged;
     private Window? _reviewWindow;
     private StudioCaptureRestore? _review;
     private RestoreStage _reviewStage;
 
     private Task<ContentDialogResult> ShowPageAsync(ContentDialog model,Func<bool>? canAccept=null,
+        PreviewDepartureGuard? departure=null,CheckBox? previewOption=null,
         [System.Runtime.CompilerServices.CallerMemberName] string source="")
     {
         var body = model.Content as UIElement ?? throw new InvalidOperationException();
@@ -27,7 +31,10 @@ public sealed partial class StudioCapture
         }
         PageCaption.Text = model.Title?.ToString() ?? "";
         PageBody.Content = body;
-        PageHint.Text= L("Automatic capture waits while you edit. Save before switching pages.","الحفظ التلقائي ينتظر انتهاء التحرير.");
+        _previewDeparture=departure;
+        _previewOption=previewOption;
+        PageHint.Text=departure!=null?PreviewDepartureCopy.ForCulture(_culture).Hint:
+            L("Automatic capture waits while you edit. Save before switching pages.","ينتظر الالتقاط التلقائي انتهاء التحرير. احفظ قبل تبديل الصفحات.");
         PageAccept.Content = model.PrimaryButtonText;
         PageAccept.Visibility = string.IsNullOrEmpty(model.PrimaryButtonText) ? Visibility.Collapsed : Visibility.Visible;
         PageCancel.Content = model.CloseButtonText;
@@ -51,20 +58,115 @@ public sealed partial class StudioCapture
         return _pageResult.Task;
     }
 
-    private void EndPage(ContentDialogResult result = ContentDialogResult.None)
+    private bool EndPage(ContentDialogResult result = ContentDialogResult.None,string? destination=null)
     {
-        if (_pageResult is not { } pending) return;
-        if(result==ContentDialogResult.Primary && _canAccept?.Invoke()==false) return;
+        if (_pageResult is not { } pending) return false;
+        // Normal Save and the prompt's Save share the same synchronous,
+        // pre-close persistence/validation callback.
+        if(result==ContentDialogResult.Primary &&
+            (_previewDepartureDialog!=null || _canAccept?.Invoke()==false)) return false;
+        var departure=_previewDeparture;
+        _previewDeparture=null;
+        _previewOption=null;
+        DismissPreviewDepartureDialog();
+        _previewDepartureDialog=null;
         _canAccept=null;
         _pageResult = null;
-        PageBody.Content = null;
-        StudioPage.Visibility = Visibility.Collapsed;
-        CaptureActions.Visibility = CaptureList.Visibility = Visibility.Visible;
-        UpdateDashboard();
-        _inlineSection=null;
-        RefreshThumbnails();
-        SectionChanged?.Invoke(_section);
-        pending.TrySetResult(result);
+        bool viewClosed=false;
+        try
+        {
+            PageBody.Content = null;
+            StudioPage.Visibility = Visibility.Collapsed;
+            CaptureActions.Visibility = CaptureList.Visibility = Visibility.Visible;
+            UpdateDashboard();
+            _inlineSection=null;
+            RefreshThumbnails();
+            SectionChanged?.Invoke(_section);
+            viewClosed=true;
+        }
+        catch(Exception ex) when(departure!=null && ex is not OutOfMemoryException)
+        {
+            // An accepted protection save may already be durable. Retire its
+            // request and finish the editor task even if UI teardown fails;
+            // don't navigate to the requested destination or write again.
+            _inlineSection=null;
+        }
+        finally
+        {
+            if(departure!=null)
+            {
+                departure.Complete(destination,viewClosed);
+                pending.TrySetResult(result);
+            }
+        }
+        if(departure==null) pending.TrySetResult(result);
+        return viewClosed;
+    }
+
+    private void CancelInlinePage()
+    {
+        if(!GuardPreviewDeparture(null)) EndPage();
+    }
+
+    private bool DismissPreviewDepartureDialog()
+    {
+        if(_previewDepartureDialog is not { } dialog) return false;
+        try { dialog.Hide(); }
+        catch(Exception ex) when(ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        return true;
+    }
+
+    private bool GuardPreviewDeparture(string? destination)
+    {
+        if(_previewDeparture is not { } guard || _previewOption is not { } option) return false;
+        if(guard.IsPrompting || _previewDepartureDialog!=null) return true;
+        if(guard.Begin(option.IsChecked==true,destination) is not { } request) return false;
+        _=ConfirmPreviewDepartureAsync(guard,request);
+        return true;
+    }
+
+    private async Task ConfirmPreviewDepartureAsync(PreviewDepartureGuard guard,PreviewDepartureGuard.Request request)
+    {
+        if(_pageResult is not { } pending || !MayReviewDesktopReport || XamlRoot is not { } root)
+        {
+            guard.Resolve(request,PreviewDepartureChoice.KeepEditing,(_,_)=>false);
+            return;
+        }
+        ContentDialog? dialog=null;
+        ContentDialogResult decision=ContentDialogResult.None;
+        try
+        {
+            var copy=PreviewDepartureCopy.ForCulture(_culture);
+            dialog=new ContentDialog { XamlRoot=root,Title=copy.Title,Content=ReportText(copy.Body),
+                PrimaryButtonText=copy.Save,SecondaryButtonText=copy.Discard,CloseButtonText=copy.Keep,
+                DefaultButton=ContentDialogButton.Close,FlowDirection=FlowDirection };
+            _previewDepartureDialog=dialog;
+            decision=await dialog.ShowAsync();
+        }
+        catch(Exception ex) when(ex is not OutOfMemoryException)
+        {
+            if(ReferenceEquals(_pageResult,pending))
+                PageHint.Text=L("Could not show the save confirmation. Your edits remain.","تعذر عرض تأكيد الحفظ. لم تُفقد تعديلاتك.");
+        }
+        finally
+        {
+            if(ReferenceEquals(_previewDepartureDialog,dialog)) _previewDepartureDialog=null;
+        }
+        if(!ReferenceEquals(_pageResult,pending) || !ReferenceEquals(_previewDeparture,guard) || !MayReviewDesktopReport)
+        {
+            guard.Resolve(request,PreviewDepartureChoice.KeepEditing,(_,_)=>false);
+            return;
+        }
+        var choice=decision switch
+        {
+            ContentDialogResult.Primary=>PreviewDepartureChoice.Save,
+            ContentDialogResult.Secondary=>PreviewDepartureChoice.Discard,
+            _=>PreviewDepartureChoice.KeepEditing
+        };
+        if(!guard.Resolve(request,choice,(accepted,destination)=>EndPage(
+            accepted==PreviewDepartureChoice.Save?ContentDialogResult.Primary:ContentDialogResult.None,destination)) &&
+            ReferenceEquals(_pageResult,pending) && ReferenceEquals(_previewDeparture,guard))
+            _previewOption?.Focus(FocusState.Keyboard);
     }
 
     private async Task ShowReviewWindowAsync(Guid id,string digest,CancellationToken token)

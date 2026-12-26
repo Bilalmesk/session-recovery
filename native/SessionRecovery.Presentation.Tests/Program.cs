@@ -126,6 +126,7 @@ LocalRestoreConsentContracts.Run(Check);
 await SnapshotComparisonSessionContracts.RunAsync(Check);
 await BrowserTabReviewSessionContracts.RunAsync(Check);
 DesktopTestSupportContracts.Run(Check);
+PreviewDepartureContracts.Run(Check);
 var storageEn=CaptureStorageText.Format(1024,3072,en);
 Check(storageEn.Caption=="READABLE ACTIVE CAPTURES" &&
     storageEn.ActiveBytes.Contains("1.0 KiB") &&
