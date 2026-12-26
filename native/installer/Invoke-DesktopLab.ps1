@@ -2,6 +2,7 @@
 param([string]$Installer,[string]$Digest,[string]$Inventory,[string]$InventoryHash)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$startupOffer = $env:GITHUB_HEAD_REF -ceq 'dot/verified-prelogon-recovery-offer' -and $env:GITHUB_REF -ceq 'refs/pull/70/merge'
 $previewDeparture = $env:GITHUB_HEAD_REF -ceq 'dot/preview-preference-departure' -and $env:GITHUB_REF -ceq 'refs/pull/68/merge'
 $storage = $env:GITHUB_HEAD_REF -ceq 'dot/verified-capture-storage-evidence' -and $env:GITHUB_REF -ceq 'refs/pull/67/merge'
 $undo = $env:GITHUB_HEAD_REF -ceq 'dot/undo-receipt-binding' -and $env:GITHUB_REF -ceq 'refs/pull/66/merge'
@@ -9,11 +10,12 @@ $drill = $env:GITHUB_HEAD_REF -ceq 'dot/no-launch-drill-policy' -and $env:GITHUB
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
     $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    (!$drill -and !$undo -and !$storage -and !$previewDeparture -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
+    (!$drill -and !$undo -and !$storage -and !$previewDeparture -and !$startupOffer -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
     $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
 if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
 $scenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+if(($scenario -cin @('StudioStartupOfferReviewEn','StudioStartupOfferSkipAr','StudioStartupOfferReplaceEn','StudioStartupOfferRemoveAr','StudioStartupOfferCloseEn','StudioStartupOfferDamagedAr')) -ne $startupOffer) { throw 'Wrong startup offer scenario.' }
 if(($scenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) -ne $previewDeparture) { throw 'Wrong preview departure scenario.' }
 if(($scenario -ceq 'StudioCaptureStorage') -ne $storage) { throw 'Wrong capture storage scenario.' }
 if(($scenario -ceq 'StudioUndoReceipt') -ne $undo) { throw 'Wrong undo receipt scenario.' }
@@ -29,6 +31,11 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'DesktopLabWorker.ps1') -Destina
 $project = Join-Path $PSScriptRoot '../SessionRecovery.Preview.Smoke'
 dotnet restore $project --locked-mode
 dotnet publish $project --no-restore -c Release -m:1 -o (Join-Path $root 'smoke')
+if($startupOffer){
+    $seedProject=Join-Path $PSScriptRoot '../SessionRecovery.Contracts'
+    dotnet restore $seedProject --locked-mode
+    dotnet publish $seedProject --no-restore -c Release -m:1 -o (Join-Path $root 'contracts')
+}
 Copy-Item -LiteralPath (Join-Path $root 'smoke\SessionRecovery.Preview.Smoke.exe') -Destination (Join-Path $root 'smoke\SRDesktopFixture.exe')
 Copy-Item -LiteralPath (Join-Path $root 'smoke\SessionRecovery.Preview.Smoke.exe') -Destination (Join-Path $root 'smoke\SRUndoFixture.exe')
 if($drill) { Copy-Item -LiteralPath (Join-Path $root 'smoke\SessionRecovery.Preview.Smoke.exe') -Destination (Join-Path $root 'smoke\SRDrillBlocked;Fixture.exe') }
@@ -47,14 +54,14 @@ $fixtureQuery="SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SRDeskto
 if($storage) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($undo) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($drill) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
-if($previewDeparture) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
+if($previewDeparture -or $startupOffer) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
 Register-CimIndicationEvent -Query $fixtureQuery -SourceIdentifier $fixtureObserver | Out-Null
 Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.DesktopTest.exe'" -SourceIdentifier $observer | Out-Null
-if($previewDeparture){Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.Protection.exe'" -SourceIdentifier $previewObserver | Out-Null}
+if($previewDeparture -or $startupOffer){Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.Protection.exe'" -SourceIdentifier $previewObserver | Out-Null}
 try {
     $worker = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $root -PassThru -ArgumentList @(
         '-NoLogo','-NoProfile','-NonInteractive','-File','DesktopLabWorker.ps1',$Digest,$InventoryHash)
-    $exited = $worker.WaitForExit(840000)
+    $exited = $worker.WaitForExit($(if($startupOffer){300000}else{840000}))
     $log = Join-Path $results 'stages.txt'
     if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
     $stages = @(Get-Content -LiteralPath $log)
@@ -65,6 +72,35 @@ try {
     # The drill branch still requires the same complete lifecycle before success.
     if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }
     if($scenario -cne (Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()) { throw 'Changed scenario.' }
+    if($scenario -cin @('StudioStartupOfferReviewEn','StudioStartupOfferSkipAr','StudioStartupOfferReplaceEn','StudioStartupOfferRemoveAr','StudioStartupOfferCloseEn','StudioStartupOfferDamagedAr')) {
+        if(!$startupOffer){throw 'Wrong startup offer proof scope.'}
+        $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+        $startupFixtures=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        $startupProtection=@(Get-Event -SourceIdentifier $previewObserver -ErrorAction SilentlyContinue)
+        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+        if($studioStarts.Count -ne 1 -or $expectedIds.Count -ne 1 -or $startupFixtures.Count -ne 0 -or
+            $startupProtection.Count -ne 0){throw 'Unexpected independent startup offer process starts.'}
+        $studioTrace=$studioStarts[0].SourceEventArgs.NewEvent
+        if($expectedIds[0] -cnotmatch '^[1-9][0-9]*$' -or $studioTrace.ProcessID -ne [int]$expectedIds[0] -or
+            $studioTrace.ParentProcessID -ne $worker.Id){throw 'Unexpected startup offer Studio parent.'}
+        $required=@('W02 StartupScope 1','W02 StartupLogonAdmission 1','W02 StartupEventsBounded 1','W02 StartupSeed 1','W02 StartupRunFixture 1',
+            'W02 StartupStudioLogonMatched 1','W02 StartupBoundaries 1')
+        if($scenario -ceq 'StudioStartupOfferDamagedAr'){$required+=@('W02 StartupDamaged 1')}
+        else {
+            $required+=@('W02 StartupVisiblePrompt 1')
+            if($scenario -ceq 'StudioStartupOfferReviewEn'){$required+=@('W02 StartupReviewed 1')}
+            elseif($scenario -ceq 'StudioStartupOfferSkipAr'){$required+=@('W02 StartupSkipped 1')}
+            elseif($scenario -ceq 'StudioStartupOfferCloseEn'){$required+=@('W02 StartupOwnerClosing 1','W02 StartupOwnerClosed 1')}
+            else{$required+=@('W02 StartupChangedWhileVisible 1','W02 StartupRejected 1')}
+        }
+        $required+=@('W02 StartupEventsStable 1','W02 StartupMarkerRetained 1','W02 StartupNoLaunch 1','W02 StartupRetained 1')
+        $actual=@($stages | Where-Object {$_ -cmatch '^W02 Startup[A-Za-z]+ [01]$'})
+        if(($actual -join '|') -cne ($required -join '|')){throw 'Missing, duplicate or unordered startup evidence.'}
+        if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        Write-Host 'Desktop lab: W02 StartupIndependentStartsMatched 1'
+        Write-Host "Verified installed startup offer for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        return
+    }
     if($scenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) {
         if(!$previewDeparture){throw 'Wrong preview departure proof scope.'}
         $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
@@ -248,13 +284,13 @@ try {
     for ($index=0; $index -lt 3; $index++) {
         $trace = $started[$index].SourceEventArgs.NewEvent
         if ($trace.ProcessID -ne [int]$expectedIds[$index]) { throw "Unexpected Studio launch at index $index." }
-        if ($index -gt 0 -and $trace.ParentProcessID -ne $worker.Id) { throw 'Unexpected sign-in parent.' }
+        if ($index -gt 0 -and $trace.ParentProcessID -ne $worker.Id) { throw 'Unexpected explicit Studio start parent.' }
     }
-    Write-Host 'Matched one installer launch and two explicit sign-in starts to independent process events.'
+    Write-Host 'Matched one installer launch, one explicit sign-in handoff, and one manual interrupted-worker recovery to independent process events.'
     if ((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest) { throw 'Changed setup.' }
     Write-Host "Verified lifecycle for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build). Owner restore not run."
 } finally {
     Unregister-Event -SourceIdentifier $fixtureObserver
     Unregister-Event -SourceIdentifier $observer
-    if($previewDeparture){Unregister-Event -SourceIdentifier $previewObserver}
+    if($previewDeparture -or $startupOffer){Unregister-Event -SourceIdentifier $previewObserver}
 }

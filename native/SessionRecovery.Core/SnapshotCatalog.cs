@@ -134,6 +134,12 @@ public sealed class SnapshotCatalog
     {
         var age = TimeSpan.FromHours(Math.Abs((double)maxAgeHours));
         return Rows.FirstOrDefault(row => row.IsReadable && row.CapturedAt is { } at
-            && logonTime - at > TimeSpan.FromSeconds(2) && now - at <= age && at <= now);
+            && IsBeforeLogon(at,logonTime,now,age));
     }
+
+    // The current protected store and legacy read-only catalog use the same
+    // strict two-second previous-session fence and inclusive maximum age.
+    internal static bool IsBeforeLogon(DateTimeOffset at,DateTimeOffset logonTime,
+        DateTimeOffset now,TimeSpan age) =>
+        logonTime - at > TimeSpan.FromSeconds(2) && now - at <= age && at <= now;
 }

@@ -31,6 +31,13 @@ if (args is ["--windows-vlc-projection"])
     finally { scratch.Delete(recursive: true); }
     return;
 }
+if (args is ["--desktop-startup-seed"])
+{
+    if(!OperatingSystem.IsWindows()) { Environment.ExitCode=1; return; }
+    try { StartupOfferSeed.Run(); }
+    catch(Exception) { Console.WriteLine("W02 StartupSeed 0"); Environment.ExitCode=1; }
+    return;
+}
 if (ApprovedRestoreContracts.TryRunFixture(args)) return;
 if (WindowsRestoreLab.Handles(args))
 {
@@ -232,6 +239,7 @@ try
     CaptureDataProfileContracts.Run(root, Check);
     DesktopPreferencesContracts.Run(root, Check);
     CaptureStorageContracts.Run(root, Check);
+    StartupRecoveryOfferContracts.Run(root, Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     BrowserTabReviewContracts.Run(Check);

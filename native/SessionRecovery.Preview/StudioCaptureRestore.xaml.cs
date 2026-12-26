@@ -36,6 +36,7 @@ public sealed partial class StudioCaptureRestore : UserControl
     private bool _mayOpen;
     private bool _omitted;
     private LocalRestoreRow[] _choiceRows=[];
+    private StartupRecoveryCandidate? _startupEntry;
 
     internal RestoreProgress LastRestoreStage { get; private set; }
 
@@ -43,7 +44,8 @@ public sealed partial class StudioCaptureRestore : UserControl
 
     public StudioCaptureRestore() => InitializeComponent();
 
-    internal async Task EnterAsync(CultureInfo culture, CaptureDataProfile profile, Guid id, string digest, CancellationToken lifetime)
+    internal async Task<bool> EnterAsync(CultureInfo culture, CaptureDataProfile profile, Guid id, string digest, CancellationToken lifetime,
+        StartupRecoveryCandidate? startup=null)
     {
         Leave();
         LastRestoreStage = RestoreProgress.Reading;
@@ -63,14 +65,16 @@ public sealed partial class StudioCaptureRestore : UserControl
         try
         {
             var saved = await Task.Run(() => LocalCaptureStore.OpenProfile(profile).Read(id, digest), work.Token);
-            if (!Current(work)) return;
+            if (!Current(work)) return false;
             _reading = false;
-            if (saved is null)
+            if (saved is null || startup is not null && !startup.Matches(saved))
             {
                 LastRestoreStage = RestoreProgress.ReadFailed;
-                RestoreStatus.Text = L("This capture no longer exists. Nothing was opened.", "لم تعد هذه اللقطة موجودة. لم يُفتح أي عنصر.");
+                RestoreStatus.Text = saved is null
+                    ? L("This capture no longer exists. Nothing was opened.", "لم تعد هذه اللقطة موجودة. لم يُفتح أي عنصر.")
+                    : L("This capture changed. Nothing was opened.", "تغيّرت هذه اللقطة. لم يُفتح أي عنصر.");
                 Present();
-                return;
+                return false;
             }
             var rows = saved.Targets.Select((item, index) => new LocalRestoreRow(index, (DesktopTestBuild.Active ? $"{index+1} · " : "") + (saved.Imported ? L("Imported · verify source · ","مستورد · تحقق من المصدر · ") : "") + Kind(item.Kind) + (DesktopTestBuild.Active && item.Kind==LocalCaptureTargetKind.Application ? " · "+System.IO.Path.GetFileName(item.Path) : "") + ContextLabel(item.Context), item.Path))
                 .Where(item => ShowAsPath(item.Path)).ToArray();
@@ -88,22 +92,33 @@ public sealed partial class StudioCaptureRestore : UserControl
             Present();
             RestoreStatus.Text = ChoosingStatus();
             if (rows.Length > 0) FocusWhenVisible(weakStage: LocalRestoreStage.Choosing, RestoreChoices);
+            if (!Current(work)) return false;
+            _startupEntry=startup;
+            return true;
         }
-        catch (OperationCanceledException) when (work.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (work.IsCancellationRequested) { return false; }
         catch (Exception error) when (IsLocalError(error))
         {
-            if (!Current(work)) return;
+            if (!Current(work)) return false;
             _reading = false;
             Present();
             LastRestoreStage = RestoreProgress.ReadFailed;
             RestoreStatus.Text = L("This capture could not be read. Nothing was opened.", "تعذّرت قراءة هذه اللقطة. لم يُفتح أي عنصر.");
+            return false;
         }
         finally { Complete(work); }
     }
 
+    // Minted only after the exact read reaches the choosing surface, never
+    // from an error window or a closed/retired view.
+    internal bool IsExactStartupEntry(StartupRecoveryCandidate candidate,CancellationToken token) =>
+        ReferenceEquals(_startupEntry,candidate) && _entered && _lifetime==token && !token.IsCancellationRequested &&
+        _snapshot==candidate.Id && string.Equals(_fingerprint,candidate.Digest,StringComparison.Ordinal);
+
     internal void Leave()
     {
         _entered = false;
+        _startupEntry=null;
         _viewCycle++;
         _consent.Clear();
         var operation = _operation;

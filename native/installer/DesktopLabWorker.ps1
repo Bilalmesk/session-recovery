@@ -106,6 +106,106 @@ try {
         exit 0
     }
     $targetScenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+    if($targetScenario -cin @('StudioStartupOfferReviewEn','StudioStartupOfferSkipAr','StudioStartupOfferReplaceEn',
+        'StudioStartupOfferRemoveAr','StudioStartupOfferCloseEn','StudioStartupOfferDamagedAr')) {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and
+            !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'startup offer fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'startup offer setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'startup offer payload'}
+        Check (!(Test-Path -LiteralPath $data) -and $null -eq (StartupValue)) 'startup offer untouched profile'
+        $env:SR_LAB_STARTUP_OFFER=$targetScenario.Substring('StudioStartupOffer'.Length)
+        $seeder=Join-Path $PSScriptRoot 'contracts\SessionRecovery.Contracts.exe'
+        $nativePref=$PSNativeCommandUseErrorActionPreference
+        try {
+            $PSNativeCommandUseErrorActionPreference=$false
+            $seedReceipt=@(& $seeder --desktop-startup-seed 2>&1)
+            $seedExit=$LASTEXITCODE
+        } finally { $PSNativeCommandUseErrorActionPreference=$nativePref }
+        $seedExpected=@('W02 StartupScope 1','W02 StartupLogonAdmission 1','W02 StartupEventsBounded 1','W02 StartupSeed 1')
+        foreach($stage in $seedReceipt){if($stage -cin ($seedExpected+@('W02 StartupLogonAdmission 0','W02 StartupSeed 0'))){Stage $stage}}
+        Check ($seedExit -eq 0 -and (($seedReceipt | Where-Object {$_ -cmatch '^W02 Startup[A-Za-z]+ [01]$'}) -join '|') -ceq
+            ($seedExpected -join '|')) 'startup offer real logon and seed'
+        # Only the exact installed command in this newly created user hive.
+        # The test invokes the command, not a Windows sign-in or logon replay.
+        $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        $command='"'+$exe+'" --sign-in'
+        Check ($null -eq (StartupValue) -and $command.Length -le 260 -and (Test-Path -LiteralPath $exe -PathType Leaf)) 'startup offer Run fixture absent'
+        if(!(Test-Path -LiteralPath $run)){New-Item -Path $run | Out-Null}
+        New-ItemProperty -LiteralPath $run -Name 'Bilalmesk.SessionRecovery.Studio53' -Value $command -PropertyType String | Out-Null
+        Check ((StartupValue) -ceq $command) 'startup offer Run fixture readback'
+        Stage 'W02 StartupRunFixture 1'
+        $records=Join-Path $data 'Local Captures'
+        $prefs=Join-Path $data 'Preferences'
+        $captures=@(Get-ChildItem -LiteralPath $records -File -Force -Filter 'capture-*.srse')
+        $preferences=@(Get-ChildItem -LiteralPath $prefs -File -Force)
+        $expectedCount=if($targetScenario -ceq 'StudioStartupOfferDamagedAr'){5}else{6}
+        Check ($captures.Count -eq $expectedCount -and $preferences.Count -eq 2) 'startup offer exact synthetic records'
+        $retained=@{}
+        foreach($file in @($captures)+@($preferences)){
+            Check (!$file.PSIsContainer -and !$file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and $file.Length -gt 0) 'startup offer ordinary evidence'
+            $retained[$file.FullName]=Digest $file.FullName
+        }
+        $studio=Start-Process -FilePath $exe -ArgumentList '--sign-in' -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        $allowedStartup=@('W02 StartupStudioLogonMatched 1','W02 StartupBoundaries 1','W02 StartupVisiblePrompt 1',
+            'W02 StartupReviewed 1','W02 StartupSkipped 1','W02 StartupOwnerClosing 1','W02 StartupOwnerClosed 1',
+            'W02 StartupChangedWhileVisible 1','W02 StartupRejected 1','W02 StartupDamaged 1','W02 StartupEventsStable 1','W02 StartupMarkerRetained 1','W02 StartupNoLaunch 1','W02 StartupProbe 0')
+        & $harness --desktop-startup-offer $studio.Id 2>&1 | ForEach-Object {if($_ -cin $allowedStartup){Stage $_}}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000) -and $studio.ExitCode -eq 0) 'startup offer installed UI and exact owner exit'
+        function StartupRetention {
+            $archived=Join-Path $records 'Archive'
+            $active=@(Get-ChildItem -LiteralPath $records -File -Force -Filter 'capture-*.srse')
+            $archive=@()
+            if(Test-Path -LiteralPath $archived){
+                Check (!(Get-Item -LiteralPath $archived).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) 'startup offer ordinary archive'
+                $archive=@(Get-ChildItem -LiteralPath $archived -File -Force -Filter 'capture-*.srse')
+            }
+            $archivedCount=if($targetScenario -ceq 'StudioStartupOfferRemoveAr'){1}else{0}
+            Check ($archive.Count -eq $archivedCount -and $active.Count -eq $expectedCount-$archivedCount -and
+                @(Get-ChildItem -LiteralPath $prefs -File -Force).Count -eq 2) 'startup offer durable count'
+            foreach($old in $retained.Keys){
+                $path=$old
+                if(!(Test-Path -LiteralPath $path) -and $archivedCount -eq 1 -and (Split-Path -Parent $old) -ieq $records){
+                    $path=Join-Path $archived (Split-Path -Leaf $old)
+                }
+                $file=Get-Item -LiteralPath $path
+                Check (!$file.PSIsContainer -and !$file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and
+                    (Digest $path) -eq $retained[$old]) 'startup offer capture retained or startup offer preference retained'
+            }
+            foreach($published in (Join-Path $data 'Restore Requests'),(Join-Path $records 'Outcomes')){
+                if(Test-Path -LiteralPath $published){
+                    $directory=Get-Item -LiteralPath $published
+                    Check ($directory.PSIsContainer -and !$directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) 'startup offer ordinary restore root'
+                    Check (@(Get-ChildItem -LiteralPath $published -Force).Count -eq 0) 'startup offer no publication'
+                }
+            }
+        }
+        StartupRetention
+        $recovery='HKCU:\Software\Bilalmesk\Session Recovery Studio 5.3\Recovery'
+        $markerValues=@{}
+        foreach($name in 'Studio','Protection','Reviewed'){
+            $value=Get-ItemPropertyValue -LiteralPath $recovery -Name $name
+            Check ($value -is [long] -and $value -ge 0) 'startup offer marker type'
+            $markerValues[$name]=$value
+        }
+        Check ((StartupValue) -ceq $command) 'startup offer exact owned fixture retained until uninstall'
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'startup offer uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'startup offer uninstall'
+        Check (Wait-DesktopLabRemoval $app) 'startup offer removal deadline'
+        Check (!(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'startup offer removed'
+        StartupRetention
+        foreach($name in $markerValues.Keys){
+            $value=Get-ItemPropertyValue -LiteralPath $recovery -Name $name
+            Check ($value -is [long] -and $value -eq $markerValues[$name]) 'startup offer marker retained through uninstall'
+        }
+        Check ((Digest $setup) -eq $Expected) 'startup offer unchanged setup'
+        Stage 'W02 StartupRetained 1'
+        Stage 'complete'
+        exit 0
+    }
     if($targetScenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'preview departure fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
@@ -478,7 +578,10 @@ Stage 'Real app targets 1 RustyFiles 2 OpenCode. Registered package verified sep
             Check ($resumed.Path -ieq $workerPath -and $resumed.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId) 'disposable worker identity'
             $resumed.Kill()
             Check ($resumed.WaitForExit(10000)) 'interruption'
-            $retry=Start-Process -FilePath $exe -ArgumentList '--sign-in' -PassThru
+            # Captures from this logon are not previous-sign-in evidence. This
+            # retry is manual interrupted-worker recovery; the separate
+            # registered sign-in handoff above remains unchanged.
+            $retry=Start-Process -FilePath $exe -PassThru
             @($appId,$signin.Id,$retry.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
             $env:SR_LAB_RECOVERY='1'
             & $harness --desktop-home $retry.Id 2>&1 | ForEach-Object { if ($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ } }
