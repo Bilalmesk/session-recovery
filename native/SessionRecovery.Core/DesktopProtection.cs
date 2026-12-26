@@ -116,16 +116,42 @@ public sealed partial class LocalCaptureStore
             records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture(prefs.Protection.Tuning));
     }
 
-    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false)
+    // Authorization must use the preference revision read while holding the same
+    // writer lease used through discovery and checkpoint publication.
+    internal static (CheckpointResult Result, IDisposable? Lease, DesktopPreferences? Preferences) BeginProtection(
+        ICheckpointWriteLease writers, DesktopPreferenceStore settings, bool safety, bool hibernate,
+        bool background, CancellationToken token)
+    {
+        var held = writers.TryAcquire(token);
+        if (held is null) return (CheckpointResult.LeaseBusy, null, null);
+        try
+        {
+            var prefs = settings.Read();
+            var policy = prefs.Protection;
+            var now = DateTimeOffset.UtcNow;
+            // Background suspend notifications are automatic too, not explicit
+            // Studio hibernate/restore commands. Never bypass a background opt-out.
+            if (background && (safety || !policy.Enabled || !policy.ProtectAfterExit || policy.Paused(now)) ||
+                (hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)))
+                return (CheckpointResult.Blocked, null, null);
+            var permission = (CheckpointResult.None, held, prefs);
+            held = null;
+            return permission;
+        }
+        finally { held?.Dispose(); }
+    }
+
+    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token,
+        bool hibernate = false, bool background = false)
     {
         var store = OpenProfile(CaptureDataProfile.DesktopTest);
-        using var held = store.CreateCheckpointWriteLease().TryAcquire(token);
-        if (held is null) return CheckpointResult.LeaseBusy;
         var settings = DesktopPreferenceStore.ForCurrentUser();
-        var prefs = settings.Read();
+        var permission = BeginProtection(store.CreateCheckpointWriteLease(), settings, safety, hibernate, background, token);
+        using var held = permission.Lease;
+        if (permission.Preferences is not { } prefs) return permission.Result;
         var policy = prefs.Protection;
         var now = DateTimeOffset.UtcNow;
-        if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture(prefs.Protection.Tuning))
+        if (!DesktopConditions.MayCapture(prefs.Protection.Tuning))
             return CheckpointResult.Blocked;
         var service = safety || hibernate ? LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest) : LocalCaptureService.OpenForProtection();
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);

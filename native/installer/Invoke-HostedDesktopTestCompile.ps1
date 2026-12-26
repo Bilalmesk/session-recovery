@@ -86,7 +86,8 @@ $integrationBuild = $env:GITHUB_JOB -ceq 'integration' -and
       $env:GITHUB_HEAD_REF -ceq 'codex/native-recovery-integration' -and $env:GITHUB_BASE_REF -ceq 'main'))
 
 $labBuild = $env:GITHUB_JOB -ceq 'desktop-lab' -and $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
-    $env:GITHUB_HEAD_REF -cin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence') -and $env:GITHUB_BASE_REF -ceq 'main' -and
+    ($env:GITHUB_HEAD_REF -cin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence') -or
+     ($env:GITHUB_HEAD_REF -ceq 'dot/background-tray-pause' -and $env:GITHUB_REF -ceq 'refs/pull/49/merge')) -and $env:GITHUB_BASE_REF -ceq 'main' -and
     $env:GITHUB_REF -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and
     $env:GITHUB_WORKFLOW_REF -ieq "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF"
 
