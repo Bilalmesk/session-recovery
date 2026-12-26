@@ -97,6 +97,18 @@ class DesktopTestWiring(unittest.TestCase):
                                  ("DrillRegistrationExists", "registrationExists")):
             self.assertLess(drill_worker.index(f'Stage "W02 {marker} $([int]${variable})"'), drill_worker.index(cleanup))
         self.assertLess(drill_worker.index(cleanup), drill_worker.index("Stage 'complete'"))
+        wait = "$removedByDeadline=Wait-DesktopLabRemoval $app"
+        deadline = "Check $removedByDeadline 'drill application removal deadline'"
+        self.assertIn("Check (Wait-DesktopLabRemoval $app) 'removal deadline'", worker)
+        self.assertLess(drill_worker.index("'drill uninstall'"), drill_worker.index(wait))
+        self.assertLess(drill_worker.index(wait), drill_worker.index('Stage "W02 DrillAppExists'))
+        self.assertLess(drill_worker.index('Stage "W02 DrillRegistrationExists'), drill_worker.index(deadline))
+        self.assertLess(drill_worker.index(deadline), drill_worker.index(cleanup))
+        self.assertIn("if ((& $ElapsedMilliseconds) -gt 30000) { return $false }", worker)
+        self.assertIn("return ((& $ElapsedMilliseconds) -le 30000)", worker)
+        self.assertIn("$remaining=30000-(& $ElapsedMilliseconds)", worker)
+        self.assertIn("if ($remaining -le 0) { return $false }", worker)
+        self.assertIn("$null=& $Pause ([Math]::Min(250,$remaining))", worker)
         self.assertIn("$lifecycleComplete=$exited -and $worker.ExitCode -eq 0 -and $stages[-1] -eq 'complete'", supervisor)
         self.assertIn("if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }", supervisor)
         drill = supervisor.split("if($scenario -ceq 'StudioDrill') {", 1)[1].split("if($scenario -cin @('StudioLayout','StudioThumbnails'))", 1)[0]

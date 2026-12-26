@@ -7,6 +7,26 @@ $log = Join-Path $PSScriptRoot 'results\stages.txt'
 function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
 function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
 function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+# Inno's second phase retires its first-phase process before deleting the original uninstaller
+# and retrying directory removal. Observe that already-running cleanup for at most 30 seconds.
+# Do not retry the uninstall or delete anything. The callers still verify exact absence.
+function Wait-DesktopLabRemoval {
+    param([string]$Path,
+        [scriptblock]$Probe = { param($Candidate) Test-Path -LiteralPath $Candidate },
+        [scriptblock]$Pause = { param($Milliseconds) Start-Sleep -Milliseconds $Milliseconds },
+        [scriptblock]$ElapsedMilliseconds)
+    if ($null -eq $ElapsedMilliseconds) {
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $ElapsedMilliseconds={ $timer.ElapsedMilliseconds }.GetNewClosure()
+    }
+    while ($true) {
+        if ((& $ElapsedMilliseconds) -gt 30000) { return $false }
+        if (!(& $Probe $Path)) { return ((& $ElapsedMilliseconds) -le 30000) }
+        $remaining=30000-(& $ElapsedMilliseconds)
+        if ($remaining -le 0) { return $false }
+        $null=& $Pause ([Math]::Min(250,$remaining))
+    }
+}
 try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -106,6 +126,7 @@ try {
         Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'drill uninstaller'
         $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
         Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'drill uninstall'
+        $removedByDeadline=Wait-DesktopLabRemoval $app
         # Keep the cleanup gate fail-closed, but identify which exact assertion failed.
         $captureExists=Test-Path -LiteralPath $record -PathType Leaf
         $captureHashReadable=$false
@@ -127,6 +148,7 @@ try {
         Stage "W02 DrillAppExists $([int]$appExists)"
         Stage "W02 DrillExeExists $([int]$exeExists)"
         Stage "W02 DrillRegistrationExists $([int]$registrationExists)"
+        Check $removedByDeadline 'drill application removal deadline'
         Check ($captureExists -and $captureHashReadable -and $captureHashMatches -and !$appExists -and !$exeExists -and !$registrationExists) 'drill capture retained and application removed'
         Stage 'complete'
         exit 0
@@ -356,8 +378,7 @@ Stage 'Real app targets 1 RustyFiles 2 OpenCode. Registered package verified sep
         Check ((Digest $setup) -eq $Expected) 'changed setup'
         $uninstaller = Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
         Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'uninstall exit'
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        Check (Wait-DesktopLabRemoval $app) 'removal deadline'
         Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
         Check-Retention
         Check ($null -eq (StartupValue)) 'startup removal'
