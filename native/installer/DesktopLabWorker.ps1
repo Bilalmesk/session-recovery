@@ -105,6 +105,44 @@ try {
         Stage 'complete'
         exit 0
     }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioUndoReceipt') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg)) 'undo fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'undo setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'undo payload'}
+        $env:SR_LAB_UNDO_RECEIPT='1'
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W02 [a-zA-Z]+ [0-9]+$') {Stage $_}}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'undo installed UI'
+        $records=Join-Path $data 'Local Captures'
+        $captures=@(Get-ChildItem -LiteralPath $records -Filter 'capture-*.srse' -File)
+        $prefs=@(Get-ChildItem -LiteralPath (Join-Path $data 'Preferences') -Filter 'preferences-*.srp' -File)
+        $outcomes=@(Get-ChildItem -LiteralPath (Join-Path $records 'Outcomes') -Filter 'result-*.sro' -File)
+        $journal=Join-Path $data 'Restore Requests'
+        $intent=@(Get-ChildItem -LiteralPath $journal -Filter '*.intent.json' -File)
+        $accepted=@(Get-ChildItem -LiteralPath $journal -Filter '*.accepted.json' -File)
+        Check ($captures.Count -eq 2 -and $prefs.Count -eq 3 -and $outcomes.Count -eq 1 -and $intent.Count -eq 1 -and $accepted.Count -eq 1) 'undo exact durable counts'
+        $retained=@{}
+        foreach($record in @($captures)+@($prefs)+@($outcomes)+@($intent)+@($accepted)){
+            Check (!$record.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and $record.Length -gt 0) 'undo ordinary evidence'
+            $retained[$record.FullName]=Digest $record.FullName
+        }
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'undo uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'undo uninstall'
+        Check (Wait-DesktopLabRemoval $app) 'undo removal deadline'
+        $appExists=Test-Path -LiteralPath $app
+        $exeExists=Test-Path -LiteralPath $exe
+        $registrationExists=Test-Path -LiteralPath $reg
+        Check (!$appExists -and !$exeExists -and !$registrationExists -and $null -eq (StartupValue)) 'undo removed and no sign-in registration'
+        foreach($file in $retained.Keys){Check ((Digest $file) -eq $retained[$file]) 'undo evidence retained'}
+        Check ((Digest $setup) -eq $Expected) 'undo unchanged setup'
+        Stage 'W02 UndoRetained 1'
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioDrill') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'drill fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru

@@ -2,15 +2,17 @@
 param([string]$Installer,[string]$Digest,[string]$Inventory,[string]$InventoryHash)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$undo = $env:GITHUB_HEAD_REF -ceq 'dot/undo-receipt-binding' -and $env:GITHUB_REF -ceq 'refs/pull/66/merge'
 $drill = $env:GITHUB_HEAD_REF -ceq 'dot/no-launch-drill-policy' -and $env:GITHUB_REF -ceq 'refs/pull/59/merge'
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
     $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    (!$drill -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
+    (!$drill -and !$undo -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
     $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
 if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
 $scenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+if(($scenario -ceq 'StudioUndoReceipt') -ne $undo) { throw 'Wrong undo receipt scenario.' }
 if(($scenario -ceq 'StudioDrill') -ne $drill) { throw 'Wrong drill scenario.' }
 $name = 'srLab' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $root = Join-Path $env:ProgramData $name
@@ -37,6 +39,7 @@ $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
 $observer = 'DesktopTestStart'
 $fixtureObserver = 'FixtureStart'
 $fixtureQuery="SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SRDesktopFixture.exe'"
+if($undo) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($drill) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
 Register-CimIndicationEvent -Query $fixtureQuery -SourceIdentifier $fixtureObserver | Out-Null
 Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.DesktopTest.exe'" -SourceIdentifier $observer | Out-Null
@@ -54,6 +57,52 @@ try {
     # The drill branch still requires the same complete lifecycle before success.
     if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }
     if($scenario -cne (Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()) { throw 'Changed scenario.' }
+    if($scenario -ceq 'StudioUndoReceipt') {
+        if(!$undo){throw 'Wrong undo receipt proof scope.'}
+        $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+        $undoFixtureEvents=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+        if($studioStarts.Count -ne 1 -or $expectedIds.Count -ne 1 -or $undoFixtureEvents.Count -ne 3) {
+            throw 'Unexpected independent undo receipt launch count.'
+        }
+        $studioTrace=$studioStarts[0].SourceEventArgs.NewEvent
+        if($studioTrace.ProcessID -ne [int]$expectedIds[0] -or $studioTrace.ParentProcessID -ne $worker.Id) {
+            throw 'Unexpected undo receipt Studio parent.'
+        }
+        function UndoPid([string]$Name) {
+            $rows=@($stages | Where-Object {$_ -cmatch "^W02 $Name [1-9][0-9]*$"})
+            if($rows.Count -ne 1){throw 'Missing or ambiguous undo process receipt.'}
+            return [int]$rows[0].Split(' ')[2]
+        }
+        $harnessPid=UndoPid 'UndoHarnessPid'
+        $seedPid=UndoPid 'UndoSourceSeedPid'
+        $safetyPid=UndoPid 'UndoSafetyPid'
+        $reopenedPid=UndoPid 'UndoRestoredPid'
+        if(@(@($harnessPid,$seedPid,$safetyPid,$reopenedPid,[int]$expectedIds[0],$worker.Id) | Sort-Object -Unique).Count -ne 6) {
+            throw 'Undo process identities are not distinct.'
+        }
+        $expectedProcesses=@{}
+        $expectedProcesses[$seedPid]=@{Name='SRDesktopFixture.exe';Parent=$harnessPid}
+        $expectedProcesses[$safetyPid]=@{Name='SRUndoFixture.exe';Parent=$harnessPid}
+        $expectedProcesses[$reopenedPid]=@{Name='SRDesktopFixture.exe';Parent=[int]$expectedIds[0]}
+        foreach($event in $undoFixtureEvents) {
+            $actual=$event.SourceEventArgs.NewEvent
+            $pidKey=[int]$actual.ProcessID
+            $expected=$expectedProcesses[$pidKey]
+            if($null -eq $expected -or $actual.ParentProcessID -ne $expected.Parent -or $actual.ProcessName -cne $expected.Name) {
+                throw 'Unexpected independent undo fixture start.'
+            }
+            $expectedProcesses.Remove($pidKey)
+        }
+        if($expectedProcesses.Count -ne 0){throw 'Missing independently observed undo fixture.'}
+        foreach($stage in 'W02 UndoDelay 1','W02 UndoPointerReplaced 1','W02 UndoReceiptExact 1','W02 UndoReviewConsent 1','W02 UndoNoExtra 1','W02 UndoRetained 1'){
+            if(@($stages | Where-Object {$_ -ceq $stage}).Count -ne 1){throw 'Missing or ambiguous exact undo evidence.'}
+        }
+        if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        Write-Host 'Desktop lab: W02 UndoIndependentStartsMatched 1'
+        Write-Host "Verified installed exact undo receipt and reviewed cancellation for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        return
+    }
     if($scenario -ceq 'StudioDrill') {
         if(!$drill){throw 'Wrong drill proof scope.'}
         $started=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)

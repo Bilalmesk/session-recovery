@@ -229,27 +229,12 @@ public sealed partial class StudioCaptureRestore : UserControl
             bool observe = _profile == CaptureDataProfile.DesktopTest;
             var completed = await Task.Run(async () =>
             {
-                if (observe && DesktopPreferenceStore.ForCurrentUser().Read().Protection.BeforeRestore)
-                {
-                    var checkpoint = await LocalCaptureStore.ProtectWorkspaceAsync(true, work.Token).ConfigureAwait(false);
-                    if (checkpoint != CheckpointResult.Saved)
-                        return (Result: new ApprovedRestoreResult(ApprovedRestoreStatus.NotApproved, 0),
-                            Prior: plan.ReadPriorOutcomes(), Applications: 0, Observed: (int?)null);
-                }
                 var evidence = observe
-                    ? await plan.ExecuteAndObserveAsync(ticket, work.Token).ConfigureAwait(false)
+                    ? await LocalCaptureStore.ExecuteDesktopRestoreAsync(plan, ticket, work.Token).ConfigureAwait(false)
                     : new WindowObservation(plan.Execute(ticket, work.Token), 0, null);
-                if (observe)
-                {
-                    string? undo = null;
-                    try
-                    {
-                        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
-                        if (prefs.Protection.BeforeRestore) undo = prefs.UndoKey;
-                    }
-                    catch (Exception ex) when (ex is not OutOfMemoryException) { }
-                    LocalCaptureStore.SaveOutcome(plan.SnapshotIdForReview,evidence,undo);
-                }
+                if (evidence is null)
+                    return (Result: new ApprovedRestoreResult(ApprovedRestoreStatus.NotApproved, 0),
+                        Prior: plan.ReadPriorOutcomes(), Applications: 0, Observed: (int?)null);
                 return (evidence.Result, Prior: plan.ReadPriorOutcomes(), evidence.Applications, evidence.Observed);
             });
             if (!Current(work, acceptCancelled: true) || !_consent.Finish(revision)) return;
