@@ -25,3 +25,6 @@ ui-audit/
 installer-smoke/
 .playwright-mcp/
 testResults.xml
+
+__pycache__/
+*.pyc

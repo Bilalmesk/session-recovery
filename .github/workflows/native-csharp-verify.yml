@@ -1,0 +1,290 @@
+name: Native C# verification
+
+on:
+  push:
+    branches: ['csharp/**']
+  pull_request:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/native-csharp-verify.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  contracts:
+    name: Contracts and presentation checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Core contracts
+        run: dotnet run --project native/SessionRecovery.Contracts -c Release
+      - name: Presentation checks
+        run: dotnet run --project native/SessionRecovery.Presentation.Tests -c Release
+      - name: Installer contracts
+        run: python3 -m unittest discover -s native/installer -v
+
+  surfaces:
+    name: Windows surfaces (tray, themes, shortcut, sign-in)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      # Same reason as the other Windows job: the repository gate restores in locked
+      # mode, so it runs before any publish that evaluates the lock files for win-x64.
+      - name: Repository Windows desktop gate
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+      - name: Publish the fixture and the desktop-test Studio
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          dotnet publish native/SessionRecovery.Preview.Smoke -c Release -r win-x64 -o $out
+          # The desktop-test build is the only build that carries the tray, the palette
+          # list, the shortcut and the sign-in switch.
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true `
+            -p:SessionRecoveryDesktopTest=true -o "$out\studio"
+          if (-not (Test-Path "$out\studio\SessionRecovery.DesktopTest.exe")) { throw 'The desktop-test Studio did not publish.' }
+          # Start at sign-in refuses to register any copy that is not the installed one,
+          # so the fixture runs the app from the folder the installer uses.
+          $installed = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3'
+          New-Item -ItemType Directory -Path $installed -Force | Out-Null
+          Copy-Item -Path "$out\studio\*" -Destination $installed -Recurse -Force
+          "installed=$installed" >> $env:GITHUB_STEP_SUMMARY
+      - name: Run the surface fixture
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          $env:SR_SURFACE_KEEP_OPEN = '1'
+          & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
+          if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
+      - name: Pictures under four system and app theme combinations
+        if: always()
+        shell: pwsh
+        run: |
+          $shots = "$env:RUNNER_TEMP\surface-shots"
+          New-Item -ItemType Directory -Path $shots -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $out = "$env:RUNNER_TEMP\surface"
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          if (-not (Test-Path $personalize)) { New-Item -Path $personalize -Force | Out-Null }
+          function Save-Shot([string]$name) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save((Join-Path $shots "surface-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose(); $bitmap.Dispose()
+          }
+          # Mean luminance of the app's own content area, so two pictures can be told
+          # apart by a number rather than by an impression.
+          # The window does not sit in the same place every run, so the rail is measured
+          # against the window rectangle rather than fixed screen coordinates.
+          if (-not ('Win32Rect' -as [type])) {
+            Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public struct Win32Rect{public int Left;public int Top;public int Right;public int Bottom;}public class Win32Window{[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr window,out Win32Rect rect);}'
+          }
+          function Get-StudioRect {
+            $process = Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue |
+              Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+            if (-not $process) { throw 'No Studio window to measure.' }
+            $rect = New-Object Win32Rect
+            if (-not [Win32Window]::GetWindowRect($process.MainWindowHandle, [ref]$rect)) { throw 'Could not read the Studio window rectangle.' }
+            return $rect
+          }
+          function Measure-Region([string]$path, [int]$x0, [int]$y0, [int]$x1, [int]$y1) {
+            $image = [System.Drawing.Bitmap]::FromFile($path)
+            try {
+              $total = 0.0; $count = 0
+              for ($x = $x0; $x -lt $x1; $x += 6) {
+                for ($y = $y0; $y -lt $y1; $y += 6) {
+                  $c = $image.GetPixel($x, $y)
+                  $total += (0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B); $count++
+                }
+              }
+              return [math]::Round($total / $count, 1)
+            }
+            finally { $image.Dispose() }
+          }
+          # Studio's own theme is a setting, and a palette other than Default overrides
+          # it, so the fixture resets the palette before setting the theme. Without that
+          # every picture would be identical and the test would prove nothing.
+          $measures = @{}
+          foreach ($system in @(@{ Name = 'light'; Value = 1 }, @{ Name = 'dark'; Value = 0 })) {
+            Set-ItemProperty -Path $personalize -Name AppsUseLightTheme -Value $system.Value -Type DWord
+            foreach ($app in 'light', 'dark') {
+              Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep -Seconds 2
+              & "$out\SessionRecovery.Preview.Smoke.exe" --surface-theme $exe $app
+              if ($LASTEXITCODE -ne 0) { throw "Could not set the app theme to $app (exit $LASTEXITCODE)." }
+              Start-Sleep -Seconds 20
+              # The pointer is parked on the pane toggle after the fixture's clicks, and
+              # its accessibility tooltip covered the title bar. Park it off the window,
+              # let the tooltip expire, and send Escape in case it is still up.
+              [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(1018, 764)
+              Start-Sleep -Seconds 6
+              try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { }
+              Start-Sleep -Seconds 2
+              $name = "system-$($system.Name)-app-$app"
+              Save-Shot "$name-full"
+              # The picture is cropped to the Studio window so it shows the app and not
+              # the runner's console behind it. The full shot keeps its own name: GDI+
+              # refuses to save over the file it is still reading.
+              $rect = Get-StudioRect
+              # Inset past the window frame and drop the title bar: the frame catches a
+              # sliver of whatever is behind the window, and the pane toggle's tooltip
+              # lives in the title bar and covers the corner a theme review looks at.
+              $inset = 8
+              $title = 32
+              $width = ($rect.Right - $rect.Left) - (2 * $inset)
+              $height = ($rect.Bottom - $rect.Top) - $title - $inset
+              $file = Join-Path $shots "surface-$name.png"
+              $full = [System.Drawing.Bitmap]::FromFile((Join-Path $shots "surface-$name-full.png"))
+              try {
+                $crop = $full.Clone((New-Object System.Drawing.Rectangle(($rect.Left + $inset), ($rect.Top + $title), $width, $height)), $full.PixelFormat)
+                try { $crop.Save($file, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+              } finally { $full.Dispose() }
+              Remove-Item -LiteralPath (Join-Path $shots "surface-$name-full.png") -Force
+              $measures[$name] = Measure-Region $file ([int]($width * 0.3)) ([int]($height * 0.25)) ([int]($width * 0.92)) ([int]($height * 0.8))
+              $rail = Measure-Region $file 8 80 48 ($height - 60)
+              "PASS picture $name (content luminance $($measures[$name]), rail luminance $rail)" | Write-Host
+              "theme=$name content=$($measures[$name]) rail=$rail" >> $env:GITHUB_STEP_SUMMARY
+              # The design wants a dark rail in every combination, so the rail is a
+              # number the run checks rather than something a reader has to notice.
+              if ($rail -gt 80) { throw "The rail is not dark under ${name}: luminance $rail." }
+            }
+          }
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+          # A theme test must first prove it changed something.
+          foreach ($system in 'light', 'dark') {
+            $a = $measures["system-$system-app-light"]
+            $b = $measures["system-$system-app-dark"]
+            if ([math]::Abs($a - $b) -lt 5) {
+              throw "The app theme changed nothing under a $system system: content luminance $a vs $b."
+            }
+            Write-Host "PASS app theme changes the picture under a $system system: $a vs $b."
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surface-windows-screens
+          path: ${{ runner.temp }}/surface-shots
+          if-no-files-found: warn
+
+  windows:
+    name: Windows build, desktop and screenshots
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      # The repository gate restores from the committed lock files in locked mode, so it
+      # runs before any publish that would evaluate those lock files for win-x64.
+      - name: Repository Windows desktop gate
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+      - name: Publish the Studio for this runner
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o $env:RUNNER_TEMP\studio
+          if (-not (Test-Path "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe")) { throw 'The Studio did not publish.' }
+      - name: Package the C# port for someone else to test
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = "$env:RUNNER_TEMP\port\SessionRecovery-Port"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          # The desktop-test flavour is the real app: dashboard, history, protection,
+          # tray. The default preview build is the synthetic sample window and would be
+          # the wrong thing to hand someone as "the port".
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true `
+            -p:SessionRecoveryDesktopTest=true -o $stage
+          $exe = Join-Path $stage 'SessionRecovery.DesktopTest.exe'
+          if (-not (Test-Path $exe)) { throw 'The port did not publish.' }
+          $version = (Get-Item $exe).VersionInfo.FileVersion
+          $readme = @(
+            "Session Recovery - C# port ($version), built from $env:GITHUB_SHA",
+            "",
+            "This is the C# port, not the shipped 4.0.1 PowerShell build. Nothing here is",
+            "installed: extract the folder and run SessionRecovery.DesktopTest.exe.",
+            "",
+            "It keeps its data in %LOCALAPPDATA%\Bilalmesk\Session Recovery Studio 5.3 Data,",
+            "which is a different profile from the PowerShell studio's 4.x snapshots. Use",
+            "Diagnostics then Import to bring the 4.x history across; the 4.x folder is",
+            "read-only to it and stays as it is.",
+            "",
+            "What to test: import the 4.x history, then restore from an imported snapshot.",
+            "That path, not the screens, is what decides whether this is a port or a rewrite."
+          ) -join [Environment]::NewLine
+          Set-Content -LiteralPath (Join-Path $stage 'READ-ME-PORT.txt') -Value $readme -Encoding UTF8
+          $zip = "$env:RUNNER_TEMP\port\SessionRecovery-Port-$version-win-x64.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "The port zip was not created: $zip" }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII
+          "port=$(Split-Path $zip -Leaf)" >> $env:GITHUB_STEP_SUMMARY
+          "port_version=$version" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionRecovery-CSharp-Port
+          path: ${{ runner.temp }}/port/*.zip*
+
+      - name: Open the Studio and capture what it shows
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $shots = "$env:RUNNER_TEMP\shots"
+          New-Item -ItemType Directory -Path $shots -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $exe = "$env:RUNNER_TEMP\studio\SessionRecovery.Preview.exe"
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 25
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$shots\studio-window.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose(); $bitmap.Dispose()
+          $window = Get-Process -Id $process.Id -ErrorAction SilentlyContinue |
+            Select-Object Id, ProcessName, MainWindowTitle, Responding
+          $window | Format-List | Out-String | Write-Output
+          if (-not $process.HasExited) { $process.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 5 }
+          if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          "window=$($window.MainWindowTitle)" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-windows-screens
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

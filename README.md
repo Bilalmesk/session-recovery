@@ -17,6 +17,9 @@
 
 ---
 
+> [!NOTE]
+> The badges and the sections below describe **4.0.1**, the PowerShell product in `src/`. The newest release is **Session Recovery Studio 5.0.0**, the native .NET 10 app in [`native/`](native/README.md): one per-user `Setup.exe` that installs the Studio, the tray and background protection, in nine languages. Where the two differ, the native app is the one to install. Its winget entry follows its next release; until then winget still installs 4.0.1.
+
 Session Recovery snapshots your desktop every few minutes and offers to restore it after an unexpected shutdown. It ships with a native **Studio** app, needs no extra modules or browser extension, and sends no telemetry.
 
 ```powershell

@@ -101,9 +101,17 @@ public sealed partial class StudioCapture
             foreach (var issue in report.Findings) Line("• "+issue);
             Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
-            bool quarantine=false;
+            bool quarantine=false, importLegacy=false;
             var cleanup=new Button { Content=L("Review quarantine…","مراجعة العزل…") };
             if (report.Unreadable+report.Partials>0) panel.Children.Add(cleanup);
+            var legacyHome=LegacyImport.DiscoverHome();
+            if (legacyHome is not null)
+            {
+                var import=new Button { Content=L("Import Session Recovery 4.x snapshots…","استيراد لقطات الإصدار 4.x…") };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(import,"DesktopImportLegacy");
+                import.Click+=(_,_)=>{importLegacy=true;EndPage();};
+                panel.Children.Add(import);
+            }
             var newest = _allRows.FirstOrDefault(row=>row.CanRestore);
             if (newest?.Digest is { } digest)
             {
@@ -190,6 +198,18 @@ public sealed partial class StudioCapture
                 {
                     var count=await Task.Run(()=>store.QuarantineUnavailable(_windowToken),_windowToken);
                     await RefreshHistoryAsync($"Quarantined {count} files.");
+                }
+            }
+            else if (importLegacy && legacyHome is not null)
+            {
+                var confirm=new ContentDialog {Title=L("Import Session Recovery 4.x snapshots?","استيراد لقطات الإصدار 4.x؟"),XamlRoot=root,
+                    Content=ReportText(L("Copy the readable snapshots from Session Recovery 4.x into this profile. Apps, folders and browser tabs keep their original capture times, and imported captures are labelled as imported. The 4.x folder is only read: nothing in it is renamed, rewritten or deleted, and a second import copies nothing.",
+                        "انسخ اللقطات المقروءة من الإصدار 4.x إلى هذا الملف الشخصي. يُقرأ مجلد 4.x فقط ولا يُعدّل أو يُحذف منه شيء، والاستيراد مرة أخرى لا ينسخ شيئًا.")),
+                    PrimaryButtonText=L("Import","استيراد"),CloseButtonText=L("Cancel","إلغاء"),DefaultButton=ContentDialogButton.Close};
+                if (await confirm.ShowAsync()==ContentDialogResult.Primary && MayReviewDesktopReport)
+                {
+                    var imported=await Task.Run(()=>LegacyImport.ImportAsync(store,LegacyImport.SnapshotsUnder(legacyHome),null,_windowToken),_windowToken);
+                    await RefreshHistoryAsync(imported.Summary);
                 }
             }
             else if (undo != null && _allRows.FirstOrDefault(r=>RowKey(r)==undo) is {Digest:{ } hash} row)

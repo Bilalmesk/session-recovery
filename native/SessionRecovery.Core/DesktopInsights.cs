@@ -120,38 +120,26 @@ public sealed partial class LocalCaptureStore
         var records = List(token);
         var outcomes = Outcomes();
         var events = RecoveryEvent.Recent();
-        var apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long size = 0;
+        var stored = new List<(IReadOnlyList<LocalCaptureTarget> Targets, long Bytes)>();
         int failed = 0;
         foreach (var row in records)
         {
             token.ThrowIfCancellationRequested();
             if (row.SourceSha256 == null || Read(row.Id,row.SourceSha256) is not { } capture) { failed++; continue; }
-            size += new FileInfo(Path.Combine(root,Name(row.Id))).Length;
-            foreach (var item in capture.Targets)
-            {
-                if (item.Kind == LocalCaptureTargetKind.Application) apps.Add(item.Path);
-                if (item.Context is { Browser: > 0 } data)
-                    foreach (var line in data.Lines) sites.Add(new Uri(line.Split('\t')[1]).IdnHost);
-            }
+            stored.Add((capture.Targets, new FileInfo(Path.Combine(root,Name(row.Id))).Length));
         }
+        var counted = Insights.Count(stored, prefs.Items.Values);
+        long size = counted.Bytes;
         var newest = records.FirstOrDefault(row => row.SourceSha256 != null)?.CapturedAt;
-        var findings = new List<string>();
-        int score = 100;
-        void Deduct(int points,string info) { score -= points; findings.Add(info); }
-        if (!newest.HasValue) Deduct(80,"No readable capture. Save one now.");
-        else if (DateTimeOffset.UtcNow - newest.Value > TimeSpan.FromMinutes(45)) Deduct(25,"Stale capture. Save the current workspace.");
-        if (failed > 0) Deduct(35,"Unreadable captures. Use a verified earlier entry.");
-        if (!prefs.Protection.Enabled) Deduct(15,"Workspace protection off. Enable it in Protection.");
-        if (prefs.Protection.Paused(DateTimeOffset.UtcNow)) Deduct(20,"Protection paused. Resume to record.");
-        if (records.Count >= MaxCaptures-ManualCaptureReserve) Deduct(20,"Automatic history full. Review retention.");
-        if (new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace < 200L*1024*1024) Deduct(25,"Low disk space.");
-        if (outcomes.FirstOrDefault() is { } last && (last.Status != ApprovedRestoreStatus.RequestsRecorded ||
-            last.Visible is int seen && seen < last.Applications)) Deduct(15,"Last restore incomplete. Review the result.");
+        var last = outcomes.FirstOrDefault();
+        var scored = RecoveryScore.Evaluate(new(DateTimeOffset.UtcNow, newest, failed, prefs.Protection.Enabled,
+            prefs.Protection.Paused(DateTimeOffset.UtcNow), records.Count, MaxCaptures - ManualCaptureReserve,
+            new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace,
+            last is not null && (last.Status != ApprovedRestoreStatus.RequestsRecorded ||
+                last.Visible is int seen && seen < last.Applications)));
         var crash = events?.FirstOrDefault(row=>row.Code is 41 or 6008 or 1001);
         var before = crash == null ? null : RecoveryEvent.LastLocalBefore(records,crash.Time)?.CapturedAt;
-        return new(Math.Max(0,score),findings.ToArray(),apps.Count,sites.Count,prefs.Items.Values.Count(i=>i.Note.Length!=0),
+        return new(scored.Score,scored.Findings,counted.Apps,counted.Sites,counted.Notes,
             size,failed,Directory.Exists(root) ? Directory.EnumerateFiles(root,"*.part").Count() : 0,outcomes,events,before);
     }
 }

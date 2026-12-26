@@ -10,7 +10,7 @@ public sealed partial class StudioCapture
 {
     private DesktopTray? _tray;
     private Button? _protection, _hide, _undo;
-    private StackPanel? _utilities;
+    private WrapRow? _utilities;
     private static readonly int[] Intervals = [1,3,5,10,15,30,60,120,240];
     private static NumberBox CountField(string title,int current,int maximum)=>new()
     {
@@ -33,10 +33,10 @@ public sealed partial class StudioCapture
 
     private void ConfigureProtection(StackPanel actions, Button support)
     {
-        _utilities = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        actions.Children.Insert(1, new ScrollViewer { Content=_utilities,
-            HorizontalScrollMode=ScrollMode.Enabled, VerticalScrollMode=ScrollMode.Disabled,
-            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto, VerticalScrollBarVisibility=ScrollBarVisibility.Disabled });
+        // The row wraps rather than scrolling: a hidden scroll edge made the last
+        // action look like the end of the list when it was only out of room.
+        _utilities = new WrapRow { HorizontalSpacing = 6, VerticalSpacing = 6 };
+        actions.Children.Insert(1, _utilities);
         _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
         Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);

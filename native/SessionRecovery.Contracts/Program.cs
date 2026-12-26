@@ -236,6 +236,14 @@ try
     BrowserTabReviewContracts.Run(Check);
     BrowserOwnedPublisherContracts.Run(root, Check);
     await ApprovedRestoreContracts.RunAsync(root, Check);
+    await LegacyImportContracts.RunAsync(root, Check);
+    DesktopSurfaceContracts.Run(Check);
+    RecoveryScoreContracts.Run(Check);
+    RecoveryEventContracts.Run(Check);
+    PrivacySuggestContracts.Run(Check);
+    InsightsContracts.Run(Check);
+    UpdateContracts.Run(Check);
+    WindowsSurfaceContracts.Run(Check);
     WindowsRestoreLab.VerifyFixtureCodec(Check);
     Console.WriteLine($"PASS: {checks} assertions.");
 }

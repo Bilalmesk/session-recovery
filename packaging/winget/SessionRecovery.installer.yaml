@@ -1,5 +1,9 @@
 ﻿# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 # Winget manifest for Session Recovery.
+# Still 4.0.1, the PowerShell MSI: it is the newest version published to winget.
+# Session Recovery Studio 5.x ships one per-user Setup.exe (Inno Setup); its manifest
+# replaces this one after a 5.x release exists, so the version here stays in step with
+# the released asset until then.
 # Submit new versions as a PR to microsoft/winget-pkgs using:
 #   wingetcreate submit --token <GH_TOKEN> --urls <msi-url>,<sha256-url> --version 4.0.1
 # The files below are the fully written-out equivalent manifest.

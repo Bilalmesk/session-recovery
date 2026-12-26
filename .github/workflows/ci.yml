@@ -124,14 +124,74 @@ jobs:
             Write-Host "$hash  $($_.Name)"
           }
 
-      - name: Upload MSI artifact
+      - name: Build the portable zip from the same payload
+        shell: powershell
+        run: |
+          # The zip carries the binaries this job just packaged, so testing it
+          # proves the packaged app on a machine where MSI installation is
+          # forbidden by policy.
+          $refVersion = $env:GITHUB_REF_NAME -replace '^v',''
+          $zipVersion = '4.0.1'
+          # $LASTEXITCODE belongs to the last native command, not to a PowerShell
+          # script call, so the zip itself is what this step checks.
+          try {
+            if ($refVersion -match '^\d+\.\d+\.\d+(\.\d+)?$') {
+              & .\installer\Build-Portable.ps1 -Version $refVersion
+              $zipVersion = $refVersion
+            } else {
+              & .\installer\Build-Portable.ps1
+            }
+          } catch {
+            Write-Host $_
+            exit 1
+          }
+          $zip = Join-Path 'dist' "SessionRecovery-$zipVersion-portable.zip"
+          if (-not (Test-Path -LiteralPath $zip)) { throw "The portable zip was not built: $zip" }
+          if (-not (Test-Path -LiteralPath "$zip.sha256")) { throw "The portable zip has no checksum: $zip.sha256" }
+
+      - name: Upload MSI and portable artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SessionRecovery-msi
           path: |
             dist/SessionRecovery-*.msi
             dist/SessionRecovery-*.msi.sha256
+            dist/SessionRecovery-*-portable.zip
+            dist/SessionRecovery-*-portable.zip.sha256
           if-no-files-found: error
+
+  portable-smoke:
+    name: Portable zip runs without installing
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the portable artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SessionRecovery-msi
+          path: dist
+
+      - name: Run the portable check
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = Get-ChildItem dist\SessionRecovery-*-portable.zip | Select-Object -First 1
+          if (-not $zip) { throw 'No portable zip artifact was downloaded.' }
+          # The same script runs on a desktop: installer\Test-Portable.ps1 -Zip <zip>
+          $log = ./installer/Test-Portable.ps1 -Zip $zip.FullName 2>&1 | Tee-Object -Variable output
+          $output | Where-Object { $_ -like 'PASS*' } | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          $output | Set-Content -Path "$env:RUNNER_TEMP\portable.txt"
+
+      - name: Upload the portable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-smoke
+          path: ${{ runner.temp }}/portable.txt
+          if-no-files-found: warn
 
   ui-audit:
     name: UI layout audit (9 languages)
