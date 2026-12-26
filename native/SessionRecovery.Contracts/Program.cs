@@ -232,6 +232,7 @@ try
     CaptureDataProfileContracts.Run(root, Check);
     DesktopPreferencesContracts.Run(root, Check);
     CaptureStorageContracts.Run(root, Check);
+    StartupRecoveryOfferContracts.Run(root, Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     BrowserTabReviewContracts.Run(Check);
