@@ -55,6 +55,35 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("new RestoreRequestJournal(paths.RestoreRequests)", approved)
 
 
+    def test_mixed_drill_uses_narrow_hosted_scope_and_independent_evidence(self):
+        supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
+        worker = text(NATIVE / "installer", "DesktopLabWorker.ps1")
+        workflow = text(NATIVE.parent / ".github" / "workflows", "desktop-lab.yml")
+        harness = NATIVE / "SessionRecovery.Preview.Smoke"
+        self.assertIn("github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59", workflow)
+        self.assertIn("$env:GITHUB_REF -ceq 'refs/pull/59/merge'", supervisor)
+        self.assertIn("if(($scenario -ceq 'StudioDrill') -ne $drill)", supervisor)
+        fixture = text(harness, "HostedFinishSmoke.Drill.cs")
+        self.assertIn("$targets=@('StudioDrill')", workflow)
+        self.assertIn("$fixtureStarts.Count -ne 3", supervisor)
+        self.assertIn("$startedFixture.ParentProcessID -ne $harnessPids[0]", supervisor)
+        self.assertIn("if($fixturePids.Count -ne 0 -or $names.Count -ne 0)", supervisor)
+        self.assertIn("MixedDrillParity(app,Find,Click)", text(harness, "HostedFinishSmoke.Review.cs"))
+        self.assertIn("$env:SR_LAB_DRILL='1'", worker)
+        self.assertIn("RequireDesktopLab();", fixture)
+        self.assertIn("fixture.SessionId==app.SessionId", fixture)
+        self.assertIn("Digest(path)==exact", fixture)
+        self.assertIn("capture.Targets.Select(t=>t.Path).ToHashSet", fixture)
+        self.assertIn("Local checks passed: 1/3.", fixture)
+        self.assertIn("Blocked by restore path rules: 1. Not verified locally: 1.", fixture)
+        self.assertIn("Newest readable capture · local checks passed 1/3", fixture)
+        self.assertIn("Current.ToggleState==ToggleState.Off", fixture)
+        self.assertNotIn('click("LocalRestoreOpen")', fixture)
+        self.assertIn("Digest(record)==before", fixture)
+        for mark in ["DrillCounts", "DrillDiagnostics", "DrillUntouched", "DrillConsent"]:
+            self.assertIn(f"W02 {mark} 1", fixture)
+            self.assertIn(f"W02 {mark} 1", supervisor)
+
     def test_isolated_parity_scenarios_require_independent_launches_and_evidence(self):
         supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
         self.assertIn("if($scenario -cin @('StudioLayout','StudioThumbnails'))", supervisor)

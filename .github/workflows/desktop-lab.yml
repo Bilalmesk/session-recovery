@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence')
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence' || (github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59))
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -77,6 +77,7 @@ jobs:
           python-version: '3.13.11'
           architecture: x64
       - name: Publish isolated browser test harness for the standard account
+        if: github.head_ref != 'dot/no-launch-drill-policy'
         shell: pwsh
         run: |
           $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
@@ -93,8 +94,15 @@ jobs:
           if ((Get-FileHash $archive).Hash -ine '2de16e60f531ef9179bb465809e444cfc97047dd220ec19767303233d607d4d0') { throw 'Brave archive mismatch' }
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
+      - name: Prepare only the disposable target selector for the no-launch drill
+        if: github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59
+        shell: pwsh
+        run: |
+          $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
+          if(Test-Path -LiteralPath $destination) { throw 'Unexpected fixture directory' }
+          New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
       - name: Verify publisher desktop binaries for installed restore
-        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence'
+        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence' && github.head_ref != 'dot/no-launch-drill-policy'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -125,6 +133,7 @@ jobs:
           $targets=@('PublisherApps','Chrome','Brave','Chromium')
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') { $targets=@('Chromium','StudioLayout') }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-thumbnail-evidence') { $targets=@('Chromium','StudioLayout','StudioThumbnails') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/no-launch-drill-policy') { $targets=@('StudioDrill') }
           foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
@@ -133,6 +142,10 @@ jobs:
           # A bounded, copyable report about the synthetic job only. No harness or user text.
           if ($receipt.OutputAssemblyVersion -notmatch '^\d+(\.\d+){2,3}$' -or
               $receipt.SetupSha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Unexpected receipt metadata." }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/no-launch-drill-policy') {
+            'Standard-user installed Studio: local 1/3, policy blocked 1, unverified 1; exact three owned fixture prep starts only; no drill/restore launches, requests or outcome; unchanged capture and unchecked restore consent. No browser or Windows-client test; validation only, no installer retained.' >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') {
             'Verified in separate disposable accounts: normal and fitted maximized fixture geometry, maximize state and Studio result; exact installed Setup.' >> $env:GITHUB_STEP_SUMMARY
             'Not verified: actual virtual-desktop assignment on a Windows client, Windows 10, owner recovery.' >> $env:GITHUB_STEP_SUMMARY

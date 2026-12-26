@@ -5,7 +5,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Automation;
 
-if (args.Length == 0 && Path.GetFileName(Environment.ProcessPath) is "SRDesktopFixture.exe" or "SRUndoFixture.exe")
+if (args.Length == 0 && Path.GetFileName(Environment.ProcessPath) is "SRDesktopFixture.exe" or "SRUndoFixture.exe" or "SRDrillBlocked;Fixture.exe")
 {
     HostedFinishSmoke.RunDesktopFixture();
     return;

@@ -167,20 +167,24 @@ public sealed partial class LocalCaptureService
         return Task.Run(() =>
         {
             using var held = checkpointLease.TryAcquire(token) ?? throw new LocalCaptureBusyException();
-            if (!AllowedByCurrentRules(selected) || !StillAvailable(selected, verify, token))
+            if (!AllowedByCurrentRules(selected, out bool omitDesktopIds) || !StillAvailable(selected, verify, token))
                 throw new IOException("A reviewed target is no longer a supported local location.");
-            var saved=store.Save(selected, DateTimeOffset.UtcNow, token);
+            var saved=store.Save(selected, DateTimeOffset.UtcNow, token, omitDesktopIds);
             if(!store.IsDesktopTest) return saved;
             return store.Read(saved.Id,saved.SourceSha256) ?? throw new IOException("Capture read-back failed.");
         }, token);
     }
 
     // Manual and scheduled callers hold the same cross-process lease as preference writes.
-    internal bool AllowedByCurrentRules(LocalCaptureTarget[] selected)
+    internal bool AllowedByCurrentRules(LocalCaptureTarget[] selected) => AllowedByCurrentRules(selected, out _);
+
+    private bool AllowedByCurrentRules(LocalCaptureTarget[] selected, out bool omitDesktopIds)
     {
+        omitDesktopIds = true;
         try
         {
             var rules = preferences?.Invoke();
+            omitDesktopIds = rules?.Protection.VirtualDesktops != true;
             return rules is null || !selected.Any(t => rules.Excludes(t) || t.Context?.Allowed(rules,t.Path) == false || t.Context is {Browser:2,Resources.Length:0});
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
