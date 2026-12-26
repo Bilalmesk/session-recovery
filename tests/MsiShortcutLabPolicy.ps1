@@ -64,7 +64,10 @@ function ConvertFrom-SRShortcutLabStages {
     # not arbitrary worker output, exception text, paths or workflow commands.
     $expected=@('standard desktop','installed metadata','client cancel','cancel preserved',
         'client confirm','confirm permitted','retained cleanup','complete')
-    $failAt=@{'worker-scope'=@(0);'worker-profile'=@(0);'fixture-initialization'=@(1);
+    $failAt=@{'worker-scope'=@(0);'worker-profile'=@(0);
+        'fixture-digest'=@(1);'fixture-database'=@(1);'fixture-product-code'=@(1);
+        'fixture-product-name'=@(1);'fixture-product-state'=@(1);'fixture-folders'=@(1);
+        'fixture-locality'=@(1);'fixture-existing-path'=@(1);'fixture-startup'=@(1);'fixture-registry'=@(1);
         'install-exact-msi'=@(1);'seed-retained-fixture'=@(2);
         'explicit-cancellation'=@(2,3);'explicit-uninstall'=@(4,5,6,7)}
     $receipt=[pscustomobject]@{Success=$false;Completed=0;CancelPid=0;ConfirmPid=0;Failure=$null}

@@ -213,18 +213,25 @@ try {
     Require ($self.Medium -and $self.Sid -ceq $ExpectedSid -and $self.Session -gt 0) 'Expected medium standard-user desktop.'
     Stage 'standard desktop'
 
-    $step='fixture-initialization'
+    # Only finite phase names leave the worker; no exception text, paths or raw MSI values.
+    $step='fixture-digest'
     $msi=Join-Path $PSScriptRoot 'fixture.msi'
     Require ($MsiPath -ceq 'fixture.msi' -and (Digest $msi) -ieq $ExpectedDigest) 'Worker MSI digest mismatch.'
+    $step='fixture-database'
     $installer=New-Object -ComObject WindowsInstaller.Installer
     $database=$installer.OpenDatabase($msi,0)
     function Property([string]$Name) {
         $view=$database.OpenView("SELECT Value FROM Property WHERE Property='$Name'")
         try { $null=$view.Execute(); [string]$view.Fetch().StringData(1) } finally { $null=$view.Close() }
     }
+    $step='fixture-product-code'
     $code=Property 'ProductCode'
-    Require ($code -cmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$' -and
-        (Property 'ProductName') -ceq 'Session Recovery' -and [MsiShortcutLabNative]::ProductState($code) -eq -1) 'Unexpected installed or unrelated product.'
+    Require ($code -cmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$') 'Unexpected product code.'
+    $step='fixture-product-name'
+    Require ((Property 'ProductName') -ceq 'Session Recovery') 'Unexpected product name.'
+    $step='fixture-product-state'
+    Require ([MsiShortcutLabNative]::ProductState($code) -eq -1) 'Unexpected product state.'
+    $step='fixture-folders'
     $data=Join-Path $local 'SessionRecovery'
     $app=if($Scenario -ceq 'Default'){Join-Path $data 'app'}else{Join-Path $local 'SR Custom Folder\app'}
     $programs=[Environment]::GetFolderPath('Programs','Create')
@@ -238,8 +245,15 @@ try {
     $startLinks=@('Session Recovery - Background.lnk','Session Recovery - Restore Prompt.lnk') | ForEach-Object { Join-Path $startup $_ }
     $desktopLink=Join-Path $desktop 'Session Recovery.lnk'
     $arp="Software\Microsoft\Windows\CurrentVersion\Uninstall\$code"
-    foreach($path in $data,(Split-Path -Parent $app),(Split-Path -Parent $link),$desktopLink){RequireLocalPath $path;Require (!(ExistsStrict $path)) 'Previous data or installation exists.'}
+    foreach($path in $data,(Split-Path -Parent $app),(Split-Path -Parent $link),$desktopLink){
+        $step='fixture-locality'
+        RequireLocalPath $path
+        $step='fixture-existing-path'
+        Require (!(ExistsStrict $path)) 'Previous data or installation exists.'
+    }
+    $step='fixture-startup'
     foreach($path in $startLinks){Require (!(ExistsStrict $path)) 'Existing startup registration.'}
+    $step='fixture-registry'
     Require (!(UserRegExists 'Software\SessionRecovery') -and !(UserRegExists $arp)) 'Existing installation registration.'
 
     $step='install-exact-msi'

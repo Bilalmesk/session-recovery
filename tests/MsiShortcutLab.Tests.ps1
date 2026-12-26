@@ -193,10 +193,41 @@ Describe 'Bounded worker receipt schema' {
         $receipt.ConfirmPid | Should -Be 456
         $receipt.Completed | Should -Be 8
     }
-    It 'validates one recognized failure with the correct prefix' {
-        $receipt=ConvertFrom-SRShortcutLabStages (('standard desktop','FAIL fixture-initialization' -join "`n")+"`n")
+    It 'reports only <Code> at its pre-install guard, after one verified stage' -TestCases @(
+        @{Code='fixture-digest';Guard='(Digest $msi)'},
+        @{Code='fixture-database';Guard='$installer.OpenDatabase($msi,0)'},
+        @{Code='fixture-product-code';Guard='$code=Property'},
+        @{Code='fixture-product-name';Guard="(Property 'ProductName')"},
+        @{Code='fixture-product-state';Guard='[MsiShortcutLabNative]::ProductState($code)'},
+        @{Code='fixture-folders';Guard="[Environment]::GetFolderPath('Programs','Create')"},
+        @{Code='fixture-locality';Guard='RequireLocalPath $path'},
+        @{Code='fixture-existing-path';Guard='!(ExistsStrict $path)'},
+        @{Code='fixture-startup';Guard='foreach($path in $startLinks)'},
+        @{Code='fixture-registry';Guard="!(UserRegExists 'Software\SessionRecovery')"}
+    ) {
+        param($Code,$Guard)
+        # Exercise the parser actually used by the supervisor, not a copy of its map.
+        $receipt=ConvertFrom-SRShortcutLabStages ("standard desktop`nFAIL $Code`n")
         $receipt.Success | Should -BeFalse
-        $receipt.Failure | Should -Be 'fixture-initialization'
+        $receipt.Completed | Should -Be 1
+        $receipt.Failure | Should -BeExactly $Code
+        { ConvertFrom-SRShortcutLabStages "FAIL $Code`n" } | Should -Throw '*invalid worker receipt*'
+        { ConvertFrom-SRShortcutLabStages "standard desktop`ninstalled metadata`nFAIL $Code`n" } | Should -Throw '*invalid worker receipt*'
+        # Both the worker and parser must agree about what was being attempted.
+        $source=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Invoke-MsiShortcutLab.ps1')
+        $start=$source.IndexOf("Stage 'standard desktop'",[StringComparison]::Ordinal)
+        $start | Should -BeGreaterThan -1
+        $index=$source.IndexOf($Guard,$start,[StringComparison]::Ordinal)
+        $index | Should -BeGreaterThan $start
+        $markers=[regex]::Matches($source.Substring($start,$index-$start),'\$step=''([a-z-]+)''')
+        $markers.Count | Should -BeGreaterThan 0
+        $markers[$markers.Count-1].Groups[1].Value | Should -BeExactly $Code
+    }
+    It 'rejects obsolete, unknown, raw and nonterminal fixture failures' {
+        foreach($code in 'fixture-initialization','fixture-unknown','FIXTURE-DIGEST','fixture-digest C:\private','fixture-digest ::error::text') {
+            { ConvertFrom-SRShortcutLabStages "standard desktop`nFAIL $code`n" } | Should -Throw '*invalid worker receipt*'
+        }
+        { ConvertFrom-SRShortcutLabStages "standard desktop`nFAIL fixture-digest`ncomplete`n" } | Should -Throw '*invalid worker receipt*'
     }
     It 'rejects a failure code at the wrong phase' {
         { ConvertFrom-SRShortcutLabStages "standard desktop`nFAIL worker-scope`n" } | Should -Throw '*invalid worker receipt*'
