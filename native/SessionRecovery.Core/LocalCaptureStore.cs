@@ -269,8 +269,8 @@ public sealed partial class LocalCaptureStore
     }
 
     internal LocalCaptureSnapshot Save(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
-        CancellationToken token = default) =>
-        SaveCore(targets, now, WriterIntent.Manual, token) ??
+        CancellationToken token = default, bool omitDesktopIds = false) =>
+        SaveCore(targets, now, WriterIntent.Manual, token, omitDesktopIds: omitDesktopIds) ??
         throw new IOException("The preview's saved capture limit was reached.");
 
     // Only the capacity decision returns CapacityReached. In particular a busy
@@ -294,7 +294,8 @@ public sealed partial class LocalCaptureStore
     }
 
     private LocalCaptureSnapshot? SaveCore(IReadOnlyList<LocalCaptureTarget> targets, DateTimeOffset now,
-        WriterIntent intent, CancellationToken token, bool imported = false, DesktopEnvironment? original = null)
+        WriterIntent intent, CancellationToken token, bool imported = false, DesktopEnvironment? original = null,
+        bool omitDesktopIds = false)
     {
         token.ThrowIfCancellationRequested();
         if (targets.Count is <= 0 or > MaxTargets) throw new ArgumentException("Select items from this capture.");
@@ -303,9 +304,15 @@ public sealed partial class LocalCaptureStore
         var scope = intent == WriterIntent.Manual ? manualScope :
             intent == WriterIntent.DesktopPeriodic && IsDesktopTest ? DesktopPeriodicScope : automaticScope ??
             throw new NotSupportedException("Automatic capture is not available in this data profile.");
+        var previews = IsDesktopTest && intent == WriterIntent.Manual && !imported ? WindowThumbnail.Selected(items) : null;
+        // Never modify the reviewed draft or an earlier snapshot. Thumbnail sources are keyed
+        // to its original target objects; only the copy about to be persisted loses a revoked ID.
+        if (omitDesktopIds)
+            for (int i = 0; i < items.Length; i++)
+                if (items[i].Context is { Position: { Desktop: not null } box } context)
+                    items[i] = items[i] with { Context = context with { Position = box with { Desktop = null } } };
         var record = new Record(scope, Guid.NewGuid(), now.ToUniversalTime(), items, imported,
-            imported ? original : IsDesktopTest ? DesktopEnvironment.Current() : null,
-            IsDesktopTest && intent==WriterIntent.Manual && !imported ? WindowThumbnail.Selected(items) : null);
+            imported ? original : IsDesktopTest ? DesktopEnvironment.Current() : null, previews);
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(record, Json);
         byte[] frame;
         try { frame = SealRecord(clear); }
