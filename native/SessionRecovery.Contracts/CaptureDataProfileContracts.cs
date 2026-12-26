@@ -217,6 +217,29 @@ internal static class CaptureDataProfileContracts
             "protected app context round trips with the exact source");
         check(WorkspaceFiles.XmlEntries("<NotepadPlus><File filename=\"fixture.txt\" /></NotepadPlus>"u8.ToArray(),true).Single() == "fixture.txt",
             "Notepad++ state projects references without opening documents");
+        // Seven ordinary, unique Windows paths leave less than one leaf of argument space.
+        var deep = @"C:\" + string.Join('\\', Enumerable.Repeat(new string('d', 240), 4));
+        var prefix = Enumerable.Range(0, 7).Select(i => deep + @"\file" + i + ".txt").ToArray();
+        int remaining = 7000 - prefix.Sum(path => path.Length + 3);
+        string LeafOfCost(int cost) => @"C:\" + new string('x', cost - 10) + ".txt";
+        var exact = LeafOfCost(remaining);
+        var over = LeafOfCost(remaining + 1);
+        var longer = LeafOfCost(remaining + 8);
+        string shortTail = @"C:\tail.txt";
+        check(prefix.Concat([exact, over, longer, shortTail]).All(path=>WorkspaceFiles.Format("notepad++.exe",path)),
+            "budget fixtures are valid, ordinary editor document paths");
+        check(WorkspaceFiles.PackLocalResources(prefix.Append(exact)).Split('\n').SequenceEqual(prefix.Append(exact)),
+            "a document that exactly fits the quoted argument budget is retained");
+        check(WorkspaceFiles.PackLocalResources(prefix.Append(over)).Split('\n').SequenceEqual(prefix),
+            "a document one character over the complete quoted budget is omitted");
+        var packed = WorkspaceFiles.PackLocalResources(prefix.Concat([longer, shortTail]));
+        check(packed.Split('\n').SequenceEqual(prefix.Append(shortTail)),
+            "an oversized middle document does not hide later shorter documents");
+        var editor = new LocalCaptureTarget(LocalCaptureTargetKind.Application,@"C:\Fixture\notepad++.exe")
+            { Context = new AppContextData(null,false,0,packed,0) };
+        var savedEditor = testStore.Save([editor], now);
+        check(testStore.Read(savedEditor.Id,savedEditor.SourceSha256)?.Targets.Single() == editor,
+            "packed editor document context survives the existing capture/read validation");
         bool dtdRefused = false;
         try { _ = WorkspaceFiles.XmlEntries("<!DOCTYPE a [<!ELEMENT a ANY>]><a/>"u8.ToArray(),true); }
         catch (System.Xml.XmlException) { dtdRefused = true; }
