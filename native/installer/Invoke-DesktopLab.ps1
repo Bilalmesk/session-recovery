@@ -2,17 +2,19 @@
 param([string]$Installer,[string]$Digest,[string]$Inventory,[string]$InventoryHash)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+$previewDeparture = $env:GITHUB_HEAD_REF -ceq 'dot/preview-preference-departure' -and $env:GITHUB_REF -ceq 'refs/pull/68/merge'
 $storage = $env:GITHUB_HEAD_REF -ceq 'dot/verified-capture-storage-evidence' -and $env:GITHUB_REF -ceq 'refs/pull/67/merge'
 $undo = $env:GITHUB_HEAD_REF -ceq 'dot/undo-receipt-binding' -and $env:GITHUB_REF -ceq 'refs/pull/66/merge'
 $drill = $env:GITHUB_HEAD_REF -ceq 'dot/no-launch-drill-policy' -and $env:GITHUB_REF -ceq 'refs/pull/59/merge'
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:GITHUB_EVENT_NAME -cne 'pull_request' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or
     $env:GITHUB_JOB -cne 'desktop-lab' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
-    (!$drill -and !$undo -and !$storage -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
+    (!$drill -and !$undo -and !$storage -and !$previewDeparture -and $env:GITHUB_HEAD_REF -cnotin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence')) -or $env:GITHUB_BASE_REF -cne 'main' -or
     $env:GITHUB_WORKFLOW_REF -ine "Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF" -or
     $env:GITHUB_SHA -cne (git rev-parse HEAD)) { throw 'Requires the exact hosted lab job.' }
 if ($Digest -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $Installer).Hash -ine $Digest) { throw 'Installer changed.' }
 $scenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+if(($scenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) -ne $previewDeparture) { throw 'Wrong preview departure scenario.' }
 if(($scenario -ceq 'StudioCaptureStorage') -ne $storage) { throw 'Wrong capture storage scenario.' }
 if(($scenario -ceq 'StudioUndoReceipt') -ne $undo) { throw 'Wrong undo receipt scenario.' }
 if(($scenario -ceq 'StudioDrill') -ne $drill) { throw 'Wrong drill scenario.' }
@@ -40,12 +42,15 @@ icacls $results /grant "$($name):(OI)(CI)M" | Out-Null
 $credential = [PSCredential]::new("$env:COMPUTERNAME\$name",$password)
 $observer = 'DesktopTestStart'
 $fixtureObserver = 'FixtureStart'
+$previewObserver = 'PreviewProtectionStart'
 $fixtureQuery="SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SRDesktopFixture.exe'"
 if($storage) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($undo) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe'" }
 if($drill) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
+if($previewDeparture) { $fixtureQuery += " OR ProcessName='SRUndoFixture.exe' OR ProcessName='SRDrillBlocked;Fixture.exe'" }
 Register-CimIndicationEvent -Query $fixtureQuery -SourceIdentifier $fixtureObserver | Out-Null
 Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.DesktopTest.exe'" -SourceIdentifier $observer | Out-Null
+if($previewDeparture){Register-CimIndicationEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE ProcessName='SessionRecovery.Protection.exe'" -SourceIdentifier $previewObserver | Out-Null}
 try {
     $worker = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -Credential $credential -LoadUserProfile -WorkingDirectory $root -PassThru -ArgumentList @(
         '-NoLogo','-NoProfile','-NonInteractive','-File','DesktopLabWorker.ps1',$Digest,$InventoryHash)
@@ -60,6 +65,31 @@ try {
     # The drill branch still requires the same complete lifecycle before success.
     if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }
     if($scenario -cne (Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()) { throw 'Changed scenario.' }
+    if($scenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) {
+        if(!$previewDeparture){throw 'Wrong preview departure proof scope.'}
+        $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
+        $previewFixtures=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        $previewProtection=@(Get-Event -SourceIdentifier $previewObserver -ErrorAction SilentlyContinue)
+        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
+        if($studioStarts.Count -ne 1 -or $expectedIds.Count -ne 1 -or $previewFixtures.Count -ne 0 -or
+           $previewProtection.Count -ne 0){throw 'Unexpected independent preview departure process starts.'}
+        $studioTrace=$studioStarts[0].SourceEventArgs.NewEvent
+        if($expectedIds[0] -cnotmatch '^[1-9][0-9]*$' -or $studioTrace.ProcessID -ne [int]$expectedIds[0] -or
+           $studioTrace.ParentProcessID -ne $worker.Id){throw 'Unexpected preview departure Studio parent.'}
+        $language=if($scenario -ceq 'StudioPreviewDepartureEn'){1}else{2}
+        foreach($stage in "W02 PreviewLanguage $language",'W02 PreviewSeed 1','W02 PreviewKeep 1','W02 PreviewSave 1',
+            'W02 PreviewDiscard 1','W02 PreviewNoChange 1','W02 PreviewReverted 1','W02 PreviewBusy 1','W02 PreviewStale 1',
+            'W02 PreviewNoLaunch 1','W02 PreviewDisplay 1','W02 PreviewRetained 1'){
+            if(@($stages | Where-Object {$_ -ceq $stage}).Count -ne 1){throw 'Missing or ambiguous preview departure evidence.'}
+        }
+        if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        $orderedPreview=@($stages | Where-Object {$_ -cmatch '^W02 PreviewStep [0-9]+$'})
+        $expectedPreview=@(1..11 | ForEach-Object {"W02 PreviewStep $_"})
+        if(($orderedPreview -join '|') -cne ($expectedPreview -join '|')){throw 'Unexpected preview departure stage order.'}
+        Write-Host 'Desktop lab: W02 PreviewIndependentStartsMatched 1'
+        Write-Host "Verified installed preview departure for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
+        return
+    }
     if($scenario -ceq 'StudioCaptureStorage') {
         if(!$storage){throw 'Wrong capture storage proof scope.'}
         $studioStarts=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
@@ -221,4 +251,5 @@ try {
 } finally {
     Unregister-Event -SourceIdentifier $fixtureObserver
     Unregister-Event -SourceIdentifier $observer
+    if($previewDeparture){Unregister-Event -SourceIdentifier $previewObserver}
 }

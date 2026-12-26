@@ -1,10 +1,15 @@
 using System.Runtime.InteropServices;
+using System.Windows.Automation;
 
-// The ONLY injected key is Escape, addressed to the focused HWND of the
+// The ONLY injected keys are Escape and Space, addressed to the focused HWND of the
 // synthetic process we started. Never uses SendInput or foreground broadcast.
 internal static class OwnedPreviewKeyboard
 {
-    internal static void PostEscape(nint root, int processId)
+    internal static void PostEscape(nint root, int processId) => PostOwnedKey(root, processId, 0x1b, 0x01, null);
+    internal static void PostEscape(nint root, int processId, AutomationElement focused) => PostOwnedKey(root, processId, 0x1b, 0x01, focused);
+    internal static void PostSpace(nint root, int processId, AutomationElement focused) => PostOwnedKey(root, processId, 0x20, 0x39, focused);
+
+    private static void PostOwnedKey(nint root, int processId, nuint key, int scan, AutomationElement? expectedFocus)
     {
         uint thread = GetWindowThreadProcessId(root, out uint owner);
         if (root == 0 || thread == 0 || owner != (uint)processId)
@@ -13,13 +18,17 @@ internal static class OwnedPreviewKeyboard
         if (!GetGUIThreadInfo(thread, ref info) || info.Focus == 0 ||
             (info.Focus != root && !IsChild(root, info.Focus)) ||
             GetWindowThreadProcessId(info.Focus, out uint focusOwner) != thread || focusOwner != (uint)processId)
-            throw new InvalidOperationException("No owned, focused synthetic window for Escape.");
+            throw new InvalidOperationException("No owned, focused synthetic window for the test key.");
+
+        if (expectedFocus is not null && (!expectedFocus.Current.HasKeyboardFocus ||
+            expectedFocus.Current.ProcessId != processId || !expectedFocus.Equals(AutomationElement.FocusedElement)))
+            throw new InvalidOperationException("The exact synthetic control no longer owns keyboard focus.");
 
         const uint keyDown = 0x0100, keyUp = 0x0101;
-        const nuint escape = 0x1b;
-        if (!PostMessage(info.Focus, keyDown, escape, 0x00010001) ||
-            !PostMessage(info.Focus, keyUp, escape, unchecked((nint)0xc0010001)))
-            throw new InvalidOperationException("Could not enqueue Escape to the synthetic preview.");
+        int keyParameters = (scan << 16) | 1;
+        if (!PostMessage(info.Focus, keyDown, key, keyParameters) ||
+            !PostMessage(info.Focus, keyUp, key, unchecked((nint)((uint)keyParameters | 0xc0000000))))
+            throw new InvalidOperationException("Could not enqueue the test key to the synthetic preview.");
     }
 
     [StructLayout(LayoutKind.Sequential)]
