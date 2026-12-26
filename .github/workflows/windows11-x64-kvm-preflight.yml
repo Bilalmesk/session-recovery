@@ -1,0 +1,185 @@
+name: DO NOT MERGE - Windows 11 x64 host capability preflight
+# One disposable capability observation only. No guest, download, checkout or Windows test.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+    paths: ['.github/workflows/windows11-x64-kvm-preflight.yml']
+permissions: {}
+concurrency:
+  group: win11-x64-kvm-preflight-69
+  cancel-in-progress: false
+jobs:
+  kvm-preflight:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'opened' &&
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.number == 69 &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.head_ref == 'dot/windows11-x64-kvm-preflight' &&
+      github.event.pull_request.head.ref == github.head_ref &&
+      github.base_ref == 'main' &&
+      github.event.pull_request.base.ref == github.base_ref &&
+      github.ref == 'refs/pull/69/merge' &&
+      github.event.pull_request.base.sha == 'f4f32741b868a5c83a85b2b32e6ce0b5ce035f43' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read hosted runner capabilities without starting a guest
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I -B - <<'PY'
+          import fcntl
+          import json
+          import os
+          import re
+          import stat
+          import subprocess
+
+          REPO = 'Bilalmesk/session-recovery'
+          HEAD_REF = 'dot/windows11-x64-kvm-preflight'
+          BASE_SHA = 'f4f32741b868a5c83a85b2b32e6ce0b5ce035f43'
+          NUMBER = 69
+          GIB = 1024 ** 3
+          KVM_GET_API_VERSION = 0xAE00  # _IO(0xAE, 0x00); this is not KVM_CREATE_VM.
+
+          def require(ok, field):
+              if not ok:
+                  raise SystemExit('STOP: unexpected proof context: ' + field)
+
+          def guard(env, event, system, machine):
+              exact = {
+                  'GITHUB_ACTIONS': 'true',
+                  'GITHUB_EVENT_NAME': 'pull_request',
+                  'GITHUB_REPOSITORY': REPO,
+                  'GITHUB_REF': f'refs/pull/{NUMBER}/merge',
+                  'GITHUB_HEAD_REF': HEAD_REF,
+                  'GITHUB_BASE_REF': 'main',
+                  'GITHUB_RUN_ATTEMPT': '1',
+                  'GITHUB_JOB': 'kvm-preflight',
+                  'RUNNER_ENVIRONMENT': 'github-hosted',
+                  'RUNNER_OS': 'Linux',
+                  'RUNNER_ARCH': 'X64',
+              }
+              for field, expected in exact.items():
+                  require(env.get(field) == expected, field)
+              require(system == 'Linux', 'uname system')
+              require(machine == 'x86_64', 'uname architecture')
+              require(os.getuid() != 0, 'non-root real UID')
+              require(os.geteuid() != 0, 'non-root effective UID')
+              for field in ('GITHUB_SHA', 'EXPECTED_HEAD'):
+                  require(re.fullmatch(r'[0-9a-f]{40}', env.get(field, '')) is not None, field)
+              try:
+                  pr = event['pull_request']
+                  require(event['action'] == 'opened', 'event action')
+                  require(event['number'] == NUMBER and pr['number'] == NUMBER, 'PR number')
+                  require(event['repository']['full_name'] == REPO, 'event repository')
+                  require(pr['draft'] is True, 'draft')
+                  require(pr['head']['repo']['full_name'] == REPO, 'head repository')
+                  require(pr['head']['ref'] == HEAD_REF, 'head ref')
+                  require(pr['head']['sha'] == env['EXPECTED_HEAD'], 'head SHA')
+                  require(pr['base']['repo']['full_name'] == REPO, 'base repository')
+                  require(pr['base']['ref'] == 'main', 'base ref')
+                  require(pr['base']['sha'] == BASE_SHA, 'base SHA')
+              except (KeyError, TypeError):
+                  raise SystemExit('STOP: incomplete proof event')
+
+          def command(args):
+              return subprocess.check_output(args, text=True, env={'LC_ALL': 'C'}).strip()
+
+          def free_bytes(path):
+              # Use available bytes for the actual path, not nominal virtual disk size.
+              lines = command(['df', '-B1', '--output=avail', '--', path]).splitlines()
+              if len(lines) != 2 or lines[0].strip() != 'Avail' or not re.fullmatch(r'[0-9]+', lines[1].strip()):
+                  raise ValueError('invalid df output')
+              return int(lines[1])
+
+          def available_memory(data):
+              values = re.findall(r'^MemAvailable:[ \t]+([0-9]+)[ \t]+kB[ \t]*$', data, re.MULTILINE)
+              if len(values) != 1:
+                  raise ValueError('MemAvailable missing or invalid')
+              return int(values[0]) * 1024
+
+          def host_facts(env):
+              cpus = command(['nproc'])
+              if not re.fullmatch(r'[0-9]+', cpus):
+                  raise ValueError('invalid CPU count')
+              with open('/proc/meminfo', encoding='ascii') as fh:
+                  memory = available_memory(fh.read())
+              return {
+                  'logical_cpus': int(cpus),
+                  'mem_available_bytes': memory,
+                  'temp_free_bytes': free_bytes(env['RUNNER_TEMP']),
+                  'workspace_free_bytes': free_bytes(env['GITHUB_WORKSPACE']),
+              }
+
+          def probe_kvm():
+              result = {
+                  'kvm_character_device': False,
+                  'kvm_read_write': False,
+                  'kvm_api_version': None,
+                  'kvm_errno': None,
+              }
+              try:
+                  result['kvm_character_device'] = stat.S_ISCHR(os.stat('/dev/kvm').st_mode)
+                  if not result['kvm_character_device']:
+                      return result
+                  result['kvm_read_write'] = os.access('/dev/kvm', os.R_OK | os.W_OK)
+                  if not result['kvm_read_write']:
+                      return result
+                  fd = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+                  try:
+                      if not stat.S_ISCHR(os.fstat(fd).st_mode):
+                          result['kvm_character_device'] = False
+                          return result
+                      result['kvm_api_version'] = fcntl.ioctl(fd, KVM_GET_API_VERSION, 0)
+                  finally:
+                      os.close(fd)
+              except OSError as exc:
+                  result['kvm_errno'] = exc.errno
+              return result
+
+          def blockers(facts):
+              reasons = []
+              # These conservative host thresholds leave headroom around the future
+              # 64 GB+ guest disk, installation media and a 4 GB+ guest. No disk
+              # or memory is allocated here, and the thresholds don't certify a VM.
+              if facts['logical_cpus'] < 4:
+                  reasons.append('fewer than 4 available logical CPUs')
+              if facts['mem_available_bytes'] < 8 * GIB:
+                  reasons.append('less than 8 GiB available memory')
+              if facts['temp_free_bytes'] < 80 * GIB:
+                  reasons.append('less than 80 GiB free in RUNNER_TEMP')
+              if facts['workspace_free_bytes'] < 80 * GIB:
+                  reasons.append('less than 80 GiB free in GITHUB_WORKSPACE')
+              if not facts['kvm_character_device'] or not facts['kvm_read_write'] or facts['kvm_api_version'] != 12 or facts['kvm_errno'] is not None:
+                  reasons.append('KVM API 12 not confirmed for this non-root process')
+              return reasons
+
+          def main():
+              env = os.environ
+              try:
+                  with open(env['GITHUB_EVENT_PATH'], encoding='utf-8') as fh:
+                      event = json.load(fh)
+                  guard(env, event, command(['uname', '-s']), command(['uname', '-m']))
+                  facts = host_facts(env)
+                  facts.update(probe_kvm())
+              except (KeyError, ValueError, OSError, subprocess.CalledProcessError):
+                  raise SystemExit('STOP: host capability observation unavailable')
+              print(json.dumps(facts, sort_keys=True))
+              reasons = blockers(facts)
+              if reasons:
+                  for reason in reasons:
+                      print('INCONCLUSIVE/STOP: ' + reason)
+                  raise SystemExit(2)
+              print('CAPABILITY PREFLIGHT PASSED: this runner only. No Windows guest, test or license clearance.')
+
+          if __name__ == '__main__':
+              main()
+          PY
