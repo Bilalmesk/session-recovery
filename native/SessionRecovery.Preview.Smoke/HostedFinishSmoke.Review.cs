@@ -241,7 +241,8 @@ internal static partial class HostedFinishSmoke
         Choose("LocalCaptureHistory");
         Click("DesktopDrill");
         Until(app, "no-launch comparison", () => Find("LocalCaptureStatus")?.Current.Name.Contains(
-            "Available now: 1/1. No launches. Excluded by current settings: 0.") == true);
+            "Local checks passed: 1/1. Restore review still required. No launches. " +
+            "Blocked by restore path rules: 0. Not verified locally: 0. Excluded by current capture settings: 0.") == true);
         NoLaunch();
         Click("LocalCaptureOpenRestore");
         Choose("LocalRestoreChoices");

@@ -15,11 +15,64 @@ internal static class DesktopPreferencesContracts
         check(packed.Length<text.Length && LocalCaptureStore.Unpack(packed).SequenceEqual(text),"Compressed record round trip");
         check(ReferenceEquals(LocalCaptureStore.Unpack(text),text),"Existing records remain readable");
         var drill = DesktopDrill.Probe(
-            [new(LocalCaptureTargetKind.Folder, "A"), new(LocalCaptureTargetKind.Application, "B")],
-            [new(LocalCaptureTargetKind.Folder, "a"), new(LocalCaptureTargetKind.Folder, "C")],
-            target => target.Path == "A", default);
+            [new(LocalCaptureTargetKind.Folder, @"C:\A"), new(LocalCaptureTargetKind.Application, @"C:\B.exe")],
+            [new(LocalCaptureTargetKind.Folder, @"C:\a"), new(LocalCaptureTargetKind.Folder, @"C:\C")],
+            target => target.Path == @"C:\A", default);
         check(drill == new DesktopDrill(2, 1, 1, 1), "No-launch drill distinguishes changed and unavailable items");
         check(DesktopDrill.Probe([], null, _ => false, default).Added is null, "No comparison without a prior record");
+        // An existing local path is not necessarily eligible for restore.
+        var ordinary = new LocalCaptureTarget(LocalCaptureTargetKind.Application, @"C:\Apps\Editor.exe");
+        var absent = new LocalCaptureTarget(LocalCaptureTargetKind.Folder, @"D:\Unavailable");
+        var probes = new List<LocalCaptureTarget>();
+        var restricted = DesktopDrill.Probe(
+            [ordinary, absent,
+             new(LocalCaptureTargetKind.Application, @"C:\Apps\CMD.EXE"),
+             new(LocalCaptureTargetKind.Application, @"C:\Apps\WindowsTerminal.exe"),
+             new(LocalCaptureTargetKind.Folder, @"C:\Work,Projects"),
+             new(LocalCaptureTargetKind.Folder, @"C:\Work;Projects"),
+             new(LocalCaptureTargetKind.Folder, @"D:\"),
+             new(LocalCaptureTargetKind.Application, "C:\\Apps\\Name\u202E.exe")],
+            null, target => { probes.Add(target); return target != absent; }, default);
+        check(restricted.Available == 1 && probes.SequenceEqual([ordinary, absent]) &&
+            restricted.PolicyBlocked == 6 && restricted.Unverified == 1,
+            "No-launch drill withholds restore-denied paths before testing existence");
+        const string prefix = @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_";
+        const string terminal = prefix + @"1.24.1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe";
+        var packaged = new LocalCaptureTarget(LocalCaptureTargetKind.Application, terminal)
+            { Context = new(null,false,0,@"C:\Projects",0) };
+        probes.Clear();
+        var terminalReport = DesktopDrill.Probe(
+            [packaged, packaged with { Context = null },
+             packaged with { Context = new(null,false,0,"",0) },
+             packaged with { Path = terminal.Replace("WindowsTerminal_", "WindowsTerminalPreview_") },
+             packaged with { Path = terminal.Replace(@"C:\Program Files", @"D:\Other") },
+             packaged with { Path = terminal.Replace("8wekyb3d8bbwe", "anypublisher") },
+             packaged with { Path = terminal.Replace("\\WindowsTerminal.exe", "\\More\\WindowsTerminal.exe") }],
+            [ordinary], target => { probes.Add(target); return true; }, default, prefix);
+        check(probes.SequenceEqual([packaged]) && terminalReport.Available == 1 &&
+            terminalReport.PolicyBlocked == 6 && terminalReport.Unverified == 0 &&
+            terminalReport.Added == 5 && terminalReport.Removed == 1,
+            "Drill retains only the existing reviewed packaged Terminal exception and independent comparison");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        bool drillCancelled = false;
+        try { DesktopDrill.Probe([ordinary], null, _ => throw new Exception("Must not probe after cancellation"), cancelled.Token); }
+        catch (OperationCanceledException) { drillCancelled = true; }
+        check(drillCancelled, "Cancelled drill does not touch a target");
+        if (!OperatingSystem.IsWindows())
+        {
+            // Exercise the actual no-launch entry point with protected fixture
+            // bytes. A Unix host cannot verify the saved Windows local paths.
+            var fixtureStore = new LocalCaptureStore(Path.Combine(parent,"isolated-drill"), bytes => bytes.ToArray(),
+                bytes => bytes.ToArray());
+            var fixture = fixtureStore.Save([ordinary, new(LocalCaptureTargetKind.Folder,@"D:\"),
+                new(LocalCaptureTargetKind.Application,@"C:\Apps\cmd.exe")], DateTimeOffset.UtcNow);
+            var before = fixtureStore.List().Single().SourceSha256;
+            var realDrill = DesktopDrill.Evaluate(fixtureStore,fixture.Id,fixture.SourceSha256,null,null,default);
+            check(realDrill.Checked == 3 && realDrill.Available == 0 && realDrill.PolicyBlocked == 2 &&
+                realDrill.Unverified == 1 && fixtureStore.List().Single().SourceSha256 == before,
+                "No-launch Evaluate uses policy on the real saved fixture without publishing or changing it");
+        }
         string root = Path.Combine(parent, "isolated-preferences");
         static byte[] Copy(byte[] value) => value.ToArray();
         var store = new DesktopPreferenceStore(root, Copy, Copy);

@@ -100,9 +100,11 @@ public sealed partial class StudioCapture
             var result = await Task.Run(() => DesktopDrill.Evaluate(LocalCaptureStore.OpenProfile(_profile),
                 row.Id, digest, previous?.Id, previous?.Digest, request.Token), request.Token);
             if (!Current(request) || !ReferenceEquals(row, History.SelectedItem) || !MayReviewDesktopReport) return;
-            Status.Text = L($"Available now: {result.Available}/{result.Checked}. No launches.",
-                $"المتاح الآن: {result.Available}/{result.Checked}. لم يُفتح أي عنصر.") +
-                L($" Excluded by current settings: {result.ExcludedNow}.", $" مستبعد حاليًا: {result.ExcludedNow}.") +
+            Status.Text = L($"Local checks passed: {result.Available}/{result.Checked}. Restore review still required. No launches.",
+                $"اجتاز التحقق المحلي {result.Available} من {result.Checked}. لا تزال مراجعة الاستعادة مطلوبة. لم يُفتح أي عنصر.") +
+                L($" Blocked by restore path rules: {result.PolicyBlocked}. Not verified locally: {result.Unverified}.",
+                    $" محظور وفق قواعد مسارات الاستعادة: {result.PolicyBlocked}. لم يتم التحقق منه محليًا: {result.Unverified}.") +
+                L($" Excluded by current capture settings: {result.ExcludedNow}.", $" مستبعد وفق إعدادات الالتقاط الحالية: {result.ExcludedNow}.") +
                 (result.Added is int added && result.Removed is int removed
                     ? L($" Compared with the previous readable capture: {added} added, {removed} removed.",
                         $" بالمقارنة مع اللقطة المقروءة السابقة: {added} أُضيفت، {removed} أُزيلت.") : "");
