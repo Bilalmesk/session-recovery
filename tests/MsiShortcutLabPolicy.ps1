@@ -48,6 +48,64 @@ function Assert-SRShortcutLabEvidenceDirectory {
     param([uint32]$Attributes,[uint32]$FileType)
     [MsiShortcutLabEvidence]::ValidateDirectory($Attributes,$FileType)
 }
+# The disposable account uses only the documented default profile locations.
+# Validate the profile lexically before invoking any filesystem or shell operation.
+function Assert-SRShortcutLabProfilePath {
+    param([string]$Profile)
+    if ($Profile -cnotmatch '^[A-Za-z]:\\[^\\/:*?"<>|\x00-\x1f]+(?:\\[^\\/:*?"<>|\x00-\x1f]+)*\z' -or
+        @($Profile.Substring(3).Split('\') | Where-Object { $_ -cin @('.','..') -or $_.EndsWith('.') -or $_.EndsWith(' ') }).Count -ne 0) {
+        throw 'Invalid disposable profile path.'
+    }
+}
+# .NET's Windows Environment.GetFolderPath can return LOCALAPPDATA after a
+# failed SHGetKnownFolderPath. The worker supplies that variable itself, so its
+# value is not an independent observation. Suppress only the process fallback
+# for these synchronous reads and restore it even when the shell lookup fails.
+function Invoke-SRShortcutLabKnownFolderRead {
+    param([string]$Name,[string]$Option,[scriptblock]$Lookup)
+    if ($Option -cnotin @('DoNotVerify','None')) { throw 'Invalid known folder read option.' }
+    if ($Name -cne 'LocalApplicationData') { & $Lookup $Name $Option; return }
+    $saved=Get-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue
+    try {
+        if ($null -ne $saved) { Remove-Item Env:LOCALAPPDATA -ErrorAction Stop }
+        if (![string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable('LOCALAPPDATA'))) {
+            throw 'Local known folder fallback still available.'
+        }
+        & $Lookup $Name $Option
+    } finally {
+        if ($null -ne $saved) { Set-Item Env:LOCALAPPDATA -Value $saved.Value -ErrorAction Stop }
+        elseif (Test-Path Env:LOCALAPPDATA) { Remove-Item Env:LOCALAPPDATA -ErrorAction Stop }
+    }
+}
+function Resolve-SRShortcutLabKnownFolder {
+    param([string]$Name,[string]$Profile,[scriptblock]$ReadFolder,[scriptblock]$CheckPath,
+        [scriptblock]$ProvisionDirectory,[scriptblock]$SetPhase)
+    Assert-SRShortcutLabProfilePath $Profile
+    switch -CaseSensitive ($Name) {
+        'LocalApplicationData' { $suffix='AppData\Local'; $tag='profile-local' }
+        'Programs' { $suffix='AppData\Roaming\Microsoft\Windows\Start Menu\Programs'; $tag='fixture-programs' }
+        'Startup' { $suffix='AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'; $tag='fixture-startup-folder' }
+        'DesktopDirectory' { $suffix='Desktop'; $tag='fixture-desktop' }
+        default { throw 'Unknown disposable known folder.' }
+    }
+    $expected=$Profile+'\'+$suffix
+    # DoNotVerify is read-only. Never ask the shell to create a redirected path.
+    $null=& $SetPhase "$tag-lookup"
+    $observed=& $ReadFolder $Name 'DoNotVerify'
+    if (!($observed -is [string]) -or [string]::IsNullOrEmpty($observed)) { throw 'Missing known folder path.' }
+    $null=& $SetPhase "$tag-boundary"
+    if (![string]::Equals($observed,$expected,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected known folder path.' }
+    $null=& $CheckPath $expected $false
+    $null=& $SetPhase "$tag-provision"
+    $null=& $ProvisionDirectory $expected
+    $null=& $SetPhase "$tag-verify"
+    $null=& $CheckPath $expected $true
+    $verified=& $ReadFolder $Name 'None'
+    if (!($verified -is [string]) -or ![string]::Equals($verified,$expected,[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Known folder changed or unavailable.'
+    }
+    $expected
+}
 function ConvertFrom-SRShortcutLabReady {
     param([string]$Text)
     $id=0
@@ -66,7 +124,11 @@ function ConvertFrom-SRShortcutLabStages {
         'client confirm','confirm permitted','retained cleanup','complete')
     $failAt=@{'worker-scope'=@(0);'worker-profile'=@(0);
         'fixture-digest'=@(1);'fixture-database'=@(1);'fixture-product-code'=@(1);
-        'fixture-product-name'=@(1);'fixture-product-state'=@(1);'fixture-folders'=@(1);
+        'fixture-product-name'=@(1);'fixture-product-state'=@(1);'fixture-data-paths'=@(1);
+        'profile-local-lookup'=@(0);'profile-local-boundary'=@(0);'profile-local-provision'=@(0);'profile-local-verify'=@(0);
+        'fixture-programs-lookup'=@(1);'fixture-programs-boundary'=@(1);'fixture-programs-provision'=@(1);'fixture-programs-verify'=@(1);
+        'fixture-startup-folder-lookup'=@(1);'fixture-startup-folder-boundary'=@(1);'fixture-startup-folder-provision'=@(1);'fixture-startup-folder-verify'=@(1);
+        'fixture-desktop-lookup'=@(1);'fixture-desktop-boundary'=@(1);'fixture-desktop-provision'=@(1);'fixture-desktop-verify'=@(1);
         'fixture-locality'=@(1);'fixture-existing-path'=@(1);'fixture-startup'=@(1);'fixture-registry'=@(1);
         'install-exact-msi'=@(1);'seed-retained-fixture'=@(2);
         'explicit-cancellation'=@(2,3);'explicit-uninstall'=@(4,5,6,7)}

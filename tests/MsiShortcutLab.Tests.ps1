@@ -181,6 +181,190 @@ Describe 'Pinned evidence directory boundary' {
     }
 }
 
+Describe 'Known-folder reads cannot use the injected LOCALAPPDATA fallback' {
+    BeforeEach {
+        $savedLocalAppData=Get-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue
+        $env:LOCALAPPDATA='C:\SyntheticInjected\Local'
+    }
+    AfterEach {
+        if ($null -ne $savedLocalAppData) { Set-Item Env:LOCALAPPDATA -Value $savedLocalAppData.Value }
+        else { Remove-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue }
+    }
+    It 'suppresses only the worker fallback for a local <Option> read, then restores it' -TestCases @(
+        @{Option='DoNotVerify'},@{Option='None'}
+    ) {
+        param($Option)
+        Invoke-SRShortcutLabKnownFolderRead 'LocalApplicationData' $Option {
+            param($Folder,$ActualOption)
+            $Folder | Should -BeExactly 'LocalApplicationData'
+            $ActualOption | Should -BeExactly $Option
+            [Environment]::GetEnvironmentVariable('LOCALAPPDATA') | Should -BeNullOrEmpty
+            'C:\ActualShell\Local'
+        } | Should -BeExactly 'C:\ActualShell\Local'
+        $env:LOCALAPPDATA | Should -BeExactly 'C:\SyntheticInjected\Local'
+    }
+    It 'restores the worker environment even when the native local lookup throws' {
+        { Invoke-SRShortcutLabKnownFolderRead 'LocalApplicationData' 'DoNotVerify' {
+            [Environment]::GetEnvironmentVariable('LOCALAPPDATA') | Should -BeNullOrEmpty
+            throw 'Synthetic native failure.'
+        } } | Should -Throw '*synthetic native failure*'
+        $env:LOCALAPPDATA | Should -BeExactly 'C:\SyntheticInjected\Local'
+    }
+    It 'does not allow the shell Create option, even by mistaken caller' {
+        { Invoke-SRShortcutLabKnownFolderRead 'LocalApplicationData' 'Create' { throw 'Lookup should not run.' } } | Should -Throw '*invalid known folder read option*'
+        $env:LOCALAPPDATA | Should -BeExactly 'C:\SyntheticInjected\Local'
+    }
+    It 'does not modify the environment of ordinary known-folder lookups' {
+        Invoke-SRShortcutLabKnownFolderRead 'Programs' 'DoNotVerify' {
+            [Environment]::GetEnvironmentVariable('LOCALAPPDATA') | Should -BeExactly 'C:\SyntheticInjected\Local'
+            'C:\ActualShell\Programs'
+        } | Should -BeExactly 'C:\ActualShell\Programs'
+    }
+    It 'keeps a genuinely missing local fallback absent after lookup' {
+        Remove-Item Env:LOCALAPPDATA
+        Invoke-SRShortcutLabKnownFolderRead 'LocalApplicationData' 'None' {
+            'C:\ActualShell\Local'
+        } | Should -BeExactly 'C:\ActualShell\Local'
+        (Test-Path Env:LOCALAPPDATA) | Should -BeFalse
+    }
+}
+
+Describe 'Owned disposable known-folder initialization' {
+    BeforeAll {
+        $script:profileRoot='C:\Users\srMsiLab1234abcd'
+        function Invoke-OwnedFolderFixture {
+            param([string]$Name,[hashtable]$State,[string]$Profile=$script:profileRoot)
+            $read={
+                param($Folder,$Option)
+                $State.Calls.Add("read:$Folder/$Option")
+                if ($Option -ceq 'DoNotVerify') { $State.Observed } else { $State.Verified }
+            }.GetNewClosure()
+            $check={
+                param($Path,[bool]$MustExist)
+                $State.Calls.Add("guard:$Path/$MustExist")
+                $State.Checks++
+                if ($State.Checks -eq $State.RejectGuard) { throw 'Synthetic nonlocal/reparse ancestor.' }
+                if ($State.Missing -and $MustExist) { throw 'Synthetic absent directory.' }
+            }.GetNewClosure()
+            $provision={
+                param($Path)
+                $State.Calls.Add("provision:$Path")
+                if ($State.File) { throw 'Synthetic conflicting file.' }
+            }.GetNewClosure()
+            $phase={
+                param($Code)
+                $State.Phase=$Code
+            }.GetNewClosure()
+            Resolve-SRShortcutLabKnownFolder $Name $Profile $read $check $provision $phase
+        }
+    }
+    BeforeEach {
+        $state=@{Calls=[Collections.Generic.List[string]]::new();Checks=0;RejectGuard=0;File=$false;Missing=$false;Phase='';
+            Observed="$script:profileRoot\Desktop"; Verified="$script:profileRoot\Desktop"}
+    }
+    It 'provisions only the exact resolved per-user default <Name> after checking locality' -TestCases @(
+        @{Name='LocalApplicationData';Suffix='AppData\Local';Tag='profile-local'},
+        @{Name='Programs';Suffix='AppData\Roaming\Microsoft\Windows\Start Menu\Programs';Tag='fixture-programs'},
+        @{Name='Startup';Suffix='AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup';Tag='fixture-startup-folder'},
+        @{Name='DesktopDirectory';Suffix='Desktop';Tag='fixture-desktop'}
+    ) {
+        param($Name,$Suffix,$Tag)
+        $state.Observed=$state.Verified="$script:profileRoot\$Suffix"
+        Invoke-OwnedFolderFixture $Name $state | Should -BeExactly $state.Observed
+        ($state.Calls -join '|') | Should -BeExactly ("read:$Name/DoNotVerify|guard:$($state.Observed)/False|provision:$($state.Observed)|guard:$($state.Observed)/True|read:$Name/None")
+        $state.Phase | Should -BeExactly "$Tag-verify"
+    }
+    It 'rejects absent or redirected paths before provisioning: <Kind>' -TestCases @(
+        @{Kind='empty';Path='';Phase='lookup'},
+        @{Kind='different user';Path='C:\Users\Other\Desktop';Phase='boundary'},
+        @{Kind='same profile redirected';Path='C:\Users\srMsiLab1234abcd\Other';Phase='boundary'},
+        @{Kind='escape';Path='C:\Users\srMsiLab1234abcd\..\Other\Desktop';Phase='boundary'},
+        @{Kind='UNC';Path='\\host\share\Desktop';Phase='boundary'},
+        @{Kind='alternate drive';Path='D:\Users\srMsiLab1234abcd\Desktop';Phase='boundary'},
+        @{Kind='ADS alias';Path='C:\Users\srMsiLab1234abcd\Desktop:other';Phase='boundary'}
+    ) {
+        param($Kind,$Path,$Phase)
+        $state.Observed=$Path
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw
+        ($state.Calls -join '|') | Should -BeExactly 'read:DesktopDirectory/DoNotVerify'
+        $state.Phase | Should -BeExactly "fixture-desktop-$Phase"
+    }
+    It 'rejects a reparse-point ancestor before creating anything' {
+        $state.RejectGuard=1
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw
+        $state.Phase | Should -BeExactly 'fixture-desktop-boundary'
+        @($state.Calls | Where-Object { $_ -like 'provision:*' }).Count | Should -Be 0
+    }
+    It 'rejects a conflicting file using the guarded provisioner' {
+        $state.File=$true
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw
+        $state.Phase | Should -BeExactly 'fixture-desktop-provision'
+        @($state.Calls | Where-Object { $_ -like 'read:*/None' }).Count | Should -Be 0
+    }
+    It 'rejects a reparse point discovered during post-create revalidation' {
+        $state.RejectGuard=2
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw
+        $state.Phase | Should -BeExactly 'fixture-desktop-verify'
+        @($state.Calls | Where-Object { $_ -like 'read:*/None' }).Count | Should -Be 0
+    }
+    It 'rejects a missing post-provision directory before accepting any shell answer' {
+        $state.Missing=$true
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw '*synthetic absent directory*'
+        $state.Phase | Should -BeExactly 'fixture-desktop-verify'
+        @($state.Calls | Where-Object { $_ -like 'read:*/None' }).Count | Should -Be 0
+    }
+    It 'rejects changed or missing native resolved path after provisioning' -TestCases @(
+        @{Value=''},@{Value='C:\Users\Other\Desktop'}
+    ) {
+        param($Value)
+        $state.Verified=$Value
+        { Invoke-OwnedFolderFixture DesktopDirectory $state } | Should -Throw
+        $state.Phase | Should -BeExactly 'fixture-desktop-verify'
+    }
+    It 'rejects unsafe profile path syntax before any operation' -TestCases @(
+        @{Profile='C:\Users\..\srMsiLab1234abcd'},@{Profile='\\server\share\srMsiLab1234abcd'},
+        @{Profile='C:\Users\srMsiLab1234abcd.'},@{Profile='C:\Users\bad:ads\srMsiLab1234abcd'}
+    ) {
+        param($Profile)
+        { Invoke-OwnedFolderFixture DesktopDirectory $state $Profile } | Should -Throw '*invalid disposable profile path*'
+        $state.Calls.Count | Should -Be 0
+    }
+    It 'rejects unlisted known-folder names without any operation' {
+        { Invoke-OwnedFolderFixture CommonDesktopDirectory $state } | Should -Throw '*unknown disposable known folder*'
+        $state.Calls.Count | Should -Be 0
+    }
+    It 'bounds profile and fixture failure codes to their exact progress prefixes' {
+        foreach($tag in 'profile-local','fixture-programs','fixture-startup-folder','fixture-desktop'){
+            foreach($phase in 'lookup','boundary','provision','verify'){
+                $code="$tag-$phase"
+                $prefix=if($tag -ceq 'profile-local'){''}else{"standard desktop`n"}
+                $wrong=if($tag -ceq 'profile-local'){"standard desktop`n"}else{''}
+                $r=ConvertFrom-SRShortcutLabStages ($prefix+"FAIL $code`n")
+                $r.Success | Should -BeFalse
+                $r.Failure | Should -BeExactly $code
+                { ConvertFrom-SRShortcutLabStages ($wrong+"FAIL $code`n") } | Should -Throw '*invalid worker receipt*'
+            }
+        }
+        foreach($code in 'fixture-folders','fixture-programs-anything','profile-local-verify extra'){
+            { ConvertFrom-SRShortcutLabStages "standard desktop`nFAIL $code`n" } | Should -Throw '*invalid worker receipt*'
+        }
+    }
+    It 'wires the actual worker through nonmutating known-folder lookups and scoped directory checks' {
+        $source=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Invoke-MsiShortcutLab.ps1')
+        $source | Should -Not -Match 'GetFolderPath\s*\([^)]*''Create'''
+        foreach($name in 'LocalApplicationData','Programs','Startup','DesktopDirectory'){
+            $source | Should -Match ("WorkerKnownFolder '$name'")
+        }
+        $source | Should -Match 'Resolve-SRShortcutLabKnownFolder \$Name \$profile'
+        $source | Should -Match 'Invoke-SRShortcutLabKnownFolderRead \$Folder \$Option'
+        $source | Should -Match '\$script:step=\$Code'
+        $source | Should -Match 'RequireLocalPath \$Path'
+        $source | Should -Match 'if\(\$MustExist\)\s*\{\s*Require\s+\(\[IO.Directory\]::Exists\(\$Path\)\)'
+        $source | Should -Match 'ExistsStrict \$Path'
+        $source | Should -Match 'GetAttributes\(\$Path\).*-band.*FileAttributes\]::Directory'
+    }
+}
+
 Describe 'Bounded worker receipt schema' {
     BeforeEach {
         $lines=@('standard desktop','installed metadata','client cancel 123','cancel preserved',
@@ -199,7 +383,7 @@ Describe 'Bounded worker receipt schema' {
         @{Code='fixture-product-code';Guard='$code=Property'},
         @{Code='fixture-product-name';Guard="(Property 'ProductName')"},
         @{Code='fixture-product-state';Guard='[MsiShortcutLabNative]::ProductState($code)'},
-        @{Code='fixture-folders';Guard="[Environment]::GetFolderPath('Programs','Create')"},
+        @{Code='fixture-data-paths';Guard='$data=Join-Path $local'},
         @{Code='fixture-locality';Guard='RequireLocalPath $path'},
         @{Code='fixture-existing-path';Guard='!(ExistsStrict $path)'},
         @{Code='fixture-startup';Guard='foreach($path in $startLinks)'},

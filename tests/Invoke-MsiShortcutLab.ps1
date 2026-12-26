@@ -49,6 +49,29 @@ function RequireLocalPath([string]$Path) {
         }
     }
 }
+function WorkerKnownFolder([string]$Name) {
+    Resolve-SRShortcutLabKnownFolder $Name $profile {
+        param($Folder,$Option)
+        Invoke-SRShortcutLabKnownFolderRead $Folder $Option {
+            param($ShellFolder,$ShellOption)
+            [Environment]::GetFolderPath($ShellFolder,$ShellOption)
+        }
+    } {
+        param($Path,[bool]$MustExist)
+        RequireLocalPath $Path
+        if($MustExist) { Require ([IO.Directory]::Exists($Path)) 'Known folder directory absent.' }
+    } {
+        param($Path)
+        if(ExistsStrict $Path) {
+            Require (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::Directory) -ne 0) 'Known folder is not a directory.'
+        } else {
+            $null=[IO.Directory]::CreateDirectory($Path)
+        }
+    } {
+        param($Code)
+        $script:step=$Code
+    }
+}
 function UserRegKeys([string]$Path) {
     foreach($view in [Microsoft.Win32.RegistryView]::Registry32,[Microsoft.Win32.RegistryView]::Registry64) {
         $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,$view)
@@ -193,20 +216,26 @@ try {
         $scope.Ref -cmatch '^refs/pull/[1-9][0-9]*/merge$' -and $scope.Revision -cmatch '^[a-f0-9]{40}$' -and
         $scope.Scenario -ceq $Scenario -and $scope.Sid -ceq $ExpectedSid -and $scope.Sha256 -ieq $ExpectedDigest) 'Wrong supervisor scope.'
     $step='worker-profile'
+    . (Join-Path $PSScriptRoot 'MsiShortcutLabPolicy.ps1')
     $profile=Get-ItemPropertyValue -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$ExpectedSid" -Name ProfileImagePath
+    Assert-SRShortcutLabProfilePath $profile
     Require ((Split-Path -Leaf $profile) -ilike "$([Environment]::UserName)*" -and
         (Test-Path -LiteralPath "Registry::HKEY_USERS\$ExpectedSid")) 'Profile not loaded.'
+    RequireLocalPath $profile
+    Require ([IO.Directory]::Exists($profile)) 'Profile directory absent.'
     $env:USERPROFILE=$profile
     $env:USERNAME=[Environment]::UserName
     $env:HOME=$profile
     $env:APPDATA=Join-Path $profile 'AppData\Roaming'
     $env:LOCALAPPDATA=Join-Path $profile 'AppData\Local'
-    $local=[Environment]::GetFolderPath('LocalApplicationData','Create')
+    $local=WorkerKnownFolder 'LocalApplicationData'
+    $step='worker-profile'
     Require ($local -ieq $env:LOCALAPPDATA) 'Wrong local known folder.'
     $env:TEMP=$env:TMP=Join-Path $local 'Temp'
+    RequireLocalPath $env:TEMP
     $null=[IO.Directory]::CreateDirectory($env:TEMP)
+    RequireLocalPath $env:TEMP
     Add-Type -Path @((Join-Path $PSScriptRoot 'MsiShortcutLabGuards.cs'),(Join-Path $PSScriptRoot 'MsiShortcutLabNative.cs')) -ErrorAction Stop
-    . (Join-Path $PSScriptRoot 'MsiShortcutLabPolicy.ps1')
     . (Join-Path $PSScriptRoot 'InstallerUninstallShortcut.ps1')
     [MsiShortcutLabNative]::RequireNormalDesktop()
     $self=[MsiShortcutLabNative]::Self()
@@ -231,16 +260,13 @@ try {
     Require ((Property 'ProductName') -ceq 'Session Recovery') 'Unexpected product name.'
     $step='fixture-product-state'
     Require ([MsiShortcutLabNative]::ProductState($code) -eq -1) 'Unexpected product state.'
-    $step='fixture-folders'
+    $step='fixture-data-paths'
     $data=Join-Path $local 'SessionRecovery'
     $app=if($Scenario -ceq 'Default'){Join-Path $data 'app'}else{Join-Path $local 'SR Custom Folder\app'}
-    $programs=[Environment]::GetFolderPath('Programs','Create')
-    $startup=[Environment]::GetFolderPath('Startup','Create')
-    $desktop=[Environment]::GetFolderPath('DesktopDirectory','Create')
-    foreach($folder in $programs,$startup,$desktop){
-        Require ($folder.StartsWith($profile+'\',[StringComparison]::OrdinalIgnoreCase)) 'Known folder outside worker profile.'
-        RequireLocalPath $folder
-    }
+    $programs=WorkerKnownFolder 'Programs'
+    $startup=WorkerKnownFolder 'Startup'
+    $desktop=WorkerKnownFolder 'DesktopDirectory'
+    $step='fixture-data-paths'
     $link=Join-Path $programs 'Session Recovery\Uninstall Session Recovery.lnk'
     $startLinks=@('Session Recovery - Background.lnk','Session Recovery - Restore Prompt.lnk') | ForEach-Object { Join-Path $startup $_ }
     $desktopLink=Join-Path $desktop 'Session Recovery.lnk'
