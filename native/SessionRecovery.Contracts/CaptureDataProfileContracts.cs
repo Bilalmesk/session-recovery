@@ -321,6 +321,42 @@ internal static class CaptureDataProfileContracts
         var comparison=DesktopComparison.Compare(snapshot,changed);
         check(comparison.Added.Length==0 && comparison.Removed.SequenceEqual(["Tab · https://example.org/page"]),
             "compare tabs by address while ignoring changes to group numbering");
+        // A capture already keys local target paths without case. Compare them
+        // using that recorded identity policy, not a guess about live files.
+        // URL paths remain case-sensitive and are distinct from Windows paths.
+        var code = new LocalCaptureTarget(LocalCaptureTargetKind.Application,@"C:\Tools\Code.exe")
+        {
+            Context = new AppContextData(null,false,0,@"C:\Projects\Alpha.code-workspace",0)
+        };
+        var comparisonFolder = new LocalCaptureTarget(LocalCaptureTargetKind.Folder,@"C:\Projects\Work");
+        var oldNames = snapshot with {Targets=[detailed,code,comparisonFolder]};
+        var newNames = oldNames with {Targets=[
+            detailed with {Path=@"c:\browser\CHROME.EXE",Context=tabs with {Resources="9\thttps://example.org/page\n0\thttps://example.org/two"}},
+            code with {Path=@"c:\tools\CODE.EXE",Context=code.Context! with {Resources=@"c:\projects\ALPHA.code-workspace"}},
+            comparisonFolder with {Path=@"c:\projects\WORK"}
+        ]};
+        var recased=DesktopComparison.Compare(oldNames,newNames);
+        check(recased.Added.Length==0 && recased.Removed.Length==0,
+            "captured local app, file and folder recasing plus tab regrouping are not additions/removals");
+        var changedUrl=newNames with {Targets=[
+            newNames.Targets[0] with {Context=tabs with {Resources="9\thttps://example.org/Page\n0\thttps://example.org/two"}},
+            newNames.Targets[1],newNames.Targets[2]
+        ]};
+        var pages=DesktopComparison.Compare(oldNames,changedUrl);
+        check(pages.Added.SequenceEqual(["Tab · https://example.org/Page"]) &&
+              pages.Removed.SequenceEqual(["Tab · https://example.org/page"]),
+            "Windows path identity comparison never folds the case of URL paths");
+        var realChange = newNames with {Targets=[
+            newNames.Targets[0],newNames.Targets[1] with {Path=@"D:\New\Code.exe",Context=code.Context! with {Resources=@"D:\New\Beta.code-workspace"}},
+            newNames.Targets[2] with {Path=@"D:\New\Work"}
+        ]};
+        var changedNames = DesktopComparison.Compare(oldNames,realChange);
+        check(changedNames.Added.ToHashSet(StringComparer.Ordinal).SetEquals([
+            @"App · D:\New\Code.exe",@"File · D:\New\Beta.code-workspace",@"Folder · D:\New\Work"]) &&
+            changedNames.Removed.ToHashSet(StringComparer.Ordinal).SetEquals([
+            @"App · C:\Tools\Code.exe",@"File · C:\Projects\Alpha.code-workspace",@"Folder · C:\Projects\Work"]) &&
+            changedNames.Added.Length==3 && changedNames.Removed.Length==3,
+            "real different app/file/folder paths remain distinct and original display spelling is kept");
         var exchange = new LocalCaptureStore.Exchange(1,
             [new LocalCaptureStore.ExchangeEntry(now,[detailed],new DesktopAnnotation(true,"Saved project","Project note"),original)],
             ["private.exe"],["private.test"]);
