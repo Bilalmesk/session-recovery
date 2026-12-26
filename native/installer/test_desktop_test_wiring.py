@@ -84,6 +84,28 @@ class DesktopTestWiring(unittest.TestCase):
             self.assertIn(f"W02 {mark} 1", fixture)
             self.assertIn(f"W02 {mark} 1", supervisor)
 
+    def test_drill_cleanup_diagnostics_keep_all_failure_gates(self):
+        worker = text(NATIVE / "installer", "DesktopLabWorker.ps1")
+        supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
+        drill_worker = worker.split("-ceq 'StudioDrill') {", 1)[1].split("-ceq 'StudioLayout') {", 1)[0]
+        cleanup = "Check ($captureExists -and $captureHashReadable -and $captureHashMatches -and !$appExists -and !$exeExists -and !$registrationExists)"
+        for marker, variable in (("DrillCaptureExists", "captureExists"),
+                                 ("DrillCaptureHashReadable", "captureHashReadable"),
+                                 ("DrillCaptureHashMatches", "captureHashMatches"),
+                                 ("DrillAppExists", "appExists"),
+                                 ("DrillExeExists", "exeExists"),
+                                 ("DrillRegistrationExists", "registrationExists")):
+            self.assertLess(drill_worker.index(f'Stage "W02 {marker} $([int]${variable})"'), drill_worker.index(cleanup))
+        self.assertLess(drill_worker.index(cleanup), drill_worker.index("Stage 'complete'"))
+        self.assertIn("$lifecycleComplete=$exited -and $worker.ExitCode -eq 0 -and $stages[-1] -eq 'complete'", supervisor)
+        self.assertIn("if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }", supervisor)
+        drill = supervisor.split("if($scenario -ceq 'StudioDrill') {", 1)[1].split("if($scenario -cin @('StudioLayout','StudioThumbnails'))", 1)[0]
+        match = drill.index("W02 DrillIndependentStartsMatched 1")
+        self.assertLess(drill.index("if($fixturePids.Count -ne 0 -or $names.Count -ne 0)"), match)
+        self.assertLess(match, drill.index("if(!$lifecycleComplete){throw 'Incomplete lifecycle.'}"))
+        self.assertLess(drill.index("if(!$lifecycleComplete){throw 'Incomplete lifecycle.'}"),
+                        drill.index("Verified installed mixed drill"))
+
     def test_isolated_parity_scenarios_require_independent_launches_and_evidence(self):
         supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
         self.assertIn("if($scenario -cin @('StudioLayout','StudioThumbnails'))", supervisor)

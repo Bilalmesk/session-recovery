@@ -48,13 +48,21 @@ try {
     if (-not (Test-Path -LiteralPath $log)) { throw "No standard-user evidence. Worker exited: $exited." }
     $stages = @(Get-Content -LiteralPath $log)
     $stages | ForEach-Object { Write-Host "Desktop lab: $_" }
-    if (-not $exited -or $worker.ExitCode -ne 0 -or $stages[-1] -ne 'complete') { throw 'Incomplete lifecycle.' }
+    $lifecycleComplete=$exited -and $worker.ExitCode -eq 0 -and $stages[-1] -eq 'complete'
+    # An exited drill worker's failed cleanup must not hide independent target-start evidence.
+    # A timed-out worker could still launch targets; stop before observing a partial event list.
+    # The drill branch still requires the same complete lifecycle before success.
+    if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }
     if($scenario -cne (Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()) { throw 'Changed scenario.' }
     if($scenario -ceq 'StudioDrill') {
         if(!$drill){throw 'Wrong drill proof scope.'}
         $started=@(Get-Event -SourceIdentifier $observer -ErrorAction SilentlyContinue)
-        $expectedIds=@(Get-Content -LiteralPath (Join-Path $results 'expected-starts.txt'))
         $fixtureStarts=@(Get-Event -SourceIdentifier $fixtureObserver -ErrorAction SilentlyContinue)
+        Write-Host "Desktop lab: W02 DrillIndependentStudioStarts $($started.Count)"
+        Write-Host "Desktop lab: W02 DrillIndependentFixtureStarts $($fixtureStarts.Count)"
+        $expectedFile=Join-Path $results 'expected-starts.txt'
+        if(!(Test-Path -LiteralPath $expectedFile -PathType Leaf)){throw 'Missing expected drill Studio receipt.'}
+        $expectedIds=@(Get-Content -LiteralPath $expectedFile)
         if($started.Count -ne 1 -or $expectedIds.Count -ne 1 -or $fixtureStarts.Count -ne 3) { throw 'Unexpected independent drill launch count.' }
         $trace=$started[0].SourceEventArgs.NewEvent
         if($trace.ProcessID -ne [int]$expectedIds[0] -or $trace.ParentProcessID -ne $worker.Id){throw 'Unexpected Studio parent.'}
@@ -70,10 +78,12 @@ try {
             $names=@($names | Where-Object { $_ -cne $startedFixture.ProcessName })
         }
         if($fixturePids.Count -ne 0 -or $names.Count -ne 0){throw 'Missing independently observed drill fixture.'}
+        Write-Host 'Desktop lab: W02 DrillIndependentStartsMatched 1'
         foreach($stage in 'W02 DrillCounts 1','W02 DrillDiagnostics 1','W02 DrillUntouched 1','W02 DrillConsent 1'){
             if($stages -cnotcontains $stage){throw 'Missing exact drill evidence.'}
         }
         if((Get-FileHash -LiteralPath (Join-Path $root 'Setup.exe')).Hash -ine $Digest){throw 'Changed setup.'}
+        if(!$lifecycleComplete){throw 'Incomplete lifecycle.'}
         Write-Host "Verified installed mixed drill and zero target launches after fixture preparation for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
         return
     }

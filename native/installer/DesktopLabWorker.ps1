@@ -106,7 +106,28 @@ try {
         Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'drill uninstaller'
         $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
         Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'drill uninstall'
-        Check ((Digest $record) -eq $before -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $reg)) 'drill capture retained and application removed'
+        # Keep the cleanup gate fail-closed, but identify which exact assertion failed.
+        $captureExists=Test-Path -LiteralPath $record -PathType Leaf
+        $captureHashReadable=$false
+        $captureHashMatches=$false
+        if($captureExists) {
+            try {
+                $captureHashMatches=(Digest $record) -eq $before
+                $captureHashReadable=$true
+            } catch {
+                $captureHashReadable=$false
+            }
+        }
+        $appExists=Test-Path -LiteralPath $app
+        $exeExists=Test-Path -LiteralPath $exe -PathType Leaf
+        $registrationExists=Test-Path -LiteralPath $reg
+        Stage "W02 DrillCaptureExists $([int]$captureExists)"
+        Stage "W02 DrillCaptureHashReadable $([int]$captureHashReadable)"
+        Stage "W02 DrillCaptureHashMatches $([int]$captureHashMatches)"
+        Stage "W02 DrillAppExists $([int]$appExists)"
+        Stage "W02 DrillExeExists $([int]$exeExists)"
+        Stage "W02 DrillRegistrationExists $([int]$registrationExists)"
+        Check ($captureExists -and $captureHashReadable -and $captureHashMatches -and !$appExists -and !$exeExists -and !$registrationExists) 'drill capture retained and application removed'
         Stage 'complete'
         exit 0
     }
