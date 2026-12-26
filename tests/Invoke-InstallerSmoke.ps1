@@ -246,7 +246,22 @@ if ($uninstallExit -ne 0) {
         Start-Sleep -Milliseconds 500
     }
     if (Test-Path -LiteralPath $appDir) {
-        $failures.Add("Uninstall left the application folder behind: $appDir")
+        $failures.Add('Uninstall left the application folder behind.')
+        # Keep the original failure even if the directory disappears or diagnostics fail.
+        try {
+            $names = @('SessionRecovery.exe') + @($expected | ForEach-Object { $_.Name })
+            $residue = & (Join-Path $PSScriptRoot 'Get-InstallerSmokeResidue.ps1') -AppDir $appDir -KnownNames $names
+            Write-Host "Uninstall residue: $residue"
+            Set-Content -LiteralPath (Join-Path $OutputRoot 'uninstall-residue.txt') -Value $residue -Encoding Ascii -ErrorAction Stop
+        } catch {
+            Write-Host 'Uninstall residue: diagnostics unavailable.'
+        }
+        try {
+            $removeLog = & (Join-Path $PSScriptRoot 'Get-InstallerSmokeRemovalLog.ps1') -LogPath $uninstallLog -AppDir $appDir
+            Write-Host "Uninstall log: $removeLog"
+        } catch {
+            Write-Host 'Uninstall log: msiTargetRemove2327=unavailable'
+        }
     } else {
         Write-Host 'Uninstall removed the application folder.'
     }
