@@ -31,6 +31,11 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        if(Environment.GetEnvironmentVariable("SR_LAB_UNDO_RECEIPT")=="1")
+        {
+            UndoReceiptBinding(app,root,Find,Click);
+            return;
+        }
         if(Environment.GetEnvironmentVariable("SR_LAB_DRILL")=="1")
         {
             MixedDrillParity(app,Find,Click);
