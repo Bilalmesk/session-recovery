@@ -7,6 +7,26 @@ $log = Join-Path $PSScriptRoot 'results\stages.txt'
 function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
 function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
 function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+# Inno's second phase retires its first-phase process before deleting the original uninstaller
+# and retrying directory removal. Observe that already-running cleanup for at most 30 seconds.
+# Do not retry the uninstall or delete anything. The callers still verify exact absence.
+function Wait-DesktopLabRemoval {
+    param([string]$Path,
+        [scriptblock]$Probe = { param($Candidate) Test-Path -LiteralPath $Candidate },
+        [scriptblock]$Pause = { param($Milliseconds) Start-Sleep -Milliseconds $Milliseconds },
+        [scriptblock]$ElapsedMilliseconds)
+    if ($null -eq $ElapsedMilliseconds) {
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $ElapsedMilliseconds={ $timer.ElapsedMilliseconds }.GetNewClosure()
+    }
+    while ($true) {
+        if ((& $ElapsedMilliseconds) -gt 30000) { return $false }
+        if (!(& $Probe $Path)) { return ((& $ElapsedMilliseconds) -le 30000) }
+        $remaining=30000-(& $ElapsedMilliseconds)
+        if ($remaining -le 0) { return $false }
+        $null=& $Pause ([Math]::Min(250,$remaining))
+    }
+}
 try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -82,6 +102,54 @@ try {
         $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
         Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'thumbnail uninstall'
         foreach($record in $retained.Keys){Check ((Digest $record) -eq $retained[$record]) 'thumbnail capture retained'}
+        Stage 'complete'
+        exit 0
+    }
+    if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioDrill') {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data)) 'drill fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'drill setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'drill payload'}
+        $env:SR_LAB_DRILL='1'
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -match '^W0[12] [a-zA-Z]+ [0-9]+$') { Stage $_ }}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'drill installed UI'
+        $records=@(Get-ChildItem -LiteralPath (Join-Path $data 'Local Captures') -Filter 'capture-*.srse' -File)
+        Check ($records.Count -eq 1) 'drill capture count'
+        $record=$records[0].FullName
+        $before=Digest $record
+        foreach($folder in (Join-Path $data 'Restore Requests'),(Join-Path $data 'Local Captures\Outcomes')) {
+            if(Test-Path -LiteralPath $folder){Check (@(Get-ChildItem -LiteralPath $folder -File -Recurse -Force).Count -eq 0) 'unexpected drill publication'}
+        }
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'drill uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'drill uninstall'
+        $removedByDeadline=Wait-DesktopLabRemoval $app
+        # Keep the cleanup gate fail-closed, but identify which exact assertion failed.
+        $captureExists=Test-Path -LiteralPath $record -PathType Leaf
+        $captureHashReadable=$false
+        $captureHashMatches=$false
+        if($captureExists) {
+            try {
+                $captureHashMatches=(Digest $record) -eq $before
+                $captureHashReadable=$true
+            } catch {
+                $captureHashReadable=$false
+            }
+        }
+        $appExists=Test-Path -LiteralPath $app
+        $exeExists=Test-Path -LiteralPath $exe -PathType Leaf
+        $registrationExists=Test-Path -LiteralPath $reg
+        Stage "W02 DrillCaptureExists $([int]$captureExists)"
+        Stage "W02 DrillCaptureHashReadable $([int]$captureHashReadable)"
+        Stage "W02 DrillCaptureHashMatches $([int]$captureHashMatches)"
+        Stage "W02 DrillAppExists $([int]$appExists)"
+        Stage "W02 DrillExeExists $([int]$exeExists)"
+        Stage "W02 DrillRegistrationExists $([int]$registrationExists)"
+        Check $removedByDeadline 'drill application removal deadline'
+        Check ($captureExists -and $captureHashReadable -and $captureHashMatches -and !$appExists -and !$exeExists -and !$registrationExists) 'drill capture retained and application removed'
         Stage 'complete'
         exit 0
     }
@@ -310,8 +378,7 @@ Stage 'Real app targets 1 RustyFiles 2 OpenCode. Registered package verified sep
         Check ((Digest $setup) -eq $Expected) 'changed setup'
         $uninstaller = Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
         Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'uninstall exit'
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        while ((Test-Path -LiteralPath $app) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        Check (Wait-DesktopLabRemoval $app) 'removal deadline'
         Check (-not (Test-Path -LiteralPath $app) -and -not (Test-Path -LiteralPath $reg)) 'removal'
         Check-Retention
         Check ($null -eq (StartupValue)) 'startup removal'

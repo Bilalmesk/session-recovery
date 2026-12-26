@@ -55,6 +55,69 @@ class DesktopTestWiring(unittest.TestCase):
         self.assertIn("new RestoreRequestJournal(paths.RestoreRequests)", approved)
 
 
+    def test_mixed_drill_uses_narrow_hosted_scope_and_independent_evidence(self):
+        supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
+        worker = text(NATIVE / "installer", "DesktopLabWorker.ps1")
+        workflow = text(NATIVE.parent / ".github" / "workflows", "desktop-lab.yml")
+        harness = NATIVE / "SessionRecovery.Preview.Smoke"
+        self.assertIn("github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59", workflow)
+        self.assertIn("$env:GITHUB_REF -ceq 'refs/pull/59/merge'", supervisor)
+        self.assertIn("if(($scenario -ceq 'StudioDrill') -ne $drill)", supervisor)
+        fixture = text(harness, "HostedFinishSmoke.Drill.cs")
+        self.assertIn("$targets=@('StudioDrill')", workflow)
+        self.assertIn("$fixtureStarts.Count -ne 3", supervisor)
+        self.assertIn("$startedFixture.ParentProcessID -ne $harnessPids[0]", supervisor)
+        self.assertIn("if($fixturePids.Count -ne 0 -or $names.Count -ne 0)", supervisor)
+        self.assertIn("MixedDrillParity(app,Find,Click)", text(harness, "HostedFinishSmoke.Review.cs"))
+        self.assertIn("$env:SR_LAB_DRILL='1'", worker)
+        self.assertIn("RequireDesktopLab();", fixture)
+        self.assertIn("fixture.SessionId==app.SessionId", fixture)
+        self.assertIn("Digest(path)==exact", fixture)
+        self.assertIn("capture.Targets.Select(t=>t.Path).ToHashSet", fixture)
+        self.assertIn("Local checks passed: 1/3.", fixture)
+        self.assertIn("Blocked by restore path rules: 1. Not verified locally: 1.", fixture)
+        self.assertIn("Newest readable capture · local checks passed 1/3", fixture)
+        self.assertIn("Current.ToggleState==ToggleState.Off", fixture)
+        self.assertNotIn('click("LocalRestoreOpen")', fixture)
+        self.assertIn("Digest(record)==before", fixture)
+        for mark in ["DrillCounts", "DrillDiagnostics", "DrillUntouched", "DrillConsent"]:
+            self.assertIn(f"W02 {mark} 1", fixture)
+            self.assertIn(f"W02 {mark} 1", supervisor)
+
+    def test_drill_cleanup_diagnostics_keep_all_failure_gates(self):
+        worker = text(NATIVE / "installer", "DesktopLabWorker.ps1")
+        supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
+        drill_worker = worker.split("-ceq 'StudioDrill') {", 1)[1].split("-ceq 'StudioLayout') {", 1)[0]
+        cleanup = "Check ($captureExists -and $captureHashReadable -and $captureHashMatches -and !$appExists -and !$exeExists -and !$registrationExists)"
+        for marker, variable in (("DrillCaptureExists", "captureExists"),
+                                 ("DrillCaptureHashReadable", "captureHashReadable"),
+                                 ("DrillCaptureHashMatches", "captureHashMatches"),
+                                 ("DrillAppExists", "appExists"),
+                                 ("DrillExeExists", "exeExists"),
+                                 ("DrillRegistrationExists", "registrationExists")):
+            self.assertLess(drill_worker.index(f'Stage "W02 {marker} $([int]${variable})"'), drill_worker.index(cleanup))
+        self.assertLess(drill_worker.index(cleanup), drill_worker.index("Stage 'complete'"))
+        wait = "$removedByDeadline=Wait-DesktopLabRemoval $app"
+        deadline = "Check $removedByDeadline 'drill application removal deadline'"
+        self.assertIn("Check (Wait-DesktopLabRemoval $app) 'removal deadline'", worker)
+        self.assertLess(drill_worker.index("'drill uninstall'"), drill_worker.index(wait))
+        self.assertLess(drill_worker.index(wait), drill_worker.index('Stage "W02 DrillAppExists'))
+        self.assertLess(drill_worker.index('Stage "W02 DrillRegistrationExists'), drill_worker.index(deadline))
+        self.assertLess(drill_worker.index(deadline), drill_worker.index(cleanup))
+        self.assertIn("if ((& $ElapsedMilliseconds) -gt 30000) { return $false }", worker)
+        self.assertIn("return ((& $ElapsedMilliseconds) -le 30000)", worker)
+        self.assertIn("$remaining=30000-(& $ElapsedMilliseconds)", worker)
+        self.assertIn("if ($remaining -le 0) { return $false }", worker)
+        self.assertIn("$null=& $Pause ([Math]::Min(250,$remaining))", worker)
+        self.assertIn("$lifecycleComplete=$exited -and $worker.ExitCode -eq 0 -and $stages[-1] -eq 'complete'", supervisor)
+        self.assertIn("if(!$exited -or (!$drill -and !$lifecycleComplete)) { throw 'Incomplete lifecycle.' }", supervisor)
+        drill = supervisor.split("if($scenario -ceq 'StudioDrill') {", 1)[1].split("if($scenario -cin @('StudioLayout','StudioThumbnails'))", 1)[0]
+        match = drill.index("W02 DrillIndependentStartsMatched 1")
+        self.assertLess(drill.index("if($fixturePids.Count -ne 0 -or $names.Count -ne 0)"), match)
+        self.assertLess(match, drill.index("if(!$lifecycleComplete){throw 'Incomplete lifecycle.'}"))
+        self.assertLess(drill.index("if(!$lifecycleComplete){throw 'Incomplete lifecycle.'}"),
+                        drill.index("Verified installed mixed drill"))
+
     def test_isolated_parity_scenarios_require_independent_launches_and_evidence(self):
         supervisor = text(NATIVE / "installer", "Invoke-DesktopLab.ps1")
         self.assertIn("if($scenario -cin @('StudioLayout','StudioThumbnails'))", supervisor)

@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -120,37 +119,18 @@ internal static class WindowsApprovedRestore
         }
     }
 
-    private static readonly HashSet<string> CommandHosts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "cmd.exe", "command.exe", "powershell.exe", "powershell_ise.exe", "pwsh.exe", "wscript.exe",
-        "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "msiexec.exe", "schtasks.exe",
-        "runas.exe", "dotnet.exe", "wsl.exe", "bash.exe", "sh.exe", "zsh.exe", "fish.exe", "nu.exe",
-        "python.exe", "pythonw.exe", "py.exe", "node.exe", "java.exe", "javaw.exe", "perl.exe",
-        "ruby.exe", "git.exe", "git-bash.exe", "busybox.exe", "wt.exe", "windowsterminal.exe",
-        "explorer.exe", "sessionrecovery.preview.exe", "sessionrecovery.exe"
-    };
-
     private static string ValidatePath(string value, ApprovedRestoreKind kind, AppContextData? context)
     {
         var capturedKind = kind == ApprovedRestoreKind.Application
             ? LocalCaptureTargetKind.Application : LocalCaptureTargetKind.Folder;
         // In addition to ordinary Win32 names, reject display-spoofing
         // controls and punctuation used by Explorer's command-line grammar.
-        if (value.Length < 4 || !LocalCapturePath.IsLocalSyntax(value, capturedKind) ||
-            value.IndexOfAny([',', ';']) >= 0 || value.EnumerateRunes().Any(r =>
-                Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or
-                    UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+        if (!RestorePathPolicy.OrdinarySyntax(value, capturedKind))
             throw new IOException("Restore only accepts ordinary local paths.");
         if (!string.Equals(value, Path.GetFullPath(value), StringComparison.OrdinalIgnoreCase) ||
             new DriveInfo(value[..3]).DriveType != DriveType.Fixed)
             throw new IOException("Restore requires a fixed local drive.");
-        bool packagedTerminal = context is { Browser: 0, Resources.Length: > 0 } &&
-            value.StartsWith(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                @"WindowsApps\Microsoft.WindowsTerminal_"),StringComparison.OrdinalIgnoreCase) &&
-            value.EndsWith(@"__8wekyb3d8bbwe\WindowsTerminal.exe",StringComparison.OrdinalIgnoreCase) &&
-            value.Split('\\').Length == 5;
-        if (kind == ApprovedRestoreKind.Application && (!Path.GetExtension(value).Equals(".exe", StringComparison.OrdinalIgnoreCase)
-                || (!packagedTerminal && CommandHosts.Contains(Path.GetFileName(value)))))
+        if (!RestorePathPolicy.AllowsHost(value, capturedKind, context, RestorePathPolicy.TerminalPrefix()))
             throw new IOException("Restore does not execute scripts or command hosts.");
         return value;
     }

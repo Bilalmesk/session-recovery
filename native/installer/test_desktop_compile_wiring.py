@@ -55,6 +55,22 @@ class DesktopTestCloudCompile(unittest.TestCase):
         self.assertNotRegex(text, r"(?im)(?:\bStart-Process\b|\bInvoke-ToolProvisioning\b|&)\s+[^\n]*?\$setup\b")
         self.assertNotIn("Verify-Installer.ps1", text)
 
+    def test_drill_compile_is_only_the_narrow_approved_pr_in_the_existing_host_gate(self):
+        text = SCRIPT.read_text()
+        lab = text[text.index("$labBuild ="):text.index("if (-not $IsWindows")]
+        self.assertIn("$env:GITHUB_JOB -ceq 'desktop-lab' -and $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and", lab)
+        self.assertIn("($env:GITHUB_HEAD_REF -ceq 'dot/no-launch-drill-policy' -and $env:GITHUB_REF -ceq 'refs/pull/59/merge')) -and", lab)
+        self.assertEqual(lab.count("dot/no-launch-drill-policy"), 1)
+        self.assertIn("$env:GITHUB_BASE_REF -ceq 'main' -and", lab)
+        self.assertIn("$env:GITHUB_WORKFLOW_REF -ieq \"Bilalmesk/session-recovery/.github/workflows/desktop-lab.yml@$env:GITHUB_REF\"", lab)
+        guard = text[text.index("if (-not $IsWindows"):text.index("if ($ExpectedRevision")]
+        for condition in ("-not [Environment]::Is64BitProcess -or",
+                          "[Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64 -or",
+                          "$env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or",
+                          "$env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -ine 'Bilalmesk/session-recovery' -or",
+                          "(-not $integrationBuild -and -not $labBuild"):
+            self.assertIn(condition, guard)
+
     def test_negative_compiler_control_precedes_the_only_positive_build(self):
         self.assertTrue(SCRIPT.is_file())
         text = SCRIPT.read_text()

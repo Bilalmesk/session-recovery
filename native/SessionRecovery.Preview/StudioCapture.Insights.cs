@@ -108,7 +108,10 @@ public sealed partial class StudioCapture
             if (newest?.Digest is { } digest)
             {
                 var check = await Task.Run(()=>DesktopDrill.Evaluate(store,newest.Id,digest,null,null,_windowToken),_windowToken);
-                Line($"Newest readable capture · {check.Available}/{check.Checked} targets available · {check.ExcludedNow} now excluded · no launches");
+                Line(L($"Newest readable capture · local checks passed {check.Available}/{check.Checked} · restore review still required",
+                    $"أحدث لقطة مقروءة · اجتاز التحقق المحلي {check.Available} من {check.Checked} · لا تزال مراجعة الاستعادة مطلوبة"));
+                Line(L($"Blocked by restore path rules: {check.PolicyBlocked} · not verified locally: {check.Unverified} · capture exclusions: {check.ExcludedNow} · no launches",
+                    $"محظور وفق قواعد مسارات الاستعادة: {check.PolicyBlocked} · لم يتم التحقق منه محليًا: {check.Unverified} · استثناءات الالتقاط: {check.ExcludedNow} · لم يُفتح أي عنصر"));
             }
             var scan = new Button {Content=L("Scan for privacy suggestions","فحص اقتراحات الخصوصية")};
             panel.Children.Add(scan);
