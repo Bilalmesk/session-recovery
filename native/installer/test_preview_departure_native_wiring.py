@@ -64,6 +64,33 @@ class PreviewDepartureNativeWiring(unittest.TestCase):
         self.assertIn("0x1b", keyboard)
         self.assertNotIn("SendInput(", keyboard + source)
 
+    def test_sidebar_uses_the_supported_2_7_2_selection_activation_only(self):
+        source = (SMOKE / "HostedFinishSmoke.PreviewDeparture.cs").read_text()
+        nav = source.split("void Nav(", 1)[1].split("bool Route(", 1)[0]
+        for required in ("item==null", "Ready(item)", "item.Current.ProcessId!=app.Id", "item.Current.AutomationId!=id",
+                         "GetWindowThreadProcessId(hwnd,out var owner)", "owner!=app.Id",
+                         "SelectionItemPattern.Pattern", "pattern is not SelectionItemPattern selection",
+                         "ById(id)?.Equals(item)==true", "selection.Select();"):
+            self.assertIn(required, nav)
+        self.assertNotIn("Invoke(item", nav)
+        self.assertNotIn("InvokePattern.Pattern", nav)
+        buttons = source.split("void Invoke(", 1)[1].split("void Nav(", 1)[0]
+        self.assertIn("InvokePattern.Pattern", buttons)
+        self.assertIn("invoke.Invoke();", buttons)
+
+    def test_initial_navigation_diagnostics_remain_finite_required_and_ordered(self):
+        source = (SMOKE / "HostedFinishSmoke.PreviewDeparture.cs").read_text()
+        worker = (INSTALLER / "DesktopLabWorker.ps1").read_text()
+        supervisor = (INSTALLER / "Invoke-DesktopLab.ps1").read_text()
+        for marker in ("PreviewBaseline", "PreviewDisplayReady", "PreviewInitialSidebar", "PreviewInitialPattern",
+                       "PreviewInitialActivate", "PreviewInitialEditor"):
+            expected = "W02 " + marker + " 1"
+            self.assertIn(expected, source)
+            self.assertIn(expected, worker)
+            self.assertIn(expected, supervisor)
+        self.assertIn("$expectedInitialPreview -join '|'", supervisor)
+        self.assertIn("$initialPreview -join '|'", supervisor)
+
     def test_editor_remains_the_exact_selected_protection_route(self):
         source = (SMOKE / "HostedFinishSmoke.PreviewDeparture.cs").read_text()
         self.assertIn('ById("DesktopNavProtection")', source)

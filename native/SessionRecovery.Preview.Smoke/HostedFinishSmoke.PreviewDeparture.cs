@@ -105,12 +105,25 @@ internal static partial class HostedFinishSmoke
                 throw new InvalidOperationException("Owned action unavailable.");
             invoke.Invoke();
         }
-        void Nav(string key)
+        void Nav(string key,bool initial=false)
         {
             string id=key=="Dashboard"?"CaptureDestination":"DesktopNav"+key;
             AutomationElement? item=null;
             Until(app,"owned sidebar destination",()=>Ready(item=ById(id)));
-            Invoke(item!);
+            if(item==null || !Ready(item) || item.Current.ProcessId!=app.Id || item.Current.AutomationId!=id ||
+                GetWindowThreadProcessId(hwnd,out var owner)==0 || owner!=app.Id)
+                throw new InvalidOperationException("Owned sidebar action unavailable.");
+            if(initial) Console.WriteLine("W02 PreviewInitialSidebar 1");
+            // WinUI 3 in WinAppSDK 2.7.2 intentionally exposes SelectionItem,
+            // not InvokePattern. Select activates OnNavigationViewItemInvoked.
+            if(!item.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var pattern) || pattern is not SelectionItemPattern selection)
+                throw new InvalidOperationException("Sidebar selection activation unavailable.");
+            if(initial) Console.WriteLine("W02 PreviewInitialPattern 1");
+            Require(Ready(item) && item.Current.ProcessId==app.Id && item.Current.AutomationId==id &&
+                ById(id)?.Equals(item)==true && GetWindowThreadProcessId(hwnd,out owner)!=0 && owner==app.Id,
+                "Sidebar action identity changed.");
+            selection.Select();
+            if(initial) Console.WriteLine("W02 PreviewInitialActivate 1");
         }
         bool Route(string key)
         {
@@ -157,10 +170,11 @@ internal static partial class HostedFinishSmoke
             Require(focused.Current.HasKeyboardFocus,"Escape focus changed.");
             OwnedPreviewKeyboard.PostEscape(hwnd,app.Id,focused);
         }
-        void OpenEditor(bool saved)
+        void OpenEditor(bool saved,bool initial=false)
         {
-            Nav("Protection");
+            Nav("Protection",initial);
             Until(app,"view current protected preview preference",()=>EditorVisible() && ProtectionSelected() && !PromptVisible() && PreviewIs(saved));
+            if(initial) Console.WriteLine("W02 PreviewInitialEditor 1");
         }
         AutomationElement? PromptButton(string choice)
         {
@@ -243,9 +257,11 @@ internal static partial class HostedFinishSmoke
 
         Console.WriteLine("W02 PreviewStep 1");
         WaitRoute("Dashboard"); VerifyRevision(1,true);
+        Console.WriteLine("W02 PreviewBaseline 1");
         var bounds=root.Current.BoundingRectangle;
         Require(bounds.Width>=560 && bounds.Height>=480,"Insufficient owned display area.");
-        OpenEditor(true);
+        Console.WriteLine("W02 PreviewDisplayReady 1");
+        OpenEditor(true,initial:true);
         Console.WriteLine("W02 PreviewStep 2");
         ChangePreview(false); VerifyRevision(1,true);
         Nav("Snapshots");

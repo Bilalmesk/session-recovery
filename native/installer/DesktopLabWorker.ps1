@@ -126,6 +126,8 @@ try {
         @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
         $allowedPreview=@('W02 PreviewKeep 1','W02 PreviewSave 1','W02 PreviewDiscard 1','W02 PreviewNoChange 1',
             'W02 PreviewReverted 1','W02 PreviewBusy 1','W02 PreviewStale 1','W02 PreviewNoLaunch 1','W02 PreviewDisplay 1')
+        $allowedPreview+=@('W02 PreviewBaseline 1','W02 PreviewDisplayReady 1','W02 PreviewInitialSidebar 1',
+            'W02 PreviewInitialPattern 1','W02 PreviewInitialActivate 1','W02 PreviewInitialEditor 1')
         $allowedPreview+=@(1..11 | ForEach-Object {"W02 PreviewStep $_"})
         & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -cin $allowedPreview){Stage $_}}
         Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'preview departure installed UI'

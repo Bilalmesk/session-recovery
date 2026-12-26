@@ -86,6 +86,11 @@ try {
         $orderedPreview=@($stages | Where-Object {$_ -cmatch '^W02 PreviewStep [0-9]+$'})
         $expectedPreview=@(1..11 | ForEach-Object {"W02 PreviewStep $_"})
         if(($orderedPreview -join '|') -cne ($expectedPreview -join '|')){throw 'Unexpected preview departure stage order.'}
+        $expectedInitialPreview=@('W02 PreviewStep 1','W02 PreviewBaseline 1','W02 PreviewDisplayReady 1',
+            'W02 PreviewInitialSidebar 1','W02 PreviewInitialPattern 1','W02 PreviewInitialActivate 1','W02 PreviewInitialEditor 1',
+            'W02 PreviewStep 2')
+        $initialPreview=@($stages | Where-Object {$_ -cin $expectedInitialPreview})
+        if(($initialPreview -join '|') -cne ($expectedInitialPreview -join '|')){throw 'Unexpected initial preview navigation evidence.'}
         Write-Host 'Desktop lab: W02 PreviewIndependentStartsMatched 1'
         Write-Host "Verified installed preview departure for SHA256=$Digest on Windows build $([Environment]::OSVersion.Version.Build)"
         return
