@@ -191,6 +191,16 @@ if (-not (Test-Path -LiteralPath $exePath)) {
 
 if ($failures.Count -eq 0) { Write-Host 'Installed payload matches the working tree.' }
 
+# Verify the actual built package and installed uninstall link, not only WiX source.
+# A metadata failure is accumulated without skipping the real uninstall.
+try {
+    . (Join-Path $PSScriptRoot 'InstallerUninstallShortcut.ps1')
+    Assert-SRUninstallShortcutMetadata $database $productCode
+    Write-Host 'MSI and installed uninstall shortcut metadata match.'
+} catch {
+    $failures.Add("Uninstall shortcut metadata check failed: $($_.Exception.Message)")
+}
+
 # Render the installed app, not the source tree, at the smallest supported
 # window size. This catches packaging mistakes and stale UI files.
 $renderRoot = Join-Path $OutputRoot 'render'
