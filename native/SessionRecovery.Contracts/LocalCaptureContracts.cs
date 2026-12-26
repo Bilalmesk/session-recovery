@@ -80,6 +80,45 @@ internal static class LocalCaptureContracts
         bool hasWriterLease = OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
         if (hasWriterLease)
         {
+            // Change only the desktop preference after a user reviewed a synthetic window.
+            var desktopHome = Path.Combine(scratch, "desktop-consent-fixture");
+            var desktopStore = new LocalCaptureStore(desktopHome, Seal, Open);
+            var settings = DesktopPreferences.Fresh();
+            settings = settings with { Protection = settings.Protection with { Layout = true, VirtualDesktops = true } };
+            var box = new WindowBox(40, 50, 640, 480, true) { Desktop = Guid.Parse("1e072774-eb53-4a1a-8f57-6de3281aabef") };
+            var placed = app with { Context = new AppContextData(box, true, 0, "", 0) };
+            bool saving = false;
+            int ownedChecks = 0;
+            DesktopPreferences CurrentSettings()
+            {
+                if (saving)
+                {
+                    using var competing = desktopStore.CreateCheckpointWriteLease().TryAcquire();
+                    if (competing is null) ownedChecks++;
+                }
+                return settings;
+            }
+            var desktopService = new LocalCaptureService(desktopStore, _ => ([placed], false), _ => true, CurrentSettings);
+            var desktopDraft = await desktopService.DiscoverAsync();
+            saving = true;
+            var optedIn = await desktopService.SaveAsync(desktopDraft, [0]);
+            check(desktopStore.Read(optedIn.Id, optedIn.SourceSha256)?.Targets.Single() == placed,
+                "the opted-in virtual desktop, original geometry and unsaved hint round-trip");
+            settings = settings with { Protection = settings.Protection with { VirtualDesktops = false } };
+            var optedOut = await desktopService.SaveAsync(desktopDraft, [0]);
+            var geometryOnly = placed with { Context = placed.Context! with { Position = box with { Desktop = null } } };
+            check(optedOut.Targets.Single() == geometryOnly &&
+                desktopStore.Read(optedOut.Id, optedOut.SourceSha256)?.Targets.Single() == geometryOnly,
+                "manual save after virtual-desktop opt-out clears just the desktop ID in the actual record and receipt");
+            check(desktopDraft.Targets.Single() == placed &&
+                desktopStore.Read(optedIn.Id, optedIn.SourceSha256)?.Targets.Single() == placed,
+                "virtual-desktop opt-out neither rewrites old snapshots nor mutates the reviewed draft");
+            settings = settings with { Protection = settings.Protection with { Layout = false } };
+            await Refuses<IOException>(() => desktopService.SaveAsync(desktopDraft, [0]), check,
+                "disabling all layout capture still refuses stale reviewed geometry");
+            check(desktopStore.List().Count == 2 && ownedChecks == 3,
+                "each save sampled consent once under the writer lease; the refused layout left no new capture");
+
             missing = true;
             await Refuses<IOException>(() => service.SaveAsync(draft, [1, 2]), check, "a stale path fails before publication");
             missing = false;
