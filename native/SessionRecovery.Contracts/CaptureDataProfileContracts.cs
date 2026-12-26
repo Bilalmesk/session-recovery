@@ -22,6 +22,7 @@ internal static class CaptureDataProfileContracts
 
     internal static void Run(string scratch, Action<bool, string> check)
     {
+        UndoCheckpointContracts.Run(scratch,check);
         var preview = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.Preview);
         var test = CaptureProfilePaths.ForLocalAppData(scratch, CaptureDataProfile.DesktopTest);
         var desktopRoot = Path.Combine(scratch, "Bilalmesk", "Session Recovery Studio 5.3 Data");

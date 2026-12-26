@@ -116,26 +116,29 @@ public sealed partial class LocalCaptureStore
             records.Count < MaxCaptures - ManualCaptureReserve && DesktopConditions.MayCapture(prefs.Protection.Tuning));
     }
 
-    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false)
+    public static async Task<CheckpointResult> ProtectWorkspaceAsync(bool safety, CancellationToken token, bool hibernate = false) =>
+        (await ProtectWorkspaceCoreAsync(safety, token, hibernate).ConfigureAwait(false)).Result;
+
+    private static async Task<WorkspaceCheckpoint> ProtectWorkspaceCoreAsync(bool safety, CancellationToken token, bool hibernate = false)
     {
         var store = OpenProfile(CaptureDataProfile.DesktopTest);
         using var held = store.CreateCheckpointWriteLease().TryAcquire(token);
-        if (held is null) return CheckpointResult.LeaseBusy;
+        if (held is null) return new(CheckpointResult.LeaseBusy);
         var settings = DesktopPreferenceStore.ForCurrentUser();
         var prefs = settings.Read();
         var policy = prefs.Protection;
         var now = DateTimeOffset.UtcNow;
         if ((hibernate ? !policy.HibernateGuard : safety ? !policy.BeforeRestore : !policy.Enabled || policy.Paused(now)) || !DesktopConditions.MayCapture(prefs.Protection.Tuning))
-            return CheckpointResult.Blocked;
+            return new(CheckpointResult.Blocked);
         var service = safety || hibernate ? LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest) : LocalCaptureService.OpenForProtection();
         var current = await service.DiscoverAsync(token).ConfigureAwait(false);
-        if (current.Targets.Count == 0) return CheckpointResult.Unchanged;
+        if (current.Targets.Count == 0) return new(CheckpointResult.Unchanged);
         if (!current.Targets.All(LocalCapturePath.VerifyLocalTarget) || !DesktopConditions.MayCapture(prefs.Protection.Tuning))
-            return CheckpointResult.Blocked;
+            return new(CheckpointResult.Blocked);
         if (hibernate)
         {
             var checkpoint = store.Save(current.Targets,now,token);
-            if (store.Read(checkpoint.Id,checkpoint.SourceSha256) == null) return CheckpointResult.Unknown;
+            if (store.Read(checkpoint.Id,checkpoint.SourceSha256) == null) return new(CheckpointResult.Unknown);
             string key = DesktopPreferences.Key(checkpoint.Id,checkpoint.SourceSha256);
             var next = prefs.Edit(prefs.Theme,key,new DesktopAnnotation(true,"","Hibernate checkpoint"));
             var automatic = new[]{key}.Concat(prefs.SleepKeys).Distinct().ToArray();
@@ -143,21 +146,15 @@ public sealed partial class LocalCaptureStore
                 if (next.Items.GetValueOrDefault(previous) == new DesktopAnnotation(true,"","Hibernate checkpoint"))
                     next.Items.Remove(previous);
             settings.Write(next with {SleepKeys=automatic.Take(policy.Tuning?.SleepCount??3).ToArray()});
-            return CheckpointResult.Saved;
+            return new(CheckpointResult.Saved);
         }
         if (safety)
-        {
-            var saved = store.Save(current.Targets, now, token);
-            if (store.Read(saved.Id, saved.SourceSha256) is null) return CheckpointResult.Unknown;
-            settings.Write(prefs.Edit(prefs.Theme, null, null) with {
-                UndoKey = DesktopPreferences.Key(saved.Id, saved.SourceSha256) });
-            return CheckpointResult.Saved;
-        }
+            return SaveUndoCheckpoint(store, settings, prefs, current.Targets, now, token);
         // A pause or updated exclusion while reading tabs invalidates this scan.
         if(settings.Read().Revision != prefs.Revision || policy.Paused(DateTimeOffset.UtcNow))
-            return CheckpointResult.Blocked;
+            return new(CheckpointResult.Blocked);
         // A periodic checkpoint is also proof of freshness when the desktop is unchanged.
         store.ArchiveOlder(prefs, now, token);
-        return store.SaveDesktopCheckpoint(current.Targets, now, token);
+        return new(store.SaveDesktopCheckpoint(current.Targets, now, token));
     }
 }
