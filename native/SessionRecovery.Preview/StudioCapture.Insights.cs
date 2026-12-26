@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SessionRecovery.Core;
+using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
 
@@ -89,8 +90,13 @@ public sealed partial class StudioCapture
             if (!MayReviewDesktopReport) return;
             var panel = new StackPanel {Spacing=9};
             void Line(string text) => panel.Children.Add(ReportText(text));
-            var grade = report.Score switch { >=90=>"Excellent", >=75=>"Good", >=55=>"Fair", >=30=>"Poor", _=>"Critical" };
-            Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100"));
+            if(report.AssessedScore is int score)
+            {
+                var grade = score switch { >=90=>"Excellent", >=75=>"Good", >=55=>"Fair", >=30=>"Poor", _=>"Critical" };
+                Line(L($"Recovery score · {score}/100 · {grade}", $"درجة الاستعادة · {score}/100"));
+            }
+            else Line(L("Recovery score unavailable · free space could not be measured.",
+                "درجة الاستعادة غير متاحة · تعذر قياس المساحة الحرة."));
             var enabled=DesktopTray.AtSignIn();
             var plan=_preferences?.Protection;
             Line(!enabled?"Start at sign-in is off. Open Studio manually after restarting.":
@@ -99,7 +105,8 @@ public sealed partial class StudioCapture
             Line(plan?.ReviewEverySignIn==true?"Recovery review at every sign-in.":
                 plan?.CrashPrompt==true?"Recovery review after interruption.":"Recovery prompts are off.");
             foreach (var issue in report.Findings) Line("• "+issue);
-            Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes · {report.Bytes/1024:N0} KiB");
+            Line($"{_allRows.Length} records · {report.UniqueApps} apps · {report.Sites} sites · {report.Notes} notes");
+            Line(CaptureStorageText.Format(report.Bytes,report.FreeBytes,_culture).Detail);
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
             bool quarantine=false;
             var cleanup=new Button { Content=L("Review quarantine…","مراجعة العزل…") };

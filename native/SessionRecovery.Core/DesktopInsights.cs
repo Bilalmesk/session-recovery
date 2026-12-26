@@ -66,7 +66,15 @@ public sealed record DesktopOutcome(DateTimeOffset Time, Guid Source, int Reques
 }
 
 public sealed record RecoveryOverview(int Score, string[] Findings, int UniqueApps, int Sites, int Notes, long Bytes,
-    int Unreadable, int Partials, DesktopOutcome[] History, IReadOnlyList<RecoveryEvent>? Events, DateTimeOffset? BeforeRestart);
+    int Unreadable, int Partials, DesktopOutcome[] History, IReadOnlyList<RecoveryEvent>? Events, DateTimeOffset? BeforeRestart)
+{
+    // Bytes is the sum of verified readable active frame lengths, not the
+    // allocated disk usage or the total size of the profile.
+    public long? FreeBytes { get; init; }
+    // If free space was not measurable, the prior numerical calculation
+    // is incomplete. Neither dashboard nor diagnostics presents that score.
+    public int? AssessedScore => FreeBytes.HasValue ? Score : null;
+}
 
 public sealed partial class LocalCaptureStore
 {
@@ -113,13 +121,10 @@ public sealed partial class LocalCaptureStore
         return list.ToArray();
     }
 
-    public RecoveryOverview Overview(CancellationToken token)
+    internal (long LogicalBytes, int Failed, int UniqueApps, int Sites) ReadActiveOverviewMetrics(
+        IReadOnlyList<LocalCaptureSummary> records, CancellationToken token)
     {
-        if (!IsDesktopTest) throw new NotSupportedException();
-        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
-        var records = List(token);
-        var outcomes = Outcomes();
-        var events = RecoveryEvent.Recent();
+        token.ThrowIfCancellationRequested();
         var apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long size = 0;
@@ -127,8 +132,11 @@ public sealed partial class LocalCaptureStore
         foreach (var row in records)
         {
             token.ThrowIfCancellationRequested();
-            if (row.SourceSha256 == null || Read(row.Id,row.SourceSha256) is not { } capture) { failed++; continue; }
-            size += new FileInfo(Path.Combine(root,Name(row.Id))).Length;
+            if (row.SourceSha256 == null ||
+                ReadRecord(row.Id,row.SourceSha256) is not { Snapshot: var capture, FrameLength: var length }) { failed++; continue; }
+            // The same digest-verified frame supplies its logical length.
+            // Do not reopen its path or attempt to measure archive contents.
+            size += length;
             foreach (var item in capture.Targets)
             {
                 if (item.Kind == LocalCaptureTargetKind.Application) apps.Add(item.Path);
@@ -136,6 +144,41 @@ public sealed partial class LocalCaptureStore
                     foreach (var line in data.Lines) sites.Add(new Uri(line.Split('\t')[1]).IdnHost);
             }
         }
+        return (size,failed,apps.Count,sites.Count);
+    }
+
+    // Drive capacity is independent of capture sizes. The profile is on a
+    // fixed ordinary Windows drive; do not enumerate anything extra here.
+    internal static long? ProfileDriveFreeBytes(string captureRoot)
+    {
+        try
+        {
+            if(!Path.IsPathFullyQualified(captureRoot) || Path.GetPathRoot(captureRoot) is not { Length: >0 } driveRoot)
+                return null;
+            var drive = new DriveInfo(driveRoot);
+            if(drive.DriveType != DriveType.Fixed) return null;
+            long free=drive.AvailableFreeSpace;
+            return free>=0?free:null;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or System.Security.SecurityException) { return null; }
+    }
+
+    internal static int? DiskSpaceDeduction(long? free) => free switch
+    {
+        null => null, < 200L*1024*1024 => 25, _ => 0
+    };
+
+    public RecoveryOverview Overview(CancellationToken token)
+    {
+        if (!IsDesktopTest) throw new NotSupportedException();
+        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+        var records = List(token);
+        var outcomes = Outcomes();
+        var events = RecoveryEvent.Recent();
+        var metrics = ReadActiveOverviewMetrics(records,token);
+        long? free = ProfileDriveFreeBytes(root);
+        int failed = metrics.Failed;
         var newest = records.FirstOrDefault(row => row.SourceSha256 != null)?.CapturedAt;
         var findings = new List<string>();
         int score = 100;
@@ -146,12 +189,16 @@ public sealed partial class LocalCaptureStore
         if (!prefs.Protection.Enabled) Deduct(15,"Workspace protection off. Enable it in Protection.");
         if (prefs.Protection.Paused(DateTimeOffset.UtcNow)) Deduct(20,"Protection paused. Resume to record.");
         if (records.Count >= MaxCaptures-ManualCaptureReserve) Deduct(20,"Automatic history full. Review retention.");
-        if (new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace < 200L*1024*1024) Deduct(25,"Low disk space.");
+        if (DiskSpaceDeduction(free) is int points)
+        {
+            if(points>0) Deduct(points,"Low disk space.");
+        }
+        else findings.Add("Free disk space unavailable. Recovery score incomplete.");
         if (outcomes.FirstOrDefault() is { } last && (last.Status != ApprovedRestoreStatus.RequestsRecorded ||
             last.Visible is int seen && seen < last.Applications)) Deduct(15,"Last restore incomplete. Review the result.");
         var crash = events?.FirstOrDefault(row=>row.Code is 41 or 6008 or 1001);
         var before = crash == null ? null : RecoveryEvent.LastLocalBefore(records,crash.Time)?.CapturedAt;
-        return new(Math.Max(0,score),findings.ToArray(),apps.Count,sites.Count,prefs.Items.Values.Count(i=>i.Note.Length!=0),
-            size,failed,Directory.Exists(root) ? Directory.EnumerateFiles(root,"*.part").Count() : 0,outcomes,events,before);
+        return new(Math.Max(0,score),findings.ToArray(),metrics.UniqueApps,metrics.Sites,prefs.Items.Values.Count(i=>i.Note.Length!=0),
+            metrics.LogicalBytes,failed,Directory.Exists(root) ? Directory.EnumerateFiles(root,"*.part").Count() : 0,outcomes,events,before) {FreeBytes=free};
     }
 }
