@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../SessionRecovery.Preview/NativeLanguage.cs" Link="NativeLanguage.cs" />
     <ProjectReference Include="../SessionRecovery.Presentation/SessionRecovery.Presentation.csproj" />
   </ItemGroup>
 </Project>
