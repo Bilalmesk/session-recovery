@@ -4,22 +4,32 @@ public sealed record DesktopComparison(string[] Added,string[] Removed)
 {
     public static DesktopComparison Compare(LocalCaptureSnapshot from, LocalCaptureSnapshot to)
     {
-        static HashSet<string> Items(LocalCaptureSnapshot snapshot)
+        static (HashSet<string> Paths, HashSet<string> Tabs) Items(LocalCaptureSnapshot snapshot)
         {
-            var items=new HashSet<string>(StringComparer.Ordinal);
+            // Match the capture's local-path identity policy without treating
+            // URL paths as case-insensitive or claiming live filesystem identity.
+            var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var tabs=new HashSet<string>(StringComparer.Ordinal);
             foreach (var target in snapshot.Targets)
             {
-                items.Add((target.Kind==LocalCaptureTargetKind.Application?"App · ":"Folder · ")+target.Path);
+                paths.Add((target.Kind==LocalCaptureTargetKind.Application?"App · ":"Folder · ")+target.Path);
                 if (target.Context is not { } context) continue;
                 foreach (var line in context.Lines)
                     if (line.Length>0)
-                        items.Add(context.Browser>0 ? "Tab · "+line[(line.IndexOf('\t')+1)..] : "File · "+line);
+                    {
+                        if (context.Browser>0) tabs.Add("Tab · "+line[(line.IndexOf('\t')+1)..]);
+                        else paths.Add("File · "+line);
+                    }
             }
-            return items;
+            return (paths,tabs);
         }
+        static string[] Difference((HashSet<string> Paths, HashSet<string> Tabs) first,
+            (HashSet<string> Paths, HashSet<string> Tabs) second) =>
+            first.Paths.Except(second.Paths,StringComparer.OrdinalIgnoreCase)
+                .Concat(first.Tabs.Except(second.Tabs,StringComparer.Ordinal)).Order().ToArray();
         var older=Items(from);
         var newer=Items(to);
-        return new(newer.Except(older).Order().ToArray(),older.Except(newer).Order().ToArray());
+        return new(Difference(newer,older),Difference(older,newer));
     }
 }
 
