@@ -33,7 +33,7 @@ jobs:
     if: >-
       github.repository == 'Bilalmesk/session-recovery' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence' || (github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59) || (github.head_ref == 'dot/undo-receipt-binding' && github.event.pull_request.number == 66) || (github.head_ref == 'dot/verified-capture-storage-evidence' && github.event.pull_request.number == 67))
+      (github.head_ref == 'codex/native-desktop-checks' || github.head_ref == 'codex/desktop-checkpoints' || github.head_ref == 'codex/desktop-privacy' || github.head_ref == 'codex/desktop-observation' || github.head_ref == 'codex/native-protection' || github.head_ref == 'dot/session-recovery-layout-evidence' || github.head_ref == 'dot/session-recovery-thumbnail-evidence' || (github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59) || (github.head_ref == 'dot/undo-receipt-binding' && github.event.pull_request.number == 66) || (github.head_ref == 'dot/verified-capture-storage-evidence' && github.event.pull_request.number == 67) || (github.head_ref == 'dot/preview-preference-departure' && github.event.pull_request.number == 68))
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -77,7 +77,7 @@ jobs:
           python-version: '3.13.11'
           architecture: x64
       - name: Publish isolated browser test harness for the standard account
-        if: github.head_ref != 'dot/no-launch-drill-policy' && github.head_ref != 'dot/undo-receipt-binding' && github.head_ref != 'dot/verified-capture-storage-evidence'
+        if: github.head_ref != 'dot/no-launch-drill-policy' && github.head_ref != 'dot/undo-receipt-binding' && github.head_ref != 'dot/verified-capture-storage-evidence' && github.head_ref != 'dot/preview-preference-departure'
         shell: pwsh
         run: |
           $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
@@ -95,14 +95,14 @@ jobs:
           $folder=Join-Path $destination 'Brave'
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
       - name: Prepare only the disposable target selector for the focused local proofs
-        if: (github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59) || (github.head_ref == 'dot/undo-receipt-binding' && github.event.pull_request.number == 66) || (github.head_ref == 'dot/verified-capture-storage-evidence' && github.event.pull_request.number == 67)
+        if: (github.head_ref == 'dot/no-launch-drill-policy' && github.event.pull_request.number == 59) || (github.head_ref == 'dot/undo-receipt-binding' && github.event.pull_request.number == 66) || (github.head_ref == 'dot/verified-capture-storage-evidence' && github.event.pull_request.number == 67) || (github.head_ref == 'dot/preview-preference-departure' && github.event.pull_request.number == 68)
         shell: pwsh
         run: |
           $destination=Join-Path $env:ProgramFiles 'StudioBrowserFixture'
           if(Test-Path -LiteralPath $destination) { throw 'Unexpected fixture directory' }
           New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
       - name: Verify publisher desktop binaries for installed restore
-        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence' && github.head_ref != 'dot/no-launch-drill-policy' && github.head_ref != 'dot/undo-receipt-binding' && github.head_ref != 'dot/verified-capture-storage-evidence'
+        if: github.head_ref != 'dot/session-recovery-thumbnail-evidence' && github.head_ref != 'dot/no-launch-drill-policy' && github.head_ref != 'dot/undo-receipt-binding' && github.head_ref != 'dot/verified-capture-storage-evidence' && github.head_ref != 'dot/preview-preference-departure'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -136,6 +136,7 @@ jobs:
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/no-launch-drill-policy') { $targets=@('StudioDrill') }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/undo-receipt-binding') { $targets=@('StudioUndoReceipt') }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/verified-capture-storage-evidence') { $targets=@('StudioCaptureStorage') }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/preview-preference-departure') { $targets=@('StudioPreviewDepartureEn','StudioPreviewDepartureAr') }
           foreach ($browser in $targets) {
             Write-Host "Checking installed recovery with $browser"
             Set-Content -LiteralPath $target -Value $browser -Encoding ascii
@@ -154,6 +155,10 @@ jobs:
           }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/verified-capture-storage-evidence') {
             'Standard-user installed Studio: actual readable active capture lengths and separate measured profile-drive free space, one verified archive excluded, unreadable and unrelated files excluded, dashboard score and diagnostics agree. Only one owned fixture start; no restore launches or requests. Uninstall retained all four synthetic evidence files. No disk-fill or unavailable-drive simulation; validation only, no installer retained.' >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/preview-preference-departure') {
+            'Installed standard-user Studio in two isolated English and Arabic profiles: Space/Escape key messages to verified focused owned controls, explicit Save/Discard/Keep, one saved revision per accepted change, unchanged/reverted immediate routes, busy and stale saves retain the selected Protection editor, exact retained preferences; no capture records or restore publications; no observed fixture/background process starts. Physical-keyboard interaction, actual tray-denial, screen-reader output and other Windows-client configurations are outside this scenario. Validation only; no installer retained.' >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
           if ($env:SR_DESKTOP_LAB_BRANCH -ceq 'dot/session-recovery-layout-evidence') {

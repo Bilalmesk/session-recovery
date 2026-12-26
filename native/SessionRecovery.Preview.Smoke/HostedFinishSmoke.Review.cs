@@ -31,6 +31,11 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        if(Environment.GetEnvironmentVariable("SR_LAB_PREVIEW_DEPARTURE") is "en" or "ar")
+        {
+            PreviewDepartureParity(app,root);
+            return;
+        }
         if(Environment.GetEnvironmentVariable("SR_LAB_CAPTURE_STORAGE")=="1")
         {
             CaptureStorageParity(app,root,Find,Click);

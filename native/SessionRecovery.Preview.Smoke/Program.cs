@@ -23,6 +23,12 @@ if (args is ["--desktop-wizard", var setupId, "checked" or "unchecked"])
     catch (Exception ex) { Console.WriteLine($"W01 {ex.GetType().Name} {new StackTrace(ex, true).GetFrame(0)?.GetFileLineNumber()}"); Environment.ExitCode = 1; }
     return;
 }
+if (args is ["--desktop-preview-seed"])
+{
+    try { HostedFinishSmoke.SeedPreviewDeparture(); }
+    catch (Exception) { Console.WriteLine("W02 PreviewSeed 0"); Environment.ExitCode = 1; }
+    return;
+}
 if (args is ["--desktop-home", var desktopId])
 {
     try { HostedFinishSmoke.VerifyHome(int.Parse(desktopId), desktop: true); }

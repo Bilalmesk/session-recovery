@@ -105,6 +105,77 @@ try {
         Stage 'complete'
         exit 0
     }
+    $targetScenario=(Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim()
+    if($targetScenario -cin @('StudioPreviewDepartureEn','StudioPreviewDepartureAr')) {
+        Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'preview departure fresh installer'
+        $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru
+        Check ($loader.WaitForExit(120000) -and $loader.ExitCode -eq 0) 'preview departure setup'
+        foreach($item in $files.GetEnumerator()){Check ((Digest (Join-Path $app $item.Key)) -eq $item.Value) 'preview departure payload'}
+        Check (!(Test-Path -LiteralPath $data) -and $null -eq (StartupValue)) 'preview departure untouched profile'
+        $env:SR_LAB_PREVIEW_DEPARTURE=if($targetScenario -ceq 'StudioPreviewDepartureEn'){'en'}else{'ar'}
+        $language=if($env:SR_LAB_PREVIEW_DEPARTURE -ceq 'en'){1}else{2}
+        Stage "W02 PreviewLanguage $language"
+        $seed=@(& $harness --desktop-preview-seed 2>&1)
+        Check ($LASTEXITCODE -eq 0 -and @($seed | Where-Object {$_ -ceq 'W02 PreviewSeed 1'}).Count -eq 1) 'preview departure seed'
+        Stage 'W02 PreviewSeed 1'
+        $prefs=Join-Path $data 'Preferences'
+        $seedFile=Join-Path $prefs 'preferences-0001.srp'
+        Check ((Test-Path -LiteralPath $seedFile -PathType Leaf) -and @((Get-ChildItem -LiteralPath $prefs -File -Force)).Count -eq 1) 'preview departure exact seed revision'
+        $seedHash=Digest $seedFile
+        $studio=Start-Process -FilePath $exe -PassThru
+        @($studio.Id) | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'results\expected-starts.txt') -Encoding ascii
+        $allowedPreview=@('W02 PreviewKeep 1','W02 PreviewSave 1','W02 PreviewDiscard 1','W02 PreviewNoChange 1',
+            'W02 PreviewReverted 1','W02 PreviewBusy 1','W02 PreviewStale 1','W02 PreviewNoLaunch 1','W02 PreviewDisplay 1')
+        $allowedPreview+=@('W02 PreviewBaseline 1','W02 PreviewDisplayReady 1','W02 PreviewInitialSidebar 1',
+            'W02 PreviewInitialPattern 1','W02 PreviewInitialActivate 1','W02 PreviewInitialEditor 1')
+        $allowedPreview+=@(1..11 | ForEach-Object {"W02 PreviewStep $_"})
+        & $harness --desktop-home $studio.Id 2>&1 | ForEach-Object {if($_ -cin $allowedPreview){Stage $_}}
+        Check ($LASTEXITCODE -eq 0 -and $studio.WaitForExit(15000)) 'preview departure installed UI'
+        Check ((Digest $seedFile) -eq $seedHash -and $null -eq (StartupValue)) 'preview departure initial preference retained and no startup'
+        $saved=@(Get-ChildItem -LiteralPath $prefs -File -Force)
+        Check ($saved.Count -eq 4) 'preview departure exact revision count'
+        $retained=@{}
+        foreach($n in 1..4){
+            $path=Join-Path $prefs ('preferences-{0:D4}.srp' -f $n)
+            $file=Get-Item -LiteralPath $path
+            Check (!$file.PSIsContainer -and !$file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -and $file.Length -gt 0) 'preview departure ordinary preference'
+            $retained[$path]=Digest $path
+        }
+        $records=Join-Path $data 'Local Captures'
+        function PreviewNoCaptures([string]$directory) {
+            if(!(Test-Path -LiteralPath $directory)){return}
+            $recordRoot=Get-Item -LiteralPath $directory
+            Check ($recordRoot.PSIsContainer -and !$recordRoot.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) 'preview departure ordinary capture root'
+            Check (@(Get-ChildItem -LiteralPath $directory -File -Force -Filter 'capture-*.srse').Count -eq 0) 'preview departure no captures'
+        }
+        PreviewNoCaptures $records
+        PreviewNoCaptures (Join-Path $records 'Archive')
+        function PreviewNoRestore {
+            foreach($published in (Join-Path $data 'Restore Requests'),(Join-Path $records 'Outcomes')){
+                if(Test-Path -LiteralPath $published){
+                    $directory=Get-Item -LiteralPath $published
+                    Check ($directory.PSIsContainer -and !$directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) 'preview departure ordinary restore root'
+                    Check (@(Get-ChildItem -LiteralPath $published -Force).Count -eq 0) 'preview departure no restore publication'
+                }
+            }
+        }
+        PreviewNoRestore
+        $remove=(Get-ItemPropertyValue -LiteralPath $reg -Name UninstallString).Trim('"')
+        Check ($remove -ieq (Join-Path $app 'unins000.exe')) 'preview departure uninstaller'
+        $uninstaller=Start-Process -FilePath $remove -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -PassThru
+        Check ($uninstaller.WaitForExit(90000) -and $uninstaller.ExitCode -eq 0) 'preview departure uninstall'
+        Check (Wait-DesktopLabRemoval $app) 'preview departure removal deadline'
+        Check (!(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and $null -eq (StartupValue)) 'preview departure removed and no sign-in registration'
+        foreach($file in $retained.Keys){Check ((Digest $file) -eq $retained[$file]) 'preview departure preference retained'}
+        Check (@(Get-ChildItem -LiteralPath $prefs -File -Force).Count -eq 4) 'preview departure retained revision count'
+        PreviewNoCaptures $records
+        PreviewNoCaptures (Join-Path $records 'Archive')
+        PreviewNoRestore
+        Check ((Digest $setup) -eq $Expected) 'preview departure unchanged setup'
+        Stage 'W02 PreviewRetained 1'
+        Stage 'complete'
+        exit 0
+    }
     if((Get-Content -LiteralPath (Join-Path $env:ProgramFiles 'StudioBrowserFixture\target.txt') -Raw).Trim() -ceq 'StudioCaptureStorage') {
         Check ((Digest $setup) -eq $Expected -and !(Test-Path -LiteralPath $app) -and !(Test-Path -LiteralPath $data) -and !(Test-Path -LiteralPath $reg)) 'storage fresh installer'
         $loader=Start-Process -FilePath $setup -ArgumentList '/LANG=en','/NORESTART','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru

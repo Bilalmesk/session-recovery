@@ -156,10 +156,12 @@
             <Border Grid.Row="1" CornerRadius="14" Padding="20,14" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
                 <ScrollViewer x:Name="PageBody" Padding="0,0,14,0" HorizontalContentAlignment="Stretch" />
             </Border>
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
-                <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
-                <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
-                <TextBlock x:Name="PageHint" AutomationProperties.AutomationId="StudioPageHint" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource StudioMuted}" />
+            <StackPanel Grid.Row="2" Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
+                    <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
+                </StackPanel>
+                <TextBlock x:Name="PageHint" AutomationProperties.AutomationId="StudioPageHint" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StudioMuted}" />
             </StackPanel>
         </Grid>
         <Button Grid.Row="1" x:Name="ShowRestore" Visibility="Collapsed" Content="Return to restore window" HorizontalAlignment="Center" />

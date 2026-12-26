@@ -82,21 +82,44 @@ internal static class DesktopPreferencesContracts
         var key = DesktopPreferences.Key(id, new string('a', 64));
         var item = new DesktopAnnotation(true, "Reports", "مشروع");
         var first = original.Edit(2, key, item);
+        store.VerifyWriteCandidate(first);
+        check(!Directory.Exists(root),"current preference candidate preflight creates no files");
+        bool invalidCandidate=false;
+        try { store.VerifyWriteCandidate(first with {Protection=first.Protection with {Minutes=0}}); }
+        catch(InvalidDataException) { invalidCandidate=true; }
+        check(invalidCandidate && !Directory.Exists(root),"invalid startup-associated protection candidate fails before side effects");
         store.Write(first);
+        byte[] firstBytes=File.ReadAllBytes(Directory.GetFiles(root).Single());
+        bool stalePreflight=false;
+        try { store.VerifyWriteCandidate(first); } catch(StaleDesktopPreferencesException) { stalePreflight=true; }
+        check(stalePreflight && Directory.GetFiles(root).Length==1 &&
+            File.ReadAllBytes(Directory.GetFiles(root).Single()).SequenceEqual(firstBytes),
+            "stale preference preflight is typed and preserves the exact saved revision");
         var restored = store.Read();
         check(restored.Items[key] == item && restored.Theme == 2 &&
             !restored.Items.ContainsKey(DesktopPreferences.Key(id, new string('b', 64))),
             "Protected profile round trip and digest binding");
         bool stale = false;
         try { store.Write(first); }
-        catch (IOException) { stale = true; }
-        check(stale && store.Read().Revision == 1, "Stale settings cannot replace newer data");
+        catch (StaleDesktopPreferencesException) { stale = true; }
+        check(stale && store.Read().Revision == 1, "Stale settings cannot replace newer data even after a prior successful preflight");
         bool collision = false;
         try { restored.Edit(1, DesktopPreferences.Key(Guid.NewGuid(), new string('F', 64)), item with { Workspace = "reports" }); }
         catch (InvalidDataException) { collision = true; }
         check(collision, "No ambiguous workspace names");
         store.Write(restored.Edit(1, key, new DesktopAnnotation(false, "", "")));
         check(store.Read().Items.Count == 0 && Directory.GetFiles(root).Length == 2, "Clearing a label preserves the prior file");
+        var reopened=new DesktopPreferenceStore(root,Copy,Copy).Read();
+        var current=reopened.Edit(reopened.Theme,null,null);
+        store.VerifyWriteCandidate(current);
+        check(reopened.Revision==2 && reopened.Theme==1 && current.Revision==3 &&
+            Directory.GetFiles(root).Length==2,"reopening reads the latest protected revision and permits a current no-write preflight");
+        bool unreadablePreflight=false;
+        try { new DesktopPreferenceStore(root,Copy,_=>null).VerifyWriteCandidate(current); }
+        catch(InvalidDataException) { unreadablePreflight=true; }
+        check(unreadablePreflight && Directory.GetFiles(root).Length==2,
+            "unreadable protected revision cannot become a writable empty profile");
+
         bool rejected = false;
         try { new DesktopPreferenceStore(root, Copy, _ => null).Read(); }
         catch (InvalidDataException) { rejected = true; }

@@ -68,7 +68,8 @@ public sealed partial class StudioCapture
         if(_reviewWindow!=null) { _reviewWindow.Activate(); return false; }
         if(_pageResult!=null)
         {
-            EndPage();
+            if((_previewDeparture!=null && CurrentSection==key) || GuardPreviewDeparture(key)) return false;
+            if(!EndPage()) return false;
             DispatcherQueue.TryEnqueue(()=>{ OpenSection(key); SectionChanged?.Invoke(CurrentSection); });
             return true;
         }
@@ -132,7 +133,7 @@ public sealed partial class StudioCapture
         if(!_boundDashboard)
         {
             PageAccept.Click+=(_,_)=>EndPage(ContentDialogResult.Primary);
-            PageCancel.Click+=(_,_)=>EndPage();
+            PageCancel.Click+=(_,_)=>CancelInlinePage();
             RetryTabs.Click+=async (_,_)=>{
                 if(_phase!=Phase.Review || _draft is not { } draft || _service==null) return;
                 var selected=Choices.SelectedItems.OfType<CaptureChoiceRow>().Select(item=>item.Index).ToArray();

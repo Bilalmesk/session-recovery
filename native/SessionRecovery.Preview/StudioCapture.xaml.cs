@@ -109,7 +109,8 @@ public sealed partial class StudioCapture : UserControl
     internal bool HandleEscape()
     {
 #if SESSION_RECOVERY_DESKTOP_TEST
-        if (_pageResult!=null) { EndPage(); return true; }
+        if (DismissPreviewDepartureDialog()) return true; // Escape closes only the prompt.
+        if (_pageResult!=null) { CancelInlinePage(); return true; }
         if (_review!=null) return _review.HandleEscape();
 #endif
         if (_phase == Phase.Restoring) return RestoreSurface.HandleEscape();
