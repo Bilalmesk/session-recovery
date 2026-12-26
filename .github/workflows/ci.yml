@@ -190,3 +190,50 @@ jobs:
           name: installer-smoke
           path: installer-smoke
           if-no-files-found: ignore
+
+  # Separate, branch-scoped native shortcut proof using the exact ordinary MSI.
+  # No change to the ordinary installer-smoke job or its residual-folder gate.
+  msi-shortcut-lab:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.base_ref == 'main' &&
+      github.head_ref == 'dot/msi-shortcut-native-proof'
+    name: MSI installed uninstall link (${{ matrix.scenario }})
+    runs-on: windows-2025
+    timeout-minutes: 12
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [Default, Custom]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: SessionRecovery-msi
+          path: dist
+      - name: Verify actual packaged uninstall shortcut as a standard user
+        shell: pwsh
+        env:
+          SR_SHORTCUT_SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $msis = @(Get-ChildItem -LiteralPath dist -File -Filter 'SessionRecovery-*.msi')
+          if ($msis.Count -ne 1) { throw 'Expected exactly one built MSI.' }
+          $msi = $msis[0]
+          $stamp = (Get-Content -Raw -LiteralPath ($msi.FullName + '.sha256')).Trim()
+          if ($stamp -cnotmatch '^([A-F0-9a-f]{64})  (.+)$' -or $Matches[2] -cne $msi.Name) {
+            throw 'Unexpected MSI digest receipt.'
+          }
+          $digest = $Matches[1]
+          if ((Get-FileHash -LiteralPath $msi.FullName -Algorithm SHA256).Hash -ine $digest) {
+            throw 'MSI artifact digest mismatch.'
+          }
+          ./tests/Invoke-MsiShortcutLab.ps1 -Scenario $env:SR_SHORTCUT_SCENARIO -MsiPath $msi.FullName -ExpectedDigest $digest
