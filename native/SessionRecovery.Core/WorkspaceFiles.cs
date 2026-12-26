@@ -191,6 +191,22 @@ internal static class WorkspaceFiles
         return ambiguous ? ("",0) : (selected,selectedSeconds);
     }
 
+    internal static string PackLocalResources(IEnumerable<string> files)
+    {
+        // Include two quotes and a separator per resource, like the editor restore budget.
+        int remaining = 7000;
+        var list = new List<string>();
+        foreach (var file in files)
+        {
+            int cost = file.Length + 3;
+            if (cost > remaining) continue;
+            list.Add(file);
+            remaining -= cost;
+            if (remaining < 7) break; // Shortest eligible local path is four characters.
+        }
+        return string.Join('\n',list);
+    }
+
     internal static (string Resources,int Seconds) Discover(string app,nint window,DesktopPreferences rules,uint processId)
     {
         if (!Recognized(app)) return ("",0);
@@ -206,13 +222,7 @@ internal static class WorkspaceFiles
             }
             var files = ReadPaths(app,roaming).Select(Normalize).Where(Include)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(app == "windowsterminal.exe" ? 20 : 50);
-            var list = new List<string>();
-            foreach (var file in files)
-            {
-                if (list.Sum(s => s.Length+3)+file.Length > 7000) break;
-                list.Add(file);
-            }
-            return (string.Join('\n',list),0);
+            return (PackLocalResources(files),0);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return ("",0); }
     }
