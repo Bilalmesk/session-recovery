@@ -256,6 +256,12 @@ if ($uninstallExit -ne 0) {
         } catch {
             Write-Host 'Uninstall residue: diagnostics unavailable.'
         }
+        try {
+            $removeLog = & (Join-Path $PSScriptRoot 'Get-InstallerSmokeRemovalLog.ps1') -LogPath $uninstallLog -AppDir $appDir
+            Write-Host "Uninstall log: $removeLog"
+        } catch {
+            Write-Host 'Uninstall log: msiTargetRemove2327=unavailable'
+        }
     } else {
         Write-Host 'Uninstall removed the application folder.'
     }
