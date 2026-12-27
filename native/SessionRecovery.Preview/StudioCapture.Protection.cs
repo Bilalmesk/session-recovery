@@ -121,7 +121,7 @@ public sealed partial class StudioCapture
             Status.Text=message;
             _tray?.Notice(message);
         },_windowToken);
-        if (RecoveryStartup.Requested) _ = OfferRecoveryAsync(_windowToken);
+        if (RecoveryStartup.Requested || RecoveryStartup.MarkerTrackingUnavailable) _ = OfferRecoveryAsync(_windowToken);
     }
 
     private async Task WatchProtectionAsync(CancellationToken token)

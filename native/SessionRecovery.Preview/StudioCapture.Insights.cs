@@ -9,20 +9,49 @@ namespace SessionRecovery.Preview;
 
 public sealed partial class StudioCapture
 {
+    private string StartupReviewUnavailable() => L("Could not open the exact previous workspace. Choose a capture manually. [D04]",
+        "تعذر فتح مساحة العمل السابقة المحددة. اختر لقطة يدوياً. [D04]");
+
     private async Task OfferRecoveryAsync(CancellationToken token)
     {
         try
         {
-            var store = LocalCaptureStore.OpenProfile(_profile);
-            var candidate = await Task.Run(() =>
+            if(!MayReviewDesktopReport || _editing || _desktopSupportDialog!=null) return;
+            var (plan,prepared)=RecoveryStartup.TakeOffer();
+            if(RecoveryStartup.MarkerTrackingUnavailable)
             {
-                var before=RecoveryStartup.Boundary??DateTimeOffset.UtcNow;
-                return RecoveryEvent.LastLocalBefore(store.List(token),before);
-            }, token);
-            if (candidate?.CapturedAt is not { } when || candidate.SourceSha256 is not { } hash ||
-                _preferences?.Protection is not { } policy ||
-                DateTimeOffset.UtcNow-when > TimeSpan.FromHours(policy.MaxAgeHours) || token.IsCancellationRequested ||
-                !MayReviewDesktopReport || _editing || _desktopSupportDialog!=null || XamlRoot is not { } root) return;
+                Status.Text=L("Interruption tracking could not be verified. Choose a capture manually. [D04]",
+                    "تعذر التحقق من تتبع انقطاع الجلسة. اختر لقطة يدوياً. [D04]");
+                return;
+            }
+            if(RecoveryStartup.SignInTimeUnavailable)
+            {
+                Status.Text=L("Could not verify sign-in time. Choose a capture manually. [D04]",
+                    "تعذر التحقق من وقت تسجيل الدخول. اختر لقطة يدوياً. [D04]");
+                return;
+            }
+            if(plan is null)
+            {
+                Status.Text=L("No verified previous workspace is available. Choose a capture manually. [D04]",
+                    "لا تتوفر مساحة عمل سابقة تم التحقق منها. اختر لقطة يدوياً. [D04]");
+                return;
+            }
+            var store=LocalCaptureStore.OpenProfile(_profile);
+            // A sign-in-only offer selects once on the existing background
+            // scan. An interruption offer already has the exact preflight ID.
+            var candidate=await Task.Run(()=>prepared ?? plan.Select(store.List(token)),token);
+            bool available=candidate!=null && await Task.Run(()=>candidate.IsAvailable(store,token),token);
+            if(!MayReviewDesktopReport || _editing || _desktopSupportDialog!=null ||
+                token.IsCancellationRequested || XamlRoot is not { } root) return;
+            var displayNow=DateTimeOffset.UtcNow;
+            if(candidate is null || !available || _preferences?.Protection is not { } policy ||
+                candidate.CapturedAt>displayNow || displayNow-candidate.CapturedAt>TimeSpan.FromHours(policy.MaxAgeHours))
+            {
+                Status.Text=L("No verified previous workspace is available. Choose a capture manually. [D04]",
+                    "لا تتوفر مساحة عمل سابقة تم التحقق منها. اختر لقطة يدوياً. [D04]");
+                return;
+            }
+            var when=candidate.CapturedAt;
             _editing=true;
             try
             {
@@ -31,11 +60,46 @@ public sealed partial class StudioCapture
                         $"هل تريد مراجعة مساحة العمل المحفوظة في {when.ToLocalTime():g}؟")),
                     PrimaryButtonText=L("Review","مراجعة"),CloseButtonText=L("Skip","تخطي"),DefaultButton=ContentDialogButton.Close};
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog,"RecoveryOffer");
+                bool skipped=false;
+                dialog.CloseButtonClick+=(_,_)=>skipped=true;
                 var decision=await dialog.ShowAsync();
-                RecoveryStartup.Acknowledge();
-                if(decision!=ContentDialogResult.Primary || !MayReviewDesktopReport || token.IsCancellationRequested) return;
-                Present(Phase.Restoring);
-                await ShowReviewWindowAsync(candidate.Id,hash,token);
+                bool review=decision==ContentDialogResult.Primary,skip=skipped && decision==ContentDialogResult.None;
+                if(!StartupRecoveryMarkers.ExplicitDecision(MayReviewDesktopReport && ReferenceEquals(root,XamlRoot) && token==_windowToken,
+                    token.IsCancellationRequested,review,skip)) return;
+                bool CurrentOfferPage()=>MayReviewDesktopReport && ReferenceEquals(root,XamlRoot) && token==_windowToken;
+                ReviewWindowEntry? entry=null;
+                if(review)
+                {
+                    // The actual review reads the exact record again after
+                    // the prompt, and publishes choosing before returning.
+                    Present(Phase.Restoring);
+                    entry=await ShowReviewWindowAsync(candidate.Id,candidate.Digest,token,candidate);
+                }
+                bool current=review ? entry!=null && CurrentReviewWindow(entry,token) && ReferenceEquals(root,XamlRoot) &&
+                    entry.View.IsExactStartupEntry(candidate,token) : CurrentOfferPage();
+                if(!StartupRecoveryMarkers.CanAcknowledgeDecision(current,token.IsCancellationRequested,review,skip,entry!=null))
+                {
+                    if(entry!=null)
+                    {
+                        entry.StartupFailure=StartupReviewUnavailable();
+                        CloseOwnedReview(entry);
+                    }
+                    if(review && CurrentOfferPage()) Status.Text=StartupReviewUnavailable();
+                    return;
+                }
+                if(!RecoveryStartup.Acknowledge())
+                {
+                    string warning=L("Could not confirm recovery review. Choose a capture manually. [D04]",
+                        "تعذر تأكيد مراجعة الاستعادة. اختر لقطة يدوياً. [D04]");
+                    if(entry!=null)
+                    {
+                        entry.StartupFailure=warning;
+                        CloseOwnedReview(entry);
+                    }
+                    if(CurrentOfferPage()) Status.Text=warning;
+                    return;
+                }
+                if(entry!=null) entry.StartupAcknowledged=true;
             }
             finally { _editing=false; }
         }
