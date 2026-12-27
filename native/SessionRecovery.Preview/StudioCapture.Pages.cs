@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using SessionRecovery.Core;
 using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
@@ -169,22 +170,45 @@ public sealed partial class StudioCapture
             _previewOption?.Focus(FocusState.Keyboard);
     }
 
-    private async Task ShowReviewWindowAsync(Guid id,string digest,CancellationToken token)
+    private sealed record ReviewWindowEntry(Window Window,StudioCaptureRestore View)
     {
+        internal bool StartupAcknowledged {get;set;}
+        internal string? StartupFailure {get;set;}
+    }
+
+    private bool OwnReviewWindow(ReviewWindowEntry entry) =>
+        ReferenceEquals(_reviewWindow,entry.Window) && ReferenceEquals(_review,entry.View);
+
+    private bool CurrentReviewWindow(ReviewWindowEntry entry,CancellationToken token) =>
+        _visiblePage && _phase==Phase.Restoring && token==_windowToken && !token.IsCancellationRequested && OwnReviewWindow(entry);
+
+    private void CloseOwnedReview(ReviewWindowEntry entry)
+    {
+        if(OwnReviewWindow(entry)) entry.Window.Close();
+    }
+
+    private async Task<ReviewWindowEntry?> ShowReviewWindowAsync(Guid id,string digest,CancellationToken token,
+        StartupRecoveryCandidate? startup=null)
+    {
+        ReviewWindowEntry? created=null;
         try
         {
             var view = new StudioCaptureRestore { RequestedTheme=RequestedTheme, FlowDirection=FlowDirection };
             var window = new Window { Title=L("Restore a session · Session Recovery","استعادة جلسة") };
+            var entry=new ReviewWindowEntry(window,view);
+            created=entry;
             _reviewWindow=window;
             _review=view;
             window.Closed+=(_,_)=>{
-                _reviewStage=view.LastRestoreStage;
+                if(OwnReviewWindow(entry)) _reviewStage=view.LastRestoreStage;
                 view.Leave();
+                if(!OwnReviewWindow(entry)) return;
                 _reviewWindow=null;
                 _review=null;
-                if(!_visiblePage || _windowToken.IsCancellationRequested) return;
+                if(!_visiblePage || _windowToken.IsCancellationRequested || startup!=null && token!=_windowToken) return;
                 Present(Phase.History);
-                if(_preferences?.Protection.BeforeRestore==true) _=RefreshHistoryAsync();
+                if(entry.StartupFailure is { } warning) Status.Text=warning;
+                else if(_preferences?.Protection.BeforeRestore==true && (startup is null || entry.StartupAcknowledged)) _=RefreshHistoryAsync();
                 _ownerWindow?.Activate();
                 FocusWhenVisible(OpenRestore.IsEnabled?OpenRestore:CaptureNow,Phase.History);
             };
@@ -194,14 +218,38 @@ public sealed partial class StudioCapture
             var icon=System.IO.Path.Combine(AppContext.BaseDirectory,"SessionRecovery.ico");
             if(System.IO.File.Exists(icon)) window.AppWindow.SetIcon(icon);
             window.Activate();
-            await view.EnterAsync(_culture,_profile,id,digest,token);
+            bool entered=startup is null
+                ? await view.EnterAsync(_culture,_profile,id,digest,token)
+                : await view.EnterAsync(_culture,_profile,id,digest,token,startup);
+            if(startup!=null && (!entered || !CurrentReviewWindow(entry,token) || !view.IsExactStartupEntry(startup,token)))
+            {
+                entry.StartupFailure=StartupReviewUnavailable();
+                CloseOwnedReview(entry);
+                return null;
+            }
+            // Manual callers retain their existing error window and behavior.
+            return entry;
         }
         catch(Exception ex) when(ex is not OutOfMemoryException)
         {
-            _reviewWindow?.Close();
-            if(!_visiblePage) return;
-            Present(Phase.History);
-            Status.Text=L("Restore window unavailable [R06]","تعذر فتح الاستعادة [R06]");
+            if(startup is null)
+            {
+                _reviewWindow?.Close();
+                if(!_visiblePage) return null;
+                Present(Phase.History);
+                Status.Text=L("Restore window unavailable [R06]","تعذر فتح الاستعادة [R06]");
+            }
+            else
+            {
+                if(created!=null)
+                {
+                    created.StartupFailure=StartupReviewUnavailable();
+                    CloseOwnedReview(created);
+                }
+                if(_visiblePage && token==_windowToken && !token.IsCancellationRequested && _reviewWindow is null && _phase==Phase.Restoring)
+                    Present(Phase.History);
+            }
+            return null;
         }
     }
 

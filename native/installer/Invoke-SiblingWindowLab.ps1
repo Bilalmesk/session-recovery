@@ -18,6 +18,33 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or
     $env:GITHUB_BASE_REF -cne 'main' -or $env:GITHUB_REF -cnotmatch '^refs/pull/[1-9][0-9]*/merge$' -or
     $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') {throw 'Only the reviewed hosted sibling-window lab is allowed.'}
 
+# Capture only the four canonical success stages, or a bounded fixed negative
+# vocabulary. The probe runs in this controller's own logon, not the child
+# credential context. No compiler, native error, or private detail is echoed.
+function Confirm-ArmOwnLogonReceipt([object[]]$Lines,[int]$ExitCode) {
+    $success=@('W03 ArmRunnerScope 1','W03 ArmRunnerAdminToken 0','W03 ArmRunnerAdminToken 1',
+        'W03 ArmRunnerOwnLogon 1','W03 ArmRunnerComplete 1')
+    $gates=@('Process','TokenOpen','TokenOwner','TokenStatsRead','TokenStatsSize','TokenPrimary','TokenAuthId',
+        'TokenSessionRead','TokenSession','LsaQuery','LsaBuffer','LsaSize','LsaId','LsaType','LsaSession',
+        'LsaSid','LsaSidSize','LsaOwner','LsaTime','ReaderAvailable','ReaderAgrees')
+    $allowed=$success+@('W03 ArmRunnerScope 0','W03 ArmRunnerOwnLogon 0')+
+        @($gates | ForEach-Object {"W03 ArmRunnerFailure$_ 0"})
+    $ok=$ExitCode -eq 0 -and $Lines.Count -eq 4
+    for($i=0;$i -lt $Lines.Count;$i++) {
+        $index=if($Lines[$i] -is [string]){[Array]::IndexOf($allowed,$Lines[$i])}else{-1}
+        if($index -ge 0){Write-Host "ARM own-logon: $($allowed[$index])"}
+        $expected=switch($i) {
+            0 { $index -eq 0 }
+            1 { $index -in @(1,2) }
+            2 { $index -eq 3 }
+            3 { $index -eq 4 }
+            default { $false }
+        }
+        if(-not $expected){$ok=$false}
+    }
+    return $ok
+}
+
 if($Worker) {
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     $principal=[Security.Principal.WindowsPrincipal]::new($identity)
@@ -61,6 +88,20 @@ if($clientLab) {
     $os=Get-CimInstance Win32_OperatingSystem
     if ([int]$os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $os.Caption -notmatch '\bWindows 11\b') {
         throw 'Windows 11 client evidence requires a workstation.'
+    }
+    # The workflow's prior pinned SDK/Contracts step already built the exact
+    # source. This controller-only query uses its native host and does not
+    # create a test profile, install, open Studio or seed any workspace.
+    $armDotnet=Join-Path $env:ProgramFiles 'SRWin11ArmSdk\dotnet.exe'
+    $armProject=Join-Path $PSScriptRoot '../SessionRecovery.Contracts/SessionRecovery.Contracts.csproj'
+    $nativePref=$PSNativeCommandUseErrorActionPreference
+    try {
+        $PSNativeCommandUseErrorActionPreference=$false
+        $receipt=@(& $armDotnet run --no-build --no-restore --project $armProject -c Release -- --windows-arm-own-logon-capability 2>&1)
+        $probeExit=$LASTEXITCODE
+    } finally { $PSNativeCommandUseErrorActionPreference=$nativePref }
+    if(-not (Confirm-ArmOwnLogonReceipt $receipt $probeExit)){
+        throw 'Native own-runner logon capability not established.'
     }
 }
 $name='srSibling'+[Guid]::NewGuid().ToString('N').Substring(0,8)

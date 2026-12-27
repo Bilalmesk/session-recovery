@@ -87,6 +87,7 @@ $integrationBuild = $env:GITHUB_JOB -ceq 'integration' -and
 
 $labBuild = $env:GITHUB_JOB -ceq 'desktop-lab' -and $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
     ($env:GITHUB_HEAD_REF -cin @('codex/native-desktop-checks','codex/desktop-checkpoints','codex/desktop-privacy','codex/desktop-observation','codex/native-protection','dot/session-recovery-layout-evidence','dot/session-recovery-thumbnail-evidence') -or
+     ($env:GITHUB_HEAD_REF -ceq 'dot/verified-prelogon-recovery-offer' -and $env:GITHUB_REF -ceq 'refs/pull/70/merge') -or
      ($env:GITHUB_HEAD_REF -ceq 'dot/preview-preference-departure' -and $env:GITHUB_REF -ceq 'refs/pull/68/merge') -or
      ($env:GITHUB_HEAD_REF -ceq 'dot/verified-capture-storage-evidence' -and $env:GITHUB_REF -ceq 'refs/pull/67/merge') -or
      ($env:GITHUB_HEAD_REF -ceq 'dot/undo-receipt-binding' -and $env:GITHUB_REF -ceq 'refs/pull/66/merge') -or
