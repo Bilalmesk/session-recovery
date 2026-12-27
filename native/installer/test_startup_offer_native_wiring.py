@@ -39,10 +39,11 @@ class StartupOfferNativeWiring(unittest.TestCase):
             self.assertIn(required, seed)
         self.assertIn('StartupOfferLab.cs', contract_project)
         self.assertIn('StartupOfferSeed.Run()', (CONTRACTS / "Program.cs").read_text())
-        self.assertLess(seed.index("StartupOfferLab.OwnLogon()"), seed.index("Directory.CreateDirectory"))
+        self.assertLess(seed.index("StartupOfferLab.OwnLogon(ref gate)"), seed.index("Directory.CreateDirectory"))
         self.assertIn("StartupLogonAdmission 0", seed)
-        self.assertIn("CurrentUserLogonTime.Read(DateTimeOffset.UtcNow)==result.At", probe)
-        self.assertIn("type is 2 or 10 or 11 or 12 && session==process.SessionId", probe)
+        self.assertIn("var verified=CurrentUserLogonTime.Read(DateTimeOffset.UtcNow);", probe)
+        for check in ("Check(verified.HasValue);","Check(verified==result.At);","Check(type is 2 or 10 or 11 or 12);","Check(session==process.SessionId);"):
+            self.assertIn(check, probe)
         self.assertIn("own.User.Equals(new SecurityIdentifier(bytes,0))", probe)
 
     def test_live_prompt_binding_mutations_and_no_launch(self):

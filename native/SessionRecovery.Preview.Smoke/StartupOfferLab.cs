@@ -101,38 +101,74 @@ internal static class StartupOfferLab
     // Independent observer reads documented raw Win64 offsets, not the production
     // marshalling/validation helper. Only the exact same-owner primary process
     // token's authentication ID is queried; no other session enumeration.
+    // Failure receipts expose the failed guard, never the API return value, time, token or owner.
+    internal enum Gate
+    {
+        Process, TokenOpen, TokenOwner, TokenStatsRead, TokenStatsSize, TokenPrimary, TokenAuthId,
+        TokenSessionRead, TokenSession, LsaQuery, LsaBuffer, LsaSize, LsaId, LsaType, LsaSession,
+        LsaSid, LsaSidSize, LsaOwner, LsaTime, ReaderAvailable, ReaderAgrees, Freshness
+    }
+
     internal static Logon Observe(Process process)
     {
+        var gate=Gate.Process;
+        return Observe(process,ref gate);
+    }
+    private static Logon Observe(Process process,ref Gate gate)
+    {
+        gate=Gate.Process;
         using var own=WindowsIdentity.GetCurrent();
         Check(!process.HasExited && process.SessionId>0 && IntPtr.Size==8);
+        gate=Gate.TokenOpen;
         bool opened=OpenProcessToken(process.Handle,8,out var token);
         using(token)
         {
             Check(opened && !token.IsInvalid);
+            gate=Gate.TokenOwner;
             using var identity=new WindowsIdentity(token.DangerousGetHandle());
             Check(own.User!=null && identity.User!=null && own.User.Equals(identity.User));
+            gate=Gate.TokenStatsRead;
             nint info=Marshal.AllocHGlobal(56), data=0;
             try
             {
-                Check(GetTokenInformation(token,10,info,56,out uint used) && used==56 && Marshal.ReadInt32(info,24)==1);
+                Check(GetTokenInformation(token,10,info,56,out uint used));
+                gate=Gate.TokenStatsSize;
+                Check(used==56);
+                gate=Gate.TokenPrimary;
+                Check(Marshal.ReadInt32(info,24)==1);
+                gate=Gate.TokenAuthId;
                 var id=new Luid {Low=unchecked((uint)Marshal.ReadInt32(info,8)),High=Marshal.ReadInt32(info,12)};
                 Check(id.Low!=0 || id.High!=0);
-                Check(GetTokenInformation(token,12,info,4,out used) && used==4 &&
-                    Marshal.ReadInt32(info)==process.SessionId);
-                Check(LsaGetLogonSessionData(ref id,out data)==0 && data!=0);
+                gate=Gate.TokenSessionRead;
+                Check(GetTokenInformation(token,12,info,4,out used) && used==4);
+                gate=Gate.TokenSession;
+                Check(Marshal.ReadInt32(info)==process.SessionId);
+                gate=Gate.LsaQuery;
+                Check(LsaGetLogonSessionData(ref id,out data)==0);
+                gate=Gate.LsaBuffer;
+                Check(data!=0);
+                gate=Gate.LsaSize;
                 uint size=unchecked((uint)Marshal.ReadInt32(data));
-                Check(size is >=88 and <=4096 &&
-                    unchecked((uint)Marshal.ReadInt32(data,4))==id.Low && Marshal.ReadInt32(data,8)==id.High);
+                Check(size is >=88 and <=4096);
+                gate=Gate.LsaId;
+                Check(unchecked((uint)Marshal.ReadInt32(data,4))==id.Low && Marshal.ReadInt32(data,8)==id.High);
+                gate=Gate.LsaType;
                 uint type=unchecked((uint)Marshal.ReadInt32(data,64));
+                Check(type is 2 or 10 or 11 or 12);
+                gate=Gate.LsaSession;
                 int session=Marshal.ReadInt32(data,68);
-                Check(type is 2 or 10 or 11 or 12 && session==process.SessionId);
+                Check(session==process.SessionId);
+                gate=Gate.LsaSid;
                 nint sid=Marshal.ReadIntPtr(data,72);
                 Check(sid!=0 && IsValidSid(sid));
+                gate=Gate.LsaSidSize;
                 uint length=GetLengthSid(sid);
                 Check(length==(uint)own.User!.BinaryLength && length>=SecurityIdentifier.MinBinaryLength && length<=SecurityIdentifier.MaxBinaryLength);
+                gate=Gate.LsaOwner;
                 byte[] bytes=new byte[(int)length];
                 try { Marshal.Copy(sid,bytes,0,bytes.Length); Check(own.User.Equals(new SecurityIdentifier(bytes,0))); }
                 finally { CryptographicOperations.ZeroMemory(bytes); }
+                gate=Gate.LsaTime;
                 var at=DateTimeOffset.FromFileTime(Marshal.ReadInt64(data,80)).ToUniversalTime();
                 Check(at>DateTimeOffset.UnixEpoch && at<=DateTimeOffset.UtcNow);
                 return new(id.Low,id.High,session,type,at.UtcTicks);
@@ -142,9 +178,18 @@ internal static class StartupOfferLab
     }
     internal static Logon OwnLogon()
     {
+        Gate ignored=default;
+        return OwnLogon(ref ignored);
+    }
+    internal static Logon OwnLogon(ref Gate gate)
+    {
         using var own=Process.GetCurrentProcess();
-        var result=Observe(own);
-        Check(CurrentUserLogonTime.Read(DateTimeOffset.UtcNow)==result.At);
+        var result=Observe(own,ref gate);
+        gate=Gate.ReaderAvailable;
+        var verified=CurrentUserLogonTime.Read(DateTimeOffset.UtcNow);
+        Check(verified.HasValue);
+        gate=Gate.ReaderAgrees;
+        Check(verified==result.At);
         return result;
     }
     internal sealed record Row(string Label,Guid Id,string Digest,long Ticks,bool Imported);

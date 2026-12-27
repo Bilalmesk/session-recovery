@@ -14,15 +14,18 @@ internal static class StartupOfferSeed
         Console.WriteLine("W02 StartupScope 1");
         StartupOfferLab.Logon logonProof;
         DateTimeOffset logon,now;
+        var gate=StartupOfferLab.Gate.Process;
         try
         {
-            logonProof=StartupOfferLab.OwnLogon();
+            logonProof=StartupOfferLab.OwnLogon(ref gate);
+            gate=StartupOfferLab.Gate.Freshness;
             logon=logonProof.At;
             now=DateTimeOffset.UtcNow;
             StartupOfferLab.Check(logon.AddTicks(1)<=now && now-logon<TimeSpan.FromMinutes(30));
         }
         catch(Exception)
         {
+            Console.WriteLine($"W02 StartupLogonFailure{gate} 0");
             Console.WriteLine("W02 StartupLogonAdmission 0");
             throw;
         }

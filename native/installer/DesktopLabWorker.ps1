@@ -7,6 +7,22 @@ $log = Join-Path $PSScriptRoot 'results\stages.txt'
 function Stage([string]$Value) { Add-Content -LiteralPath $log -Value $Value }
 function Check([bool]$Value, [string]$Reason) { if (-not $Value) { Stage "FAIL $Reason"; exit 1 } }
 function Digest([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+# Read only closed-vocabulary output from the helper. Only the four exact success
+# rows in order, with exit zero, admit the installer workflow to the next step.
+function Confirm-StartupSeedReceipt([object[]]$Lines,[int]$ExitCode) {
+    $expected=@('W02 StartupScope 1','W02 StartupLogonAdmission 1','W02 StartupEventsBounded 1','W02 StartupSeed 1')
+    $gates=@('Process','TokenOpen','TokenOwner','TokenStatsRead','TokenStatsSize','TokenPrimary','TokenAuthId',
+        'TokenSessionRead','TokenSession','LsaQuery','LsaBuffer','LsaSize','LsaId','LsaType','LsaSession',
+        'LsaSid','LsaSidSize','LsaOwner','LsaTime','ReaderAvailable','ReaderAgrees','Freshness')
+    $allowed=$expected+@('W02 StartupLogonAdmission 0','W02 StartupSeed 0')+@($gates | ForEach-Object {"W02 StartupLogonFailure$_ 0"})
+    $ok=$ExitCode -eq 0 -and $Lines.Count -eq $expected.Count
+    for($i=0;$i -lt $Lines.Count;$i++){
+        $index=if($Lines[$i] -is [string]){[Array]::IndexOf($allowed,$Lines[$i])}else{-1}
+        if($index -ge 0){Stage $allowed[$index]}
+        if($index -ne $i -or $i -ge $expected.Count){$ok=$false}
+    }
+    return $ok
+}
 # Inno's second phase retires its first-phase process before deleting the original uninstaller
 # and retrying directory removal. Observe that already-running cleanup for at most 30 seconds.
 # Do not retry the uninstall or delete anything. The callers still verify exact absence.
@@ -122,10 +138,7 @@ try {
             $seedReceipt=@(& $seeder --desktop-startup-seed 2>&1)
             $seedExit=$LASTEXITCODE
         } finally { $PSNativeCommandUseErrorActionPreference=$nativePref }
-        $seedExpected=@('W02 StartupScope 1','W02 StartupLogonAdmission 1','W02 StartupEventsBounded 1','W02 StartupSeed 1')
-        foreach($stage in $seedReceipt){if($stage -cin ($seedExpected+@('W02 StartupLogonAdmission 0','W02 StartupSeed 0'))){Stage $stage}}
-        Check ($seedExit -eq 0 -and (($seedReceipt | Where-Object {$_ -cmatch '^W02 Startup[A-Za-z]+ [01]$'}) -join '|') -ceq
-            ($seedExpected -join '|')) 'startup offer real logon and seed'
+        Check (Confirm-StartupSeedReceipt $seedReceipt $seedExit) 'startup offer real logon and seed'
         # Only the exact installed command in this newly created user hive.
         # The test invokes the command, not a Windows sign-in or logon replay.
         $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
