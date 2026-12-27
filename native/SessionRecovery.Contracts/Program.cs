@@ -31,6 +31,11 @@ if (args is ["--windows-vlc-projection"])
     finally { scratch.Delete(recursive: true); }
     return;
 }
+if (args is ["--windows-arm-own-logon-capability"])
+{
+    Environment.ExitCode=OperatingSystem.IsWindows()?WindowsArmLogonCapability.Run():WindowsArmLogonCapability.ScopeRefused();
+    return;
+}
 if (args is ["--desktop-startup-seed"])
 {
     if(!OperatingSystem.IsWindows()) { Environment.ExitCode=1; return; }
@@ -240,6 +245,7 @@ try
     DesktopPreferencesContracts.Run(root, Check);
     CaptureStorageContracts.Run(root, Check);
     StartupRecoveryOfferContracts.Run(root, Check);
+    WindowsArmLogonCapability.CheckRouteContracts(Check);
     FirefoxSessionContracts.Run(Check);
     ChromiumSessionContracts.Run(Check);
     BrowserTabReviewContracts.Run(Check);
