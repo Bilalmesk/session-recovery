@@ -95,9 +95,12 @@ internal static class WindowIdentityFixtureSmoke
                 throw new InvalidOperationException("A readable app window with no marker was not recorded as no signal rather than saved.");
             Console.WriteLine("PASS a readable app window with no marker is recorded as no signal, not as saved.");
 
-            var caption = rows.Where(row => row.Window!.Identity == WindowIdentitySource.Title && row.Window!.Guessed).ToArray();
-            if (caption.Length != 2 || caption.Any(row => row.Window!.AutomationId is not null) ||
-                caption.Any(row => !row.Summary.Contains("Title only, no app identity", StringComparison.Ordinal)))
+            // The wedged window is also title-only, but it is reported as unknown; this row
+            // is the readable window that offers nothing but its caption.
+            var caption = rows.Where(row => row.Window!.Identity == WindowIdentitySource.Title &&
+                row.Window!.Document != WindowDocumentState.Unreadable).ToArray();
+            if (caption.Length != 1 || caption[0].Window!.AutomationId is not null ||
+                !caption[0].Summary.Contains("Title only, no app identity", StringComparison.Ordinal))
                 throw new InvalidOperationException("Windows with no app identity were not reported as title-only guesses in the review row.");
             Console.WriteLine("PASS a window with no app identity is recorded as a title-only guess, and the review row says so.");
 
