@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
-    <InternalsVisibleTo Include="SessionRecovery.Presentation.Tests" />
-    <None Update="Samples/session-*.json" Condition="'$(SessionRecoveryDesktopTest)' != 'true'" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-</Project>
