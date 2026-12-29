@@ -58,10 +58,22 @@ public sealed record WindowEvidence
 
     [JsonIgnore] public bool Guessed => Identity != WindowIdentitySource.Automation;
 
-    /// <summary>One short tag for the capture review row, or empty when there is nothing to say.</summary>
-    [JsonIgnore] public string Tag =>
-        Document == WindowDocumentState.Unreadable ? "Unsaved state unknown" :
-        Guessed ? "Title only, no app identity" : "";
+    /// <summary>
+    /// What the row says. The row answers "is my work safe" and nothing else, so it carries
+    /// a safety state or nothing at all. How the window was measured is a different
+    /// question and belongs in <see cref="Detail"/>: a caveat repeated on most rows is a
+    /// caveat nobody reads by the time it matters.
+    /// </summary>
+    [JsonIgnore] public string Tag => Document == WindowDocumentState.Unreadable ? "Unsaved state unknown" : "";
+
+    /// <summary>
+    /// What the detail says: the evidence, including that a restore of a caption-only
+    /// window would be a guess. This is what the restore row shows, so a restore that
+    /// guessed says so where the person decides.
+    /// </summary>
+    [JsonIgnore] public string Detail => Guessed
+        ? "Identified by its caption only: this app reports no identity for the window, so restoring it is a guess. " + Basis
+        : Basis;
 
     internal bool Valid() => Enum.IsDefined(typeof(WindowIdentitySource), Identity) &&
         Enum.IsDefined(typeof(WindowDocumentState), Document) &&

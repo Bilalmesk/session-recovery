@@ -100,9 +100,11 @@ internal static class WindowIdentityFixtureSmoke
             var caption = rows.Where(row => row.Window!.Identity == WindowIdentitySource.Title &&
                 row.Window!.Document != WindowDocumentState.Unreadable).ToArray();
             if (caption.Length != 1 || caption[0].Window!.AutomationId is not null ||
-                !caption[0].Summary.Contains("Title only, no app identity", StringComparison.Ordinal))
-                throw new InvalidOperationException("Windows with no app identity were not reported as title-only guesses in the review row.");
-            Console.WriteLine("PASS a window with no app identity is recorded as a title-only guess, and the review row says so.");
+                !caption[0].Detail.Contains("restoring it is a guess", StringComparison.Ordinal))
+                throw new InvalidOperationException("A window with no app identity did not record that a restore of it would be a guess.");
+            if (rows.Any(row => row.Summary.Contains("Title only", StringComparison.Ordinal)))
+                throw new InvalidOperationException("A review row carried how the window was measured instead of only whether the work is safe.");
+            Console.WriteLine("PASS a caption-only window keeps the measurement off the row and says in its detail that restoring it is a guess.");
 
             var wedged = rows.Where(row => row.Window!.Document == WindowDocumentState.Unreadable).ToArray();
             if (wedged.Length != 1 || !wedged[0].Window!.Basis.Contains("did not answer within", StringComparison.Ordinal) ||

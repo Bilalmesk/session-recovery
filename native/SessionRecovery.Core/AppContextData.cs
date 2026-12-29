@@ -25,7 +25,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         "\nThe browser controls which pages reopen." : "") +
         (Resources.Length == 0 ? "" : "\n"+string.Join("\n",Lines.Select(line=>Browser == 0 ? line :
             $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}"))) +
-        (Window is { Basis.Length: >0 } evidence ? "\n" + evidence.Basis : "");
+        (Window is { Detail.Length: >0 } evidence ? "\n" + evidence.Detail : "");
 
     internal bool Valid(string image)
     {
