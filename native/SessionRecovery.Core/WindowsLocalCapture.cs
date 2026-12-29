@@ -195,7 +195,11 @@ public sealed partial class LocalCaptureService
         var writer = new DesktopPeriodicWriter(this, store, ReviewedTargets(draft, selection), verify,
             DesktopConditions.MayCapture, TimeProvider.System);
         var host = new AutomaticCheckpointCoordinator(TimeProvider.System, checkpointLease, writer);
-        host.SetPolicy(new AutomaticCheckpointPolicy { Enabled = true, Period = TimeSpan.FromMinutes(minutes) });
+        // WorkspaceEvents lets the host's document watch turn a real desktop transition into
+        // a checkpoint between ticks. Without it the coordinator ignores every signal, which
+        // is why the signal path had no producer and no effect before now.
+        host.SetPolicy(new AutomaticCheckpointPolicy
+        { Enabled = true, WorkspaceEvents = true, Period = TimeSpan.FromMinutes(minutes) });
         host.SetSession(CheckpointSession.Ready);
         return host;
     }

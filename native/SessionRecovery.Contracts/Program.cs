@@ -202,6 +202,7 @@ try
     OwnedWindowContracts.Run(Check);
     await LocalCaptureContracts.RunAsync(root, Check);
     await AutomaticCheckpointContracts.RunAsync(root, Check);
+    DocumentWatchContracts.Run(Check);
     await SnapshotComparisonContracts.RunAsync(root, Check);
     CaptureFixtureDiagnosticsContracts.Run(Check);
     CaptureDataProfileContracts.Run(root, Check);

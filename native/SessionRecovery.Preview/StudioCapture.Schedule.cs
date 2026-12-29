@@ -101,6 +101,29 @@ public sealed partial class StudioCapture
 
     private async Task FollowScheduleAsync(AutomaticCheckpointCoordinator host, CancellationToken token)
     {
+        // The document watch is the signal for the moments between ticks: a document that
+        // becomes dirty, or the set of open documents changing. The periodic timer stays and
+        // is not replaced, because a hook cannot see an app whose thread never pumps a
+        // message, and a recovery tool whose only trigger is an event stream fails silently
+        // when the stream stops. Neither covers the other's gaps alone.
+        DocumentWatch? watch = null;
+        try
+        {
+            if (OperatingSystem.IsWindows()) watch = DocumentWatch.Attach(host.Observe);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A desktop that refuses the hook still gets periodic saves.
+        }
+        try
+        {
+            await FollowTicksAsync(host, token);
+        }
+        finally { watch?.Dispose(); }
+    }
+
+    private async Task FollowTicksAsync(AutomaticCheckpointCoordinator host, CancellationToken token)
+    {
         try
         {
             while (await host.WaitUntilDueAsync(token))
