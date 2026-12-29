@@ -53,12 +53,13 @@ public sealed class AutomaticCheckpointCoordinator
     private static readonly TimeSpan StructuralCooldown = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TitleQuiet = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TitleMax = TimeSpan.FromSeconds(60);
-    // This paces a title checkpoint after the previous checkpoint of ANY kind, across the
-    // whole desktop: there is one _attempt field, not one per window, so at most one
-    // unsaved-work checkpoint may happen per two minutes for the whole desktop, and a second
-    // document becoming dirty waits behind the first. Per-window pacing would mean the signal
-    // carries a window identity and this class keeps a map of last attempts per window. That
-    // is not built; this sentence is here so the global shape is read rather than discovered.
+    // How long one window waits before it may produce another unsaved-work checkpoint. The
+    // pacing is per window: two documents becoming dirty a few seconds apart each get their
+    // own checkpoint, and a busy desktop opening and closing windows cannot starve them. What
+    // this still costs the person: if they edit the same document, save, and edit it again
+    // inside two minutes, the second edit is not checkpointed on its own - the periodic timer
+    // and the next transition cover it. A caller that offers no window identity is paced as
+    // one window, which is what this was before the identity existed.
     private static readonly TimeSpan TitleCooldown = TimeSpan.FromSeconds(120);
     private const int MaxRetries = 2;
 
@@ -75,6 +76,12 @@ public sealed class AutomaticCheckpointCoordinator
     private TimeSpan? _pauseDeadline;
     private TimeSpan _periodic;
     private (TimeSpan First, TimeSpan Last)? _structural;
+    // When each window last produced an unsaved-work checkpoint. Pacing is per window: one
+    // document becoming dirty must not wait behind another window's checkpoint, which is what
+    // a single timestamp here used to make it do. The empty key is the caller that offers no
+    // window identity, and it paces as one window did before.
+    private readonly Dictionary<string, TimeSpan> _titleAttempts = new(StringComparer.Ordinal);
+    private string _titleKey = "";
     private (TimeSpan First, TimeSpan Last)? _title;
     private TimeSpan? _attempt;
     private TimeSpan? _retry;
@@ -146,9 +153,10 @@ public sealed class AutomaticCheckpointCoordinator
         RequestCancel(work);
     }
 
-    public void Observe(CheckpointSignal signal)
+    public void Observe(CheckpointSignal signal, string? window = null)
     {
         if (!Enum.IsDefined(signal)) throw new ArgumentOutOfRangeException(nameof(signal));
+        string key = window ?? "";
         lock (_gate)
         {
             TimeSpan now = Now;
@@ -161,7 +169,17 @@ public sealed class AutomaticCheckpointCoordinator
                 _title = null; // A shorter structural signal wins over title noise.
             }
             else if (_structural is null)
+            {
+                // This window's own pacing, not the desktop's: a window that already produced an
+                // unsaved-work checkpoint waits out its cooldown, and every other window does
+                // not. The person loses at most this document's typing, never the whole
+                // desktop's turn.
+                if (_titleAttempts.TryGetValue(key, out var paced) && now < paced + TitleCooldown) return;
+                // Bounded memory on a desktop that opens and closes windows all day.
+                if (_titleAttempts.Count > 256) _titleAttempts.Clear();
                 _title = (_title?.First ?? now, now);
+                _titleKey = key;
+            }
             else return;
             // Stay with the earlier timer when a burst delays its deadline.
             // Faster events can move it earlier; later ones don't churn timers.
@@ -252,6 +270,7 @@ public sealed class AutomaticCheckpointCoordinator
             reason = pending;
             if (reason != CheckpointReason.Retry)
                 _retryPacing = reason == CheckpointReason.TitleOnly ? TitleCooldown : StructuralCooldown;
+            if (reason == CheckpointReason.TitleOnly) _titleAttempts[_titleKey] = now;
             revision = _revision;
             _structural = _title = null;
             _retry = null;
@@ -369,7 +388,6 @@ public sealed class AutomaticCheckpointCoordinator
         else if (_title is { } title)
         {
             TimeSpan at = Min(title.Last + TitleQuiet, title.First + TitleMax);
-            if (_attempt is { } attempted) at = Max(at, attempted + TitleCooldown);
             if (at < result.Item1) result = (at, CheckpointReason.TitleOnly);
         }
         if (_retry is { } retry) return (retry, CheckpointReason.Retry);

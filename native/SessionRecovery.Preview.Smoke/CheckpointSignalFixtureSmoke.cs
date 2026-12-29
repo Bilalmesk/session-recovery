@@ -83,7 +83,7 @@ internal static class CheckpointSignalFixtureSmoke
         // Count the signals as well as the captures: a rate test that only counts captures
         // cannot tell a hook that filtered correctly from a hook that never fired.
         int emitted = 0;
-        using var watch = DocumentWatch.Attach(signal => { Interlocked.Increment(ref emitted); coordinator.Observe(signal); });
+        using var watch = DocumentWatch.Attach((signal, window) => { Interlocked.Increment(ref emitted); coordinator.Observe(signal, window); });
         Console.WriteLine($"Hook installed: {watch.Installed}.");
         var driver = Task.Run(async () =>
         {

@@ -80,7 +80,7 @@ public sealed class DocumentWatch : IDisposable
     private const uint Quit = 0x0012;
 
     private readonly DocumentWatchRule rule = new();
-    private readonly Action<CheckpointSignal> emit;
+    private readonly Action<CheckpointSignal, string> emit;
     private readonly HookProcedure procedure;
     private readonly ManualResetEventSlim ready = new(false);
     private readonly Thread thread;
@@ -118,7 +118,7 @@ public sealed class DocumentWatch : IDisposable
         return GetUserObjectInformationW(handle, 2 /* UOI_NAME */, text, 256, out _) ? text.ToString() : "unnamed";
     }
 
-    public static DocumentWatch Attach(Action<CheckpointSignal> emit, WatchRange range = WatchRange.Documents)
+    public static DocumentWatch Attach(Action<CheckpointSignal, string> emit, WatchRange range = WatchRange.Documents)
     {
         ArgumentNullException.ThrowIfNull(emit);
         return new DocumentWatch(emit, range);
@@ -140,7 +140,7 @@ public sealed class DocumentWatch : IDisposable
     /// <summary>Every callback received, before any filtering. Zero here means the hook is not being called at all.</summary>
     public int Callbacks => Volatile.Read(ref callbacks);
 
-    private DocumentWatch(Action<CheckpointSignal> emit, WatchRange range)
+    private DocumentWatch(Action<CheckpointSignal, string> emit, WatchRange range)
     {
         this.emit = emit;
         this.range = range;
@@ -197,13 +197,13 @@ public sealed class DocumentWatch : IDisposable
         {
             if (type == ObjectDestroy)
             {
-                Signal(rule.Forget(window));
+                Signal(rule.Forget(window), window);
                 return;
             }
             if (!IsWindowVisible(window) || GetWindowThreadProcessId(window, out uint owner) == 0 ||
                 owner == (uint)Environment.ProcessId) return;
             // Caption only, never automation: this callback must never wait on an app.
-            Signal(rule.Observe(window, WindowRecovery.HasMarker(WindowRecovery.Caption(window))));
+            Signal(rule.Observe(window, WindowRecovery.HasMarker(WindowRecovery.Caption(window))), window);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -211,10 +211,12 @@ public sealed class DocumentWatch : IDisposable
         }
     }
 
-    private void Signal(DocumentSignal signal)
+    private void Signal(DocumentSignal signal, nint window)
     {
         if (signal == DocumentSignal.None) return;
-        emit(signal == DocumentSignal.SetChanged ? CheckpointSignal.Workspace : CheckpointSignal.TitleOnly);
+        // The window is the pacing key: one document's checkpoint must not delay another's.
+        emit(signal == DocumentSignal.SetChanged ? CheckpointSignal.Workspace : CheckpointSignal.TitleOnly,
+            "w" + window.ToString());
     }
 
     public void Dispose()
