@@ -22,11 +22,12 @@ internal static class CheckpointSignalFixtureSmoke
         {
             if (message == 0x000C /* WM_SETTEXT */)
             {
-                var text = new System.Text.StringBuilder(512);
-                _ = GetWindowTextW(window, text, text.Capacity);
-                string asked = text.ToString();
+                // WM_SETTEXT arrives before the window text is updated, so read the offered
+                // string from the message rather than from the window.
+                string asked = Marshal.PtrToStringUni(l) ?? "";
                 // The change has to come from this process: the watching process skips its own
                 // events, so a title it sets itself would never reach the hook.
+                File.WriteAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"), asked);
                 if (asked.Contains("CMD:CHURN", StringComparison.Ordinal))
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
@@ -116,6 +117,8 @@ internal static class CheckpointSignalFixtureSmoke
             Thread.Sleep(8000);
             int churned = Count(store);
             var status = coordinator.GetStatus();
+            Console.WriteLine("Host last saw: " + (File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"))
+                ? File.ReadAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt")) : "nothing"));
             Console.WriteLine($"Signals: {emitted}. Callbacks: documents {watch.Callbacks}, foreground {foreground.Callbacks}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
             if (watch.Callbacks < 100)
                 throw new InvalidOperationException($"The window hook received {watch.Callbacks} callback(s) for a thousand title changes, so delivery is not proved.");
