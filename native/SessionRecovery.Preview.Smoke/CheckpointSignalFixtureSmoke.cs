@@ -71,7 +71,10 @@ internal static class CheckpointSignalFixtureSmoke
         if (draft.Items.Count == 0) throw new InvalidOperationException("This runner has no eligible capture targets.");
         using var cancel = new CancellationTokenSource();
         var coordinator = service.StartReviewedSchedule(draft, Enumerable.Range(0, draft.Items.Count).ToArray(), 60);
-        using var watch = DocumentWatch.Attach(coordinator.Observe);
+        // Count the signals as well as the captures: a rate test that only counts captures
+        // cannot tell a hook that filtered correctly from a hook that never fired.
+        int emitted = 0;
+        using var watch = DocumentWatch.Attach(signal => { Interlocked.Increment(ref emitted); coordinator.Observe(signal); });
         var driver = Task.Run(async () =>
         {
             try { while (await coordinator.WaitUntilDueAsync(cancel.Token)) await Task.Run(() => coordinator.WakeAsync(cancel.Token), cancel.Token); }
@@ -87,6 +90,12 @@ internal static class CheckpointSignalFixtureSmoke
             for (int i = 0; i < 1000; i++) SetWindowTextW(window, $"{Prefix} - doc.txt ({i})");
             Thread.Sleep(6000);
             int churned = Count(store);
+            var status = coordinator.GetStatus();
+            Console.WriteLine($"Signals: {emitted}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}.");
+            if (emitted == 0)
+                throw new InvalidOperationException("The window hook produced no signal at all, so this proves nothing yet.");
+            if (emitted > 5)
+                throw new InvalidOperationException($"A thousand meaningless title changes produced {emitted} signals.");
             if (churned != before)
                 throw new InvalidOperationException($"A thousand meaningless title changes produced {churned - before} checkpoint(s).");
             Console.WriteLine("PASS a thousand title changes that change nothing about unsaved work produce no checkpoints.");
