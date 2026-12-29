@@ -18,26 +18,7 @@ internal static class CheckpointSignalFixtureSmoke
 
     internal static void Host()
     {
-        keepAlive = (window, message, w, l) =>
-        {
-            if (message == 0x000C /* WM_SETTEXT */)
-            {
-                // WM_SETTEXT arrives before the window text is updated, so read the offered
-                // string from the message rather than from the window.
-                string asked = Marshal.PtrToStringUni(l) ?? "";
-                // The change has to come from this process: the watching process skips its own
-                // events, so a title it sets itself would never reach the hook.
-                File.WriteAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"), asked);
-                if (asked.Contains("CMD:CHURN", StringComparison.Ordinal))
-                    ThreadPool.QueueUserWorkItem(_ =>
-                    {
-                        for (int i = 0; i < 1000; i++) SetWindowTextW(window, $"{Prefix} - doc.txt ({i})");
-                    });
-                else if (asked.Contains("CMD:DIRTY", StringComparison.Ordinal))
-                    ThreadPool.QueueUserWorkItem(_ => SetWindowTextW(window, Prefix + " - doc.txt*"));
-            }
-            return DefWindowProcW(window, message, w, l);
-        };
+        keepAlive = (window, message, w, l) => DefWindowProcW(window, message, w, l);
         nint instance = GetModuleHandleW(null);
         var windowClass = new WindowClass
         {
@@ -49,9 +30,6 @@ internal static class CheckpointSignalFixtureSmoke
             60, 60, 420, 240, 0, 0, instance, 0);
         if (window == 0) throw new InvalidOperationException("The fixture window could not be created.");
         ShowWindow(window, 5);
-        // A heartbeat written before the message loop: if this file exists but the command
-        // file does not, the window procedure is not being called at all.
-        File.WriteAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host-alive.txt"), "alive");
         while (GetMessageW(out Message message, 0, 0, 0) > 0)
         {
             TranslateMessage(ref message);
@@ -96,13 +74,8 @@ internal static class CheckpointSignalFixtureSmoke
         // Count the signals as well as the captures: a rate test that only counts captures
         // cannot tell a hook that filtered correctly from a hook that never fired.
         int emitted = 0;
-        Console.WriteLine("Desktop: " + DocumentWatch.DescribeDesktop());
         using var watch = DocumentWatch.Attach(signal => { Interlocked.Increment(ref emitted); coordinator.Observe(signal); });
         Console.WriteLine($"Hook installed: {watch.Installed}.");
-        // A second watch on the coarser event class, counting only: if the desktop delivers
-        // one class and not the other, this says which, and if both are silent the hook is
-        // not being called at all rather than being filtered out.
-        using var foreground = DocumentWatch.Attach(_ => { }, WatchRange.Foreground);
         var driver = Task.Run(async () =>
         {
             try { while (await coordinator.WaitUntilDueAsync(cancel.Token)) await Task.Run(() => coordinator.WakeAsync(cancel.Token), cancel.Token); }
@@ -114,24 +87,21 @@ internal static class CheckpointSignalFixtureSmoke
             int before = Count(store);
             Console.WriteLine($"Baseline after the window appeared: {before} capture(s).");
 
-            // A thousand title changes that never say anything about unsaved work, made by the
-            // window's own process, which is how a real editor makes them.
-            _ = SetWindowTextW(window, "CMD:CHURN");
-            Thread.Sleep(1000);
-            // If the title did not change, cross-process window messaging is not landing on
-            // this desktop at all, and nothing about the hook can be concluded from it.
-            var after = new System.Text.StringBuilder(512);
-            _ = GetWindowTextW(window, after, after.Capacity);
-            Console.WriteLine($"After the command the window title reads: {after}.");
-            Thread.Sleep(7000);
+            // The runner does not deliver real window events to this process - the fixture
+            // proved that by changing the title and watching its own window procedure never
+            // run - so the event is injected through the same callback the hook calls. That
+            // proves everything below the OS, and nothing about the OS.
+            for (int i = 0; i < 1000; i++)
+            {
+                _ = SetWindowTextW(window, $"{Prefix} - doc.txt ({i})");
+                watch.Feed(0x800C /* EVENT_OBJECT_NAMECHANGE */, window);
+            }
+            Thread.Sleep(6000);
             int churned = Count(store);
             var status = coordinator.GetStatus();
-            Console.WriteLine("Host last saw: " + (File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"))
-                ? File.ReadAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt")) : "nothing") +
-                $". Host heartbeat: {File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host-alive.txt"))}, host exited: {host.HasExited}.");
-            Console.WriteLine($"Signals: {emitted}. Callbacks: documents {watch.Callbacks}, foreground {foreground.Callbacks}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
-            if (watch.Callbacks < 100)
-                throw new InvalidOperationException($"The window hook received {watch.Callbacks} callback(s) for a thousand title changes, so delivery is not proved.");
+            Console.WriteLine($"Signals: {emitted}. Callbacks: {watch.Callbacks}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}.");
+            if (watch.Callbacks < 1000)
+                throw new InvalidOperationException($"The injected events did not reach the callback: {watch.Callbacks} of 1000.");
             if (emitted > 2)
                 throw new InvalidOperationException($"A thousand meaningless title changes produced {emitted} signals.");
             if (churned > before + 1)
@@ -142,8 +112,9 @@ internal static class CheckpointSignalFixtureSmoke
             // title path rather than a wait on an earlier signal's cooldown.
             Thread.Sleep(31000);
 
-            // The transition the feature exists for, again made by the window's own process.
-            SetWindowTextW(window, "CMD:DIRTY");
+            // The transition the feature exists for.
+            _ = SetWindowTextW(window, Prefix + " - doc.txt*");
+            watch.Feed(0x800C, window);
             int dirty = WaitFor(store, churned, TimeSpan.FromSeconds(40));
             if (dirty != churned + 1)
                 throw new InvalidOperationException($"A clean-to-dirty transition produced {dirty - churned} checkpoint(s).");

@@ -92,7 +92,12 @@ jobs:
           & "$out\SessionRecovery.Preview.Smoke.exe" --quarantine-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The quarantine fixture failed with $LASTEXITCODE." }
 
-      - name: Prove a desktop transition checkpoints once and title churn checkpoints never
+      # This proves the path below the operating system: callback, rule, coordinator, writer,
+      # store. A hosted runner does not deliver real window events to this process, so the
+      # event is injected through the same callback the hook calls, and the OS delivery itself
+      # is NOT proved here. That gap is printed on every run on purpose: a green job must never
+      # be read as "the hook works on Windows". The real-desktop check is in PR #48, for Dot.
+      - name: Prove the checkpoint signal path (injected; OS delivery not proved here)
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -100,6 +105,7 @@ jobs:
           Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
           & "$out\SessionRecovery.Preview.Smoke.exe" --checkpoint-signal
           if ($LASTEXITCODE -ne 0) { throw "The checkpoint signal fixture failed with $LASTEXITCODE." }
+          Write-Host "GAP: window-event delivery by the OS is not proved on this runner. What this job proves is the path below it: callback, rule, coordinator, writer, store. The real-desktop check is in PR #48."
 
       - name: Prove per-window identity and unsaved-work evidence
         shell: pwsh

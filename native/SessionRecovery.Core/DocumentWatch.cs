@@ -127,6 +127,16 @@ public sealed class DocumentWatch : IDisposable
     private readonly WatchRange range;
     private int callbacks;
 
+    /// <summary>
+    /// Feeds one window event through the same callback the hook calls. It exists because a
+    /// hosted runner does not deliver real window events to this process: the fixture that
+    /// proved that is in the smoke project. Injection proves everything below the OS -
+    /// callback, rule, coordinator, writer, store - and the OS delivery itself is named as
+    /// unproven wherever this is used, never assumed because this path is green.
+    /// </summary>
+    internal void Feed(uint type, nint window, int idObject = 0, int idChild = 0) =>
+        OnEvent(0, type, window, idObject, idChild, 0, 0);
+
     /// <summary>Every callback received, before any filtering. Zero here means the hook is not being called at all.</summary>
     public int Callbacks => Volatile.Read(ref callbacks);
 
