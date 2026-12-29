@@ -81,8 +81,10 @@ public sealed class AutomaticCheckpointCoordinator
     // a single timestamp here used to make it do. The empty key is the caller that offers no
     // window identity, and it paces as one window did before.
     private readonly Dictionary<string, TimeSpan> _titleAttempts = new(StringComparer.Ordinal);
-    private string _titleKey = "";
-    private (TimeSpan First, TimeSpan Last)? _title;
+    // Pending unsaved-work signals, one per window: the earliest deadline wins, and each
+    // window's own last checkpoint floors its own deadline, so one document's checkpoint
+    // never delays another's.
+    private readonly Dictionary<string, (TimeSpan First, TimeSpan Last)> _titles = new(StringComparer.Ordinal);
     private TimeSpan? _attempt;
     private TimeSpan? _retry;
     private int _retries;
@@ -166,7 +168,7 @@ public sealed class AutomaticCheckpointCoordinator
             if (signal == CheckpointSignal.Workspace)
             {
                 _structural = (_structural?.First ?? now, now);
-                _title = null; // A shorter structural signal wins over title noise.
+                _titles.Clear(); // A shorter structural signal wins over title noise.
             }
             else if (_structural is null)
             {
@@ -174,11 +176,9 @@ public sealed class AutomaticCheckpointCoordinator
                 // unsaved-work checkpoint waits out its cooldown, and every other window does
                 // not. The person loses at most this document's typing, never the whole
                 // desktop's turn.
-                if (_titleAttempts.TryGetValue(key, out var paced) && now < paced + TitleCooldown) return;
-                // Bounded memory on a desktop that opens and closes windows all day.
-                if (_titleAttempts.Count > 256) _titleAttempts.Clear();
-                _title = (_title?.First ?? now, now);
-                _titleKey = key;
+                // A window inside its own cooldown still records the signal; the deadline is
+                // floored by that window's attempt below, so it defers rather than disappears.
+                _titles[key] = (_titles.TryGetValue(key, out var priorTitle) ? priorTitle.First : now, now);
             }
             else return;
             // Stay with the earlier timer when a burst delays its deadline.
@@ -270,9 +270,14 @@ public sealed class AutomaticCheckpointCoordinator
             reason = pending;
             if (reason != CheckpointReason.Retry)
                 _retryPacing = reason == CheckpointReason.TitleOnly ? TitleCooldown : StructuralCooldown;
-            if (reason == CheckpointReason.TitleOnly) _titleAttempts[_titleKey] = now;
+            if (reason == CheckpointReason.TitleOnly)
+            {
+                if (_titleAttempts.Count > 256) _titleAttempts.Clear();
+                _titleAttempts[EarliestTitleKey()] = now;
+            }
             revision = _revision;
-            _structural = _title = null;
+            _structural = null;
+            _titles.Clear();
             _retry = null;
             _attempt = now;
             _attemptUtc = _clock.GetUtcNow();
@@ -385,13 +390,34 @@ public sealed class AutomaticCheckpointCoordinator
             if (_attempt is { } attempted) at = Max(at, attempted + StructuralCooldown);
             if (at < result.Item1) result = (at, CheckpointReason.Workspace);
         }
-        else if (_title is { } title)
+        else
         {
-            TimeSpan at = Min(title.Last + TitleQuiet, title.First + TitleMax);
-            if (at < result.Item1) result = (at, CheckpointReason.TitleOnly);
+            foreach (var (key, title) in _titles)
+            {
+                TimeSpan at = TitleDeadline(key, title);
+                if (at < result.Item1) result = (at, CheckpointReason.TitleOnly);
+            }
         }
         if (_retry is { } retry) return (retry, CheckpointReason.Retry);
         return result;
+    }
+
+    private TimeSpan TitleDeadline(string key, (TimeSpan First, TimeSpan Last) title)
+    {
+        TimeSpan at = Min(title.Last + TitleQuiet, title.First + TitleMax);
+        return _titleAttempts.TryGetValue(key, out var paced) ? Max(at, paced + TitleCooldown) : at;
+    }
+
+    private string EarliestTitleKey()
+    {
+        string best = "";
+        TimeSpan? earliest = null;
+        foreach (var (key, title) in _titles)
+        {
+            TimeSpan at = TitleDeadline(key, title);
+            if (earliest is null || at < earliest) { earliest = at; best = key; }
+        }
+        return best;
     }
 
     private bool ExpirePause(TimeSpan now)
@@ -407,7 +433,8 @@ public sealed class AutomaticCheckpointCoordinator
     {
         _revision++;
         _periodic = now + _policy.Period;
-        _structural = _title = null;
+        _structural = null;
+        _titles.Clear();
         _retry = null;
         _retries = 0;
         Pulse();
