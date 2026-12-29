@@ -11,6 +11,9 @@ namespace SessionRecovery.Core;
 public sealed record LocalCaptureChoice(int Index, LocalCaptureTargetKind Kind, string Name)
 {
     public string Summary { get; init; } = "";
+    // The evidence behind this row's unsaved-work claim, so a caller can tell a title-only
+    // guess from an app-reported identity without parsing the summary text.
+    public WindowEvidence? Window { get; init; }
 }
 
 /// <summary>An in-memory review of app/folder names, not a process or command list.</summary>
@@ -30,7 +33,7 @@ public sealed class LocalCaptureDraft
         Owner = owner;
         Targets = Array.AsReadOnly(targets.ToArray());
         Items = Array.AsReadOnly(Targets.Select((entry, index) => new LocalCaptureChoice(index, entry.Kind,
-            Label(entry, index)) { Summary = entry.Context?.Summary ?? "" }).ToArray());
+            Label(entry, index)) { Summary = entry.Context?.Summary ?? "", Window = entry.Context?.Window }).ToArray());
         Limited = limited;
     }
 

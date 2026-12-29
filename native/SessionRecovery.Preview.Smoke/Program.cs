@@ -66,6 +66,20 @@ if (args is ["--quarantine-fixture", var quarantineExecutable] && Path.IsPathFul
     QuarantineFixtureSmoke.Verify(quarantineExecutable, Path.GetDirectoryName(quarantineExecutable)!);
     return;
 }
+// Hosts one window for the window-identity fixture, so the capture sees an app other
+// than this process.
+if (args is ["--window-identity-host", "dirty" or "clean" or "title" or "blocked"])
+{
+    WindowIdentityFixtureSmoke.Host(args[1]);
+    return;
+}
+// Proves per-window identity and unsaved-work evidence, including a window that never
+// answers, on Windows.
+if (args is ["--window-identity"])
+{
+    WindowIdentityFixtureSmoke.Verify();
+    return;
+}
 // Sets Studio's own theme, leaving the app open for the picture under that theme.
 if (args is ["--surface-theme", var themedExecutable, "light" or "dark"] && Path.IsPathFullyQualified(themedExecutable))
 {

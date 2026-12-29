@@ -7,10 +7,15 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public bool KeepDuplicates { get; init; }
+    // What the window itself said about its identity and unsaved work, so a guess can be
+    // told from a fact. Absent on captures written before this was recorded.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public WindowEvidence? Window { get; init; }
     public override string ToString() => Summary;
     internal string[] Lines => Resources.Split('\n',StringSplitOptions.RemoveEmptyEntries);
     [JsonIgnore] public string Summary => string.Join(" · ",new[] {
         Unsaved ? "Possible unsaved work" : null,
+        Window is { } evidence && evidence.Tag.Length != 0 ? evidence.Tag : null,
         Position?.Desktop!=null ? "Original virtual desktop when available" : null,
         Position == null ? null : Position.Maximized ? "Maximized" : FormattableString.Invariant($"Window position ({Position.X},{Position.Y}) {Position.Width}×{Position.Height}"),
         Browser switch { 1 when Resources.Length==0 => "Select this browser and use Read open tabs · browser-managed recovery available", 2 when Resources.Length==0 => "No saved tabs · retry before saving", 1 => "Smart browser restore", 2 => "Captured tabs", 3 => "Browser session", _ => null },
@@ -19,10 +24,12 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
     [JsonIgnore] public string Review => Summary + (Browser == 3 || Browser == 1 && Resources.Length == 0 ?
         "\nThe browser controls which pages reopen." : "") +
         (Resources.Length == 0 ? "" : "\n"+string.Join("\n",Lines.Select(line=>Browser == 0 ? line :
-            $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}")));
+            $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}")) +
+        (Window is { Basis.Length: >0 } evidence ? "\n" + evidence.Basis : "");
 
     internal bool Valid(string image)
     {
+        if (Window is { } evidence && !evidence.Valid()) return false;
         if (Position?.Valid == false || Resources is null || Resources.Length > 21000 || Browser is < 0 or > 3 ||
             Seconds is < 0 or > 2147484) return false;
         string name = BrowserProfiles.Leaf(image);
@@ -57,8 +64,13 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
         var box = policy.Layout ? WindowRecovery.Capture(window) : null;
         if(box!=null && policy.VirtualDesktops && OperatingSystem.IsWindows())
             box=box with {Desktop=VirtualDesktop.Read(window)};
-        bool dirty = !browser && policy.Unsaved && WindowRecovery.HasMarker(WindowRecovery.Caption(window));
+        bool marked = WindowRecovery.HasMarker(WindowRecovery.Caption(window));
+        bool dirty = !browser && policy.Unsaved && marked;
         var value = new AppContextData(box,dirty,0,"",0);
+        // Bounded per window: a wedged app costs this capture a fixed wait, and says so,
+        // rather than holding the scan or quietly vanishing from it.
+        if (!browser && OperatingSystem.IsWindows())
+            value = value with { Window = WindowProbe.Read(window,image,marked) };
         if (browser)
         {
             if (policy.Browser == 0 || policy.Browser == 3 && policy.BlockedSites.Length > 0) return value;

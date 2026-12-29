@@ -92,6 +92,14 @@ jobs:
           & "$out\SessionRecovery.Preview.Smoke.exe" --quarantine-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The quarantine fixture failed with $LASTEXITCODE." }
 
+      - name: Prove per-window identity and unsaved-work evidence
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          & "$out\SessionRecovery.Preview.Smoke.exe" --window-identity
+          if ($LASTEXITCODE -ne 0) { throw "The window identity fixture failed with $LASTEXITCODE." }
+
       - name: Pictures under four system and app theme combinations
         if: always()
         shell: pwsh
