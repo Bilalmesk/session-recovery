@@ -113,8 +113,14 @@ internal static class CheckpointSignalFixtureSmoke
 
             // A thousand title changes that never say anything about unsaved work, made by the
             // window's own process, which is how a real editor makes them.
-            SetWindowTextW(window, "CMD:CHURN");
-            Thread.Sleep(8000);
+            _ = SetWindowTextW(window, "CMD:CHURN");
+            Thread.Sleep(1000);
+            // If the title did not change, cross-process window messaging is not landing on
+            // this desktop at all, and nothing about the hook can be concluded from it.
+            var after = new System.Text.StringBuilder(512);
+            _ = GetWindowTextW(window, after, after.Capacity);
+            Console.WriteLine($"After the command the window title reads: {after}.");
+            Thread.Sleep(7000);
             int churned = Count(store);
             var status = coordinator.GetStatus();
             Console.WriteLine("Host last saw: " + (File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"))
