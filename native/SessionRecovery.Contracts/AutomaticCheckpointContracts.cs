@@ -289,6 +289,31 @@ internal static class AutomaticCheckpointContracts
         check((await deeper.WakeAsync()).CheckAgainIn == TimeSpan.FromMinutes(2),
             "retry does not bypass title-only cooldown");
 
+        // Pacing is per window: a second document becoming dirty must not wait behind the
+        // first window's two-minute cooldown, which is what one timestamp for the whole
+        // desktop used to make it do.
+        var pairClock = new FixtureClock();
+        var pairLease = new Lease();
+        var pairStore = new Recorder();
+        var pair = new AutomaticCheckpointCoordinator(pairClock, pairLease, pairStore);
+        pair.SetSession(CheckpointSession.Ready);
+        pair.SetPolicy(Events with { Period = TimeSpan.FromMinutes(10) });
+        pair.Observe(CheckpointSignal.TitleOnly, "w1");
+        pairClock.Advance(15);
+        check((await pair.WakeAsync()).LastReason == CheckpointReason.TitleOnly && pairStore.Count == 1,
+            "a document becoming dirty checkpoints after the quiet period");
+        pairClock.Advance(30);
+        pair.Observe(CheckpointSignal.TitleOnly, "w2");
+        pairClock.Advance(15);
+        check((await pair.WakeAsync()).LastReason == CheckpointReason.TitleOnly && pairStore.Count == 2,
+            "a second document becoming dirty checkpoints instead of waiting behind the first window's cooldown");
+        pairClock.Advance(30);
+        pair.Observe(CheckpointSignal.TitleOnly, "w1");
+        pairClock.Advance(15);
+        await pair.WakeAsync();
+        check(pairStore.Count == 2,
+            "the first window still waits out its own cooldown before checkpointing again");
+
         deeper.SetSession(CheckpointSession.Ending);
         using var stoppedToken = new CancellationTokenSource();
         var stopped = deeper.WaitUntilDueAsync(stoppedToken.Token);
