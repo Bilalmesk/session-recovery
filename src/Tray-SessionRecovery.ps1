@@ -752,9 +752,9 @@ function Complete-SRTrayCapture {
         $script:snapshotFailures = 0
         if (-not $script:sessionEnding) {
             if ($job.Operation -eq 'Workspace') {
-                Show-SRTrayBalloon -Text ((T 'TrayWorkspaceSaved' 'Workspace "{0}" saved.') -f $job.Detail) -Icon Information
+                Show-SRTrayBalloon -Text ((T 'TrayWorkspaceSaved' 'Workspace "{0}" saved.') -f $job.Detail)
             } elseif ($job.Operation -eq 'Manual') {
-                if ($result.Count -gt 0) { Show-SRTrayBalloon -Text (T 'TrayBalloonSaved' 'Snapshot saved. Your current windows and tabs are protected.') -Icon Information }
+                if ($result.Count -gt 0) { Show-SRTrayBalloon -Text (T 'TrayBalloonSaved' 'Snapshot saved. Your current windows and tabs are protected.') }
                 else { Show-SRTrayBalloon -Text (T 'TrayBalloonSkip' 'The snapshot was skipped because another snapshot is running.') -Icon Warning }
             }
         }
@@ -778,7 +778,7 @@ function Complete-SRTrayCapture {
 function Invoke-SRTraySnapshot {
     param([switch]$Manual)
     if ($script:snapshotBusy) {
-        if ($Manual) { Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') -Icon Information }
+        if ($Manual) { Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') }
         return
     }
     if (-not $Manual -and $null -ne $script:eventState -and $null -ne $script:eventState.LastAttempt -and
@@ -868,7 +868,7 @@ function Invoke-SRTrayHibernate {
     # moment to finish instead of silently dropping an explicitly confirmed
     # hibernate.
     if ($script:snapshotBusy) {
-        Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') -Icon Information
+        Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.')
         return
     }
     $answer = [System.Windows.Forms.MessageBox]::Show(
@@ -880,7 +880,7 @@ function Invoke-SRTrayHibernate {
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
 
     try {
-        Show-SRTrayBalloon -Text (T 'TrayHibernateSaving' 'Saving a recovery checkpoint, then hibernating...') -Icon Information
+        Show-SRTrayBalloon -Text (T 'TrayHibernateSaving' 'Saving a recovery checkpoint, then hibernating...')
         $started = Start-SRTrayCapture -Operation Hibernate
         if (-not $started) {
             $waited = [datetime]::Now.AddSeconds(90)
@@ -891,7 +891,7 @@ function Invoke-SRTrayHibernate {
             $started = Start-SRTrayCapture -Operation Hibernate
         }
         if (-not $started) {
-            Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') -Icon Information
+            Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.')
         }
     } catch {
         try { Write-SRLog -Level ERROR -Message ("Hibernate from tray failed: {0}" -f $_.Exception.Message) } catch { }
@@ -1171,7 +1171,7 @@ $script:undoMenuItem = $undoItem
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
     try {
         [void](Start-SRUndoLastRestore)
-        Show-SRTrayBalloon -Text (T 'UndoStarted' 'Restoring the desktop from before your last restore...') -Icon Information
+        Show-SRTrayBalloon -Text (T 'UndoStarted' 'Restoring the desktop from before your last restore...')
     } catch {
         Show-SRTrayBalloon -Text ((T 'UndoFailed' 'Could not undo the last restore: {0}') -f $_.Exception.Message) -Icon Error
     }
@@ -1192,7 +1192,7 @@ $workspaceMenu = New-Object System.Windows.Forms.ToolStripMenuItem((T 'TrayWorks
         if ([string]::IsNullOrWhiteSpace($name)) { return }
         try {
             if (-not (Start-SRTrayCapture -Operation Workspace -Detail $name)) {
-                Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') -Icon Information
+                Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.')
             }
         } catch {
             Show-SRTrayBalloon -Text ((T 'TrayWorkspaceFail' 'Could not save the workspace: {0}') -f $_.Exception.Message) -Icon Error
@@ -1506,7 +1506,7 @@ function Invoke-SRTrayControl {
                 if ([string]::IsNullOrWhiteSpace($name)) { break }
                 try {
                     if (-not (Start-SRTrayCapture -Operation Workspace -Detail $name)) {
-                        Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.') -Icon Information
+                        Show-SRTrayBalloon -Text (T 'TrayBalloonBusy' 'A snapshot is already in progress.')
                     }
                 } catch {
                     Show-SRTrayBalloon -Text ((T 'TrayWorkspaceFail' 'Could not save the workspace: {0}') -f $_.Exception.Message) -Icon Error
@@ -1523,7 +1523,7 @@ function Invoke-SRTrayControl {
                 if ([string]::IsNullOrWhiteSpace($name)) { break }
                 try {
                     [void](Remove-SRWorkspace -Name $name)
-                    Show-SRTrayBalloon -Text ((T 'WsDeletedToast' 'Workspace "{0}" deleted.') -f $name) -Icon Information
+                    Show-SRTrayBalloon -Text ((T 'WsDeletedToast' 'Workspace "{0}" deleted.') -f $name)
                 } catch {
                     Show-SRTrayBalloon -Text ((T 'WsDeleteFailed' 'Could not delete workspace: {0}') -f $_.Exception.Message) -Icon Error
                 }
@@ -1531,7 +1531,7 @@ function Invoke-SRTrayControl {
             'undo-restore' {
                 try {
                     [void](Start-SRUndoLastRestore)
-                    Show-SRTrayBalloon -Text (T 'UndoStarted' 'Restoring the desktop from before your last restore...') -Icon Information
+                    Show-SRTrayBalloon -Text (T 'UndoStarted' 'Restoring the desktop from before your last restore...')
                 } catch {
                     Show-SRTrayBalloon -Text ((T 'UndoFailed' 'Could not undo the last restore: {0}') -f $_.Exception.Message) -Icon Error
                 }
