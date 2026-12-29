@@ -102,6 +102,9 @@ public sealed class DocumentWatch : IDisposable
         try
         {
             threadId = GetCurrentThreadId();
+            // Windows creates a thread's message queue lazily, and a hook installed before
+            // the queue exists receives nothing: force the queue first.
+            _ = PeekMessageW(out Message _, 0, 0, 0, 0 /* PM_NOREMOVE */);
             hook = SetWinEventHook(ObjectCreate, ObjectNameChange, 0, procedure, 0, 0, OutOfContext | SkipOwnProcess);
             if (hook == 0) throw new InvalidOperationException("Windows refused the window event hook.");
             ready.Set();
@@ -176,6 +179,7 @@ public sealed class DocumentWatch : IDisposable
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
     [DllImport("user32.dll")] private static extern int GetMessageW(out Message message, nint window, uint first, uint last);
+    [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, nint window, uint first, uint last, uint remove);
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
     [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref Message message);
     [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint thread, uint message, nint w, nint l);
