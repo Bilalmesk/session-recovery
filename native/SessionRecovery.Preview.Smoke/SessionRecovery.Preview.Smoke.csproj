@@ -5,4 +5,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The quarantine fixture seeds and reads the desktop-test profile with the same
+         store the app uses, rather than guessing at file names. -->
+    <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
+  </ItemGroup>
 </Project>

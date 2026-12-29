@@ -60,6 +60,12 @@ if (args is ["--surface-fixture", var surfaceExecutable] && Path.IsPathFullyQual
     SurfaceFixtureSmoke.Verify(surfaceExecutable, Path.GetDirectoryName(surfaceExecutable)!);
     return;
 }
+// Proves storage health and quarantine on Windows, in the desktop-test build.
+if (args is ["--quarantine-fixture", var quarantineExecutable] && Path.IsPathFullyQualified(quarantineExecutable))
+{
+    QuarantineFixtureSmoke.Verify(quarantineExecutable, Path.GetDirectoryName(quarantineExecutable)!);
+    return;
+}
 // Sets Studio's own theme, leaving the app open for the picture under that theme.
 if (args is ["--surface-theme", var themedExecutable, "light" or "dark"] && Path.IsPathFullyQualified(themedExecutable))
 {

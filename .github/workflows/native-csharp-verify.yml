@@ -81,6 +81,17 @@ jobs:
           $env:SR_SURFACE_KEEP_OPEN = '1'
           & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
+      - name: Prove storage health and quarantine
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          & "$out\SessionRecovery.Preview.Smoke.exe" --quarantine-fixture $exe
+          if ($LASTEXITCODE -ne 0) { throw "The quarantine fixture failed with $LASTEXITCODE." }
+
       - name: Pictures under four system and app theme combinations
         if: always()
         shell: pwsh

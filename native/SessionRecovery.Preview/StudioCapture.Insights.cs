@@ -103,6 +103,7 @@ public sealed partial class StudioCapture
             Line($"Storage · {report.Unreadable} unreadable · {report.Partials} partial files");
             bool quarantine=false, importLegacy=false;
             var cleanup=new Button { Content=L("Review quarantine…","مراجعة العزل…") };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(cleanup,"DesktopQuarantine");
             if (report.Unreadable+report.Partials>0) panel.Children.Add(cleanup);
             var legacyHome=LegacyImport.DiscoverHome();
             if (legacyHome is not null)

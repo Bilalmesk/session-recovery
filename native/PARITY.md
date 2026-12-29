@@ -55,7 +55,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Start at sign-in | startup shortcut, background protection after Studio exits | green | smoke `--surface-fixture`: the Run entry holds the exact `--sign-in` command while on and is gone when off | yes |
 | Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | green | contracts `UpdateContracts` (which manifest is accepted: version, tag, draft, prerelease, asset URL, state, size, sha256 shape) | yes |
 | Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring) | no |
-| Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing** | none (manifest still 4.0.1 MSI) | no |
+| Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing - blocked** | none: a manifest has to point at a published asset, and there is no 5.x release. Blocked on a release, not on work | no |
 | Uninstall keeps data | `Uninstall-SessionRecovery.ps1` removes program, keeps snapshots | green | installer | no |
 | Import 4.x history | not in the old product | green | contracts `LegacyImportContracts` | yes |
 
@@ -80,8 +80,10 @@ in the offline suites. What has not: the feature itself on a real Windows machin
 watched it report a count and move an aged unreadable file. It is unproven, not broken, and it is
 not counted as done.
 
-**Winget.** Not built. The manifest still points at the 4.0.1 MSI and there is no 5.x release to
-point at, so this cannot move until a release is cut.
+**Winget.** Not built, and blocked rather than open. A winget manifest has to point at a published
+asset, and the port has no release: main is the PowerShell 4.0.1 product by the owner's decision, so
+the C# version has nothing to publish yet. The row moves when the port is released, and not before.
+Nobody should re-open this as outstanding work until then.
 
 ## The port, proved from a build rather than from source
 
