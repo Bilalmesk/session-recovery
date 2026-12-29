@@ -928,6 +928,7 @@ Describe 'Snapshot ordering' {
         $entries = @(Get-SRSnapshots)
         $entries.Count | Should -Be 2
         $entries[0].Path | Should -Be $newer
+        $entries[0].SizeBytes | Should -Be (Get-Item -LiteralPath $newer).Length
         $entries[1].Path | Should -Be $older
     }
 }
