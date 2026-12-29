@@ -17,7 +17,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Retention with tiers | `SRTieredRetention`: keep N recent, keep days, hourly and daily tiers, never reclaim a pinned capture | green | contracts `CaptureDataProfileContracts` (retention is opt-in and preserves recent, annotated and undo records) | yes |
 | Pinning a snapshot | `SRSnapshotPinned`, pin forever, never reclaimed | green | contracts `CaptureDataProfileContracts` (kit round trip restores pins) | yes |
 | Snapshot notes | `SRSnapshotNote`, searchable note per snapshot | green | contracts `CaptureDataProfileContracts` (kit round trip restores notes), `SettingsContracts` (retention and pin/note summary) | yes |
-| Storage health and quarantine | `Get-SRStorageHealth`, cleanup of unreadable and orphaned files | unproven | none | no |
+| Storage health and quarantine | `Get-SRStorageHealth`, cleanup of unreadable and orphaned files | green | smoke `--quarantine-fixture` (run 52587424938): a healthy profile offers no quarantine action and moves nothing; with an aged unreadable capture and an aged interrupted write seeded, confirming the action moves those two into Quarantine, leaves a fresh unreadable capture alone, and leaves the readable capture listed, readable and restorable | yes |
 | Cross-PC snapshot metadata | `SRSystemProfile`: machine, displays, scale, language | green | contracts `CaptureDataProfileContracts` | yes |
 | Window-accurate restore | `SRWindowPlacement`: position, size, maximized, clamped | green | contracts `OwnedWindowContracts` | yes |
 | Virtual desktops | `SRWindowToDesktop`, `SRWindowDesktopId` | green | contracts `OwnedWindowContracts` | yes |
@@ -61,7 +61,7 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 
 ## Summary
 
-49 rows. Green: 47. Unproven: 1. Missing: 1.
+49 rows. Green: 48. Unproven: 0. Missing: 1.
 
 Missing rows, named:
 
@@ -71,14 +71,14 @@ Unproven rows, named (implemented, no automated proof, so not counted as done): 
 
 The four Windows-surface rows moved to green on run 51421848771 of `Native C# verification`, job "Windows surfaces (tray, themes, shortcut, sign-in)", which prints `PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.`, `PASS the three switches turn back off and leave no entry and no shortcut.` and `PASS 14 named palettes beyond Default, and the chosen one survives a save.`
 
-## Where the two rows that are not green stand
+## Where the one row that is not green stands
 
-**Storage health and quarantine.** Built and wired: Diagnostics reports the health counts and
-the quarantine action moves unreadable captures older than a day into `Quarantine` inside the
-profile, moving nothing that is readable. What has been tested is its settings and file handling
-in the offline suites. What has not: the feature itself on a real Windows machine, so nobody has
-watched it report a count and move an aged unreadable file. It is unproven, not broken, and it is
-not counted as done.
+**Storage health and quarantine** moved to green on run 52587424938 of `Native C# verification`,
+job "Windows surfaces", which printed: a healthy profile offers no quarantine action; quarantine on
+a healthy profile moves nothing and keeps the capture readable; the aged unreadable capture and the
+interrupted write moved into Quarantine and the fresh one stayed; the readable capture is still
+listed, still readable and still restorable. The fixture seeds its own inputs and writes the readable
+capture through the manual-capture path, so nothing about the check depends on a person.
 
 **Winget.** Not built, and blocked rather than open. A winget manifest has to point at a published
 asset, and the port has no release: main is the PowerShell 4.0.1 product by the owner's decision, so
