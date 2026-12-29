@@ -77,6 +77,36 @@ public sealed class DocumentWatch : IDisposable
     private nint hook;
     private uint threadId;
     private Exception? failure;
+    private int lastMessage = int.MinValue;
+
+    /// <summary>Whether the hook handle exists on the watching thread.</summary>
+    public bool Installed => hook != 0;
+
+    /// <summary>
+    /// What desktop this process is actually on. A window event hook is delivered per window
+    /// station and desktop, so a process in a non-interactive station installs the hook
+    /// successfully and is never called: knowing that first stops a whole class of
+    /// diagnosis that blames the code.
+    /// </summary>
+    public static string DescribeDesktop()
+    {
+        var text = new System.Text.StringBuilder();
+        _ = ProcessIdToSessionId((uint)Environment.ProcessId, out uint session);
+        text.Append(FormattableString.Invariant($"session {session}, active console {WTSGetActiveConsoleSessionId()}"));
+        text.Append(FormattableString.Invariant($", window station {Name(GetProcessWindowStation())}"));
+        text.Append(FormattableString.Invariant($", thread desktop {Name(GetThreadDesktop(GetCurrentThreadId()))}"));
+        return text.ToString();
+    }
+
+    /// <summary>The last value the watching thread's message loop returned, for diagnosis.</summary>
+    public int LastMessage => Volatile.Read(ref lastMessage);
+
+    private static string Name(nint handle)
+    {
+        if (handle == 0) return "none";
+        var text = new System.Text.StringBuilder(128);
+        return GetUserObjectInformationW(handle, 2 /* UOI_NAME */, text, 256, out _) ? text.ToString() : "unnamed";
+    }
 
     public static DocumentWatch Attach(Action<CheckpointSignal> emit)
     {
@@ -108,11 +138,13 @@ public sealed class DocumentWatch : IDisposable
             hook = SetWinEventHook(ObjectCreate, ObjectNameChange, 0, procedure, 0, 0, OutOfContext | SkipOwnProcess);
             if (hook == 0) throw new InvalidOperationException("Windows refused the window event hook.");
             ready.Set();
-            while (GetMessageW(out Message message, 0, 0, 0) > 0)
+            int result;
+            while ((result = GetMessageW(out Message message, 0, 0, 0)) > 0)
             {
                 TranslateMessage(ref message);
                 DispatchMessageW(ref message);
             }
+            Volatile.Write(ref lastMessage, result);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -183,5 +215,11 @@ public sealed class DocumentWatch : IDisposable
     [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
     [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref Message message);
     [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint thread, uint message, nint w, nint l);
+    [DllImport("user32.dll")] private static extern nint GetProcessWindowStation();
+    [DllImport("user32.dll")] private static extern nint GetThreadDesktop(uint thread);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetUserObjectInformationW(nint handle, int index, System.Text.StringBuilder value, uint size, out uint needed);
+    [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(uint process, out uint session);
+    [DllImport("kernel32.dll")] private static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

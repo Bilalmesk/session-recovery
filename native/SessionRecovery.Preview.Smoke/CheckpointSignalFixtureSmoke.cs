@@ -74,7 +74,9 @@ internal static class CheckpointSignalFixtureSmoke
         // Count the signals as well as the captures: a rate test that only counts captures
         // cannot tell a hook that filtered correctly from a hook that never fired.
         int emitted = 0;
+        Console.WriteLine("Desktop: " + DocumentWatch.DescribeDesktop());
         using var watch = DocumentWatch.Attach(signal => { Interlocked.Increment(ref emitted); coordinator.Observe(signal); });
+        Console.WriteLine($"Hook installed: {watch.Installed}.");
         var driver = Task.Run(async () =>
         {
             try { while (await coordinator.WaitUntilDueAsync(cancel.Token)) await Task.Run(() => coordinator.WakeAsync(cancel.Token), cancel.Token); }
@@ -91,7 +93,7 @@ internal static class CheckpointSignalFixtureSmoke
             Thread.Sleep(6000);
             int churned = Count(store);
             var status = coordinator.GetStatus();
-            Console.WriteLine($"Signals: {emitted}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}.");
+            Console.WriteLine($"Signals: {emitted}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
             if (emitted == 0)
                 throw new InvalidOperationException("The window hook produced no signal at all, so this proves nothing yet.");
             if (emitted > 5)
