@@ -53,6 +53,12 @@ public sealed class AutomaticCheckpointCoordinator
     private static readonly TimeSpan StructuralCooldown = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TitleQuiet = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan TitleMax = TimeSpan.FromSeconds(60);
+    // This paces a title checkpoint after the previous checkpoint of ANY kind, across the
+    // whole desktop: there is one _attempt field, not one per window, so at most one
+    // unsaved-work checkpoint may happen per two minutes for the whole desktop, and a second
+    // document becoming dirty waits behind the first. Per-window pacing would mean the signal
+    // carries a window identity and this class keeps a map of last attempts per window. That
+    // is not built; this sentence is here so the global shape is read rather than discovered.
     private static readonly TimeSpan TitleCooldown = TimeSpan.FromSeconds(120);
     private const int MaxRetries = 2;
 
