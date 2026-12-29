@@ -73,6 +73,19 @@ if (args is ["--window-identity-host", "dirty" or "clean" or "title" or "blocked
     WindowIdentityFixtureSmoke.Host(args[1]);
     return;
 }
+// Hosts the window the checkpoint-signal fixture churns.
+if (args is ["--checkpoint-signal-host"])
+{
+    CheckpointSignalFixtureSmoke.Host();
+    return;
+}
+// Proves that a desktop transition produces one checkpoint and that meaningless title
+// churn produces none, on Windows.
+if (args is ["--checkpoint-signal"])
+{
+    CheckpointSignalFixtureSmoke.Verify();
+    return;
+}
 // Proves per-window identity and unsaved-work evidence, including a window that never
 // answers, on Windows.
 if (args is ["--window-identity"])

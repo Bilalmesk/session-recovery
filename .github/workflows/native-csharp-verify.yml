@@ -92,6 +92,15 @@ jobs:
           & "$out\SessionRecovery.Preview.Smoke.exe" --quarantine-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The quarantine fixture failed with $LASTEXITCODE." }
 
+      - name: Prove a desktop transition checkpoints once and title churn checkpoints never
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+          & "$out\SessionRecovery.Preview.Smoke.exe" --checkpoint-signal
+          if ($LASTEXITCODE -ne 0) { throw "The checkpoint signal fixture failed with $LASTEXITCODE." }
+
       - name: Prove per-window identity and unsaved-work evidence
         shell: pwsh
         run: |
