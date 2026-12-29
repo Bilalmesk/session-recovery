@@ -77,6 +77,10 @@ internal static class CheckpointSignalFixtureSmoke
         Console.WriteLine("Desktop: " + DocumentWatch.DescribeDesktop());
         using var watch = DocumentWatch.Attach(signal => { Interlocked.Increment(ref emitted); coordinator.Observe(signal); });
         Console.WriteLine($"Hook installed: {watch.Installed}.");
+        // A second watch on the coarser event class, counting only: if the desktop delivers
+        // one class and not the other, this says which, and if both are silent the hook is
+        // not being called at all rather than being filtered out.
+        using var foreground = DocumentWatch.Attach(_ => { }, WatchRange.Foreground);
         var driver = Task.Run(async () =>
         {
             try { while (await coordinator.WaitUntilDueAsync(cancel.Token)) await Task.Run(() => coordinator.WakeAsync(cancel.Token), cancel.Token); }
@@ -93,7 +97,7 @@ internal static class CheckpointSignalFixtureSmoke
             Thread.Sleep(6000);
             int churned = Count(store);
             var status = coordinator.GetStatus();
-            Console.WriteLine($"Signals: {emitted}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
+            Console.WriteLine($"Signals: {emitted}. Callbacks: documents {watch.Callbacks}, foreground {foreground.Callbacks}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
             if (emitted == 0)
                 throw new InvalidOperationException("The window hook produced no signal at all, so this proves nothing yet.");
             if (emitted > 5)

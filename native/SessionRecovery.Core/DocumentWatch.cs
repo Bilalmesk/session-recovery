@@ -59,12 +59,22 @@ public sealed class DocumentWatchRule
 /// survives that - so the timer covers what the hook cannot see and the hook covers the
 /// moments between ticks. Neither is sufficient alone.
 /// </summary>
+public enum WatchRange
+{
+    // Window created, destroyed and renamed: what a document transition looks like.
+    Documents,
+    // The foreground window changing: a coarser signal, offered so a desktop that delivers
+    // one class and not the other can still be covered, and so the difference is testable.
+    Foreground
+}
+
 [SupportedOSPlatform("windows")]
 public sealed class DocumentWatch : IDisposable
 {
     private const uint ObjectCreate = 0x8000;
     private const uint ObjectDestroy = 0x8001;
     private const uint ObjectNameChange = 0x800C;
+    private const uint SystemForeground = 0x0003;
     private const uint OutOfContext = 0;
     private const uint SkipOwnProcess = 2;
     private const uint Quit = 0x0012;
@@ -108,15 +118,22 @@ public sealed class DocumentWatch : IDisposable
         return GetUserObjectInformationW(handle, 2 /* UOI_NAME */, text, 256, out _) ? text.ToString() : "unnamed";
     }
 
-    public static DocumentWatch Attach(Action<CheckpointSignal> emit)
+    public static DocumentWatch Attach(Action<CheckpointSignal> emit, WatchRange range = WatchRange.Documents)
     {
         ArgumentNullException.ThrowIfNull(emit);
-        return new DocumentWatch(emit);
+        return new DocumentWatch(emit, range);
     }
 
-    private DocumentWatch(Action<CheckpointSignal> emit)
+    private readonly WatchRange range;
+    private int callbacks;
+
+    /// <summary>Every callback received, before any filtering. Zero here means the hook is not being called at all.</summary>
+    public int Callbacks => Volatile.Read(ref callbacks);
+
+    private DocumentWatch(Action<CheckpointSignal> emit, WatchRange range)
     {
         this.emit = emit;
+        this.range = range;
         // Keep the delegate alive for as long as the hook exists.
         procedure = OnEvent;
         thread = new Thread(Pump) { IsBackground = true, Name = "Session Recovery document watch" };
@@ -135,7 +152,10 @@ public sealed class DocumentWatch : IDisposable
             // Windows creates a thread's message queue lazily, and a hook installed before
             // the queue exists receives nothing: force the queue first.
             _ = PeekMessageW(out Message _, 0, 0, 0, 0 /* PM_NOREMOVE */);
-            hook = SetWinEventHook(ObjectCreate, ObjectNameChange, 0, procedure, 0, 0, OutOfContext | SkipOwnProcess);
+            (uint first, uint last) = range == WatchRange.Foreground
+                ? (SystemForeground, SystemForeground)
+                : (ObjectCreate, ObjectNameChange);
+            hook = SetWinEventHook(first, last, 0, procedure, 0, 0, OutOfContext | SkipOwnProcess);
             if (hook == 0) throw new InvalidOperationException("Windows refused the window event hook.");
             ready.Set();
             int result;
@@ -160,6 +180,7 @@ public sealed class DocumentWatch : IDisposable
 
     private void OnEvent(nint hooked, uint type, nint window, int idObject, int idChild, uint thread, uint time)
     {
+        _ = Interlocked.Increment(ref callbacks);
         // Top-level windows only: a control changing its name is not a document transition.
         if (window == 0 || idObject != 0 || idChild != 0) return;
         try
