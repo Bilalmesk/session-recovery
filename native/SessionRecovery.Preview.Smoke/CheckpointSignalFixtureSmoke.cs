@@ -40,6 +40,15 @@ internal static class CheckpointSignalFixtureSmoke
     internal static void Verify()
     {
         string self = Environment.ProcessPath ?? throw new InvalidOperationException("This fixture needs its own executable path.");
+        // An earlier step can leave a copy of this executable running with a window, which
+        // would count as a capture target here. This runner is disposable; clear them.
+        foreach (var leftover in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(self)))
+        {
+            if (leftover.Id == Environment.ProcessId) continue;
+            try { leftover.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            leftover.Dispose();
+        }
+
         string folder = Path.Combine(Path.GetTempPath(), "sr-checkpoint-signal");
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);

@@ -49,6 +49,16 @@ internal static class WindowIdentityFixtureSmoke
         string self = Environment.ProcessPath ?? throw new InvalidOperationException("This fixture needs its own executable path.");
         string source = Path.GetDirectoryName(self)!;
         string name = Path.GetFileName(self);
+        // This runner is disposable, and an earlier step can leave a copy of this executable
+        // running with a window. Those would count as capture targets here, so clear them
+        // before the fixture's own hosts start.
+        foreach (var leftover in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(self)))
+        {
+            if (leftover.Id == Environment.ProcessId) continue;
+            try { leftover.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            leftover.Dispose();
+        }
+
         string root = Path.Combine(Path.GetTempPath(), "sr-window-identity");
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         var hosts = new List<Process>();
