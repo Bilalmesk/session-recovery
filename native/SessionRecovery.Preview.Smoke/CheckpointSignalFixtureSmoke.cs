@@ -108,14 +108,15 @@ internal static class CheckpointSignalFixtureSmoke
                 throw new InvalidOperationException($"A thousand meaningless title changes produced {churned - before} checkpoint(s).");
             Console.WriteLine("PASS a thousand title changes that change nothing about unsaved work produce no checkpoints.");
 
-            // Let the structural cooldown from the window appearing pass, so this proves the
-            // title path rather than a wait on an earlier signal's cooldown.
-            Thread.Sleep(31000);
+            // The coordinator paces a title checkpoint two minutes after the previous
+            // checkpoint of any kind, so wait that out: otherwise this would measure the
+            // cooldown rather than the transition.
+            Thread.Sleep(125000);
 
             // The transition the feature exists for.
             _ = SetWindowTextW(window, Prefix + " - doc.txt*");
             watch.Feed(0x800C, window);
-            int dirty = WaitFor(store, churned, TimeSpan.FromSeconds(40));
+            int dirty = WaitFor(store, churned, TimeSpan.FromSeconds(45));
             if (dirty != churned + 1)
                 throw new InvalidOperationException($"A clean-to-dirty transition produced {dirty - churned} checkpoint(s).");
             Console.WriteLine("PASS a document going from clean to dirty produces exactly one checkpoint.");
