@@ -28,15 +28,21 @@ internal static class QuarantineFixtureSmoke
         if (Directory.Exists(quarantine)) Directory.Delete(quarantine, recursive: true);
         Directory.CreateDirectory(root);
 
+        // The readable capture is made through the production checkpoint path rather
+        // than by driving the capture button: the fixture is proving quarantine, and a
+        // capture made by the same code the app runs is the honest input for it.
+        var saved = LocalCaptureStore.ProtectWorkspaceAsync(false, CancellationToken.None).GetAwaiter().GetResult();
+        if (saved is not (CheckpointResult.Saved or CheckpointResult.Unchanged))
+            throw new InvalidOperationException($"Could not make a readable capture: {saved}.");
+
         // Phase one: a healthy profile. The app must not even offer the action, the
         // store must move nothing, and the capture must stay readable afterwards.
         Guid readable;
+        readable = WaitForCapture(store, "a readable capture");
         using (var app = Launch(executable, directory))
         {
             Wait(app, "own window", () => { app.Refresh(); return app.MainWindowHandle != 0; });
             var window = AutomationElement.FromHandle(app.MainWindowHandle);
-            Invoke(window, "LocalCaptureStart");
-            readable = WaitForCapture(app, store, "a first readable capture");
             Invoke(window, "DesktopInsights");
             Wait(app, "diagnostics dialog", () => FindNamed(window, "Close", ControlType.Button) is not null);
             if (Find(window, "DesktopQuarantine") is not null)
@@ -98,12 +104,11 @@ internal static class QuarantineFixtureSmoke
         File.SetLastWriteTimeUtc(path, writtenUtc);
     }
 
-    private static Guid WaitForCapture(Process app, LocalCaptureStore store, string what)
+    private static Guid WaitForCapture(LocalCaptureStore store, string what)
     {
         long start = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(start).TotalSeconds < 90)
         {
-            if (app.HasExited) throw new InvalidOperationException($"The Studio exited with 0x{unchecked((uint)app.ExitCode):X8} waiting for {what}.");
             var ready = store.List(CancellationToken.None).Where(r => r.Status == LocalCaptureStatus.Ready).ToArray();
             if (ready.Length > 0) return ready[0].Id;
             Thread.Sleep(250);
