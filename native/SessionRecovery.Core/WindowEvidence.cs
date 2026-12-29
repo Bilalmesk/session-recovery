@@ -13,19 +13,25 @@ public enum WindowIdentitySource
 }
 
 /// <summary>
-/// What is known about a window's unsaved work. <see cref="Unreadable"/> and
-/// <see cref="CleanNoSignal"/> are not <see cref="CleanChecked"/>: one is "it never
-/// answered" and the other is "it answered nothing about documents". Only an app that
-/// answered a document-state question may be reported as checked, and no probe
-/// populates that today, because asking an arbitrary app whether it is saved would mean
-/// reading its document.
+/// What is known about a window's unsaved work. There is deliberately no "checked clean"
+/// state here. The only way to ask an arbitrary app whether its document is saved is to
+/// read the document, and a recovery tool that reads document contents to answer a
+/// question is worse than one that says it does not know. Do not add that state back
+/// without a producer and a way for the person to turn it off: it would sit beside
+/// <see cref="CleanNoSignal"/> and <see cref="Unreadable"/> looking like a third kind of
+/// clean, and the first person to fill it in will not weigh what filling it costs. The
+/// one thing that could populate it is a per-app probe (Word and Excel through their own
+/// automation, a VS Code extension), which is its own feature with its own argument about
+/// what it reads, not a branch added here.
 /// </summary>
 public enum WindowDocumentState
 {
+    // The window never answered, so nothing is known: this is not clean.
     Unreadable,
+    // The app's own name or the window caption marks unsaved changes.
     Dirty,
-    CleanNoSignal,
-    CleanChecked
+    // The window answered and says nothing about its document: no signal, not saved.
+    CleanNoSignal
 }
 
 /// <summary>
