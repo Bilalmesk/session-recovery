@@ -1,5 +1,16 @@
 # Contributing to Session Recovery
 
+## What main is, and where the C# port lives
+
+`main` is the PowerShell product. Do not merge C# work into it.
+
+The C# port (the WinUI Studio under `native/`) continues on the branch
+`csharp/port`, and the state main pointed at when it was returned to the
+PowerShell product is also tagged `csharp-port-2026-12-29`; both are the commit
+`417b775`. Open C# pull requests against `csharp/port`, not `main`, and branch
+from it. Nothing was deleted or rewritten when main changed: the whole C# history
+is still there, reachable from that branch and tag.
+
 ## Pull requests are tested before review
 
 Every pull request runs the full CI pipeline automatically. A PR is not ready
