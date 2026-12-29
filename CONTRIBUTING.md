@@ -2,14 +2,29 @@
 
 ## What main is, and where the C# port lives
 
-`main` is the PowerShell product. Do not merge C# work into it.
+`main` is the PowerShell product, and it is the version that ships. The 4.0.1 line
+on the releases page is the current release.
 
-The C# port (the WinUI Studio under `native/`) continues on the branch
-`csharp/port`, and the state main pointed at when it was returned to the
-PowerShell product is also tagged `csharp-port-2026-12-29`; both are the commit
-`417b775`. Open C# pull requests against `csharp/port`, not `main`, and branch
-from it. Nothing was deleted or rewritten when main changed: the whole C# history
-is still there, reachable from that branch and tag.
+The C# port lives beside it, on branches:
+
+- `csharp/port` - the C# state exactly as it was when main was returned to the
+  PowerShell product. Also tagged `csharp-port-2026-12-29`. This is the base for
+  C# work.
+- `csharp/legacy-import-and-storage-health` - the newer C# work: the 4.x import
+  fixes, the portable zip and its check, the Windows-surface fixture, the parity
+  page. It comes in through pull request #48, which targets `csharp/port`.
+
+When #48 lands, the two fold into `csharp/port` so there is one C# branch rather
+than two. Until then, open C# pull requests against `csharp/port`, never `main`.
+
+Nothing was deleted or rewritten when main changed. The whole C# history is still
+in the graph, reachable from that branch and tag.
+
+One note on main's history: the commit that returned main to the PowerShell
+product was pushed with four required status checks expected, because main is
+protected and the checks only exist on the C# tree that commit removes. It was a
+deliberate bypass, not an accident, and the tree it produced is byte-identical to
+`4e0ced0`, the last commit where main was the PowerShell product.
 
 ## Pull requests are tested before review
 
