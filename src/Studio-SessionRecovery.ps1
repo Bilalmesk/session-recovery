@@ -38,12 +38,15 @@ $script:CurrentPage = 'Dashboard'
 $script:SettingsLoaded = $false
 $script:ExclusionCards = @()
 $script:LocalizedCombos = New-Object System.Collections.ArrayList
-$script:SnapshotRows = @()
+$script:SnapshotRows = @{}
 $script:ToastTimer = $null
 $script:SnapshotsDirty = $true
 $script:DashboardDirty = $true
 $script:ExclusionsDirty = $true
 $script:SnapshotNotes = @{}
+$script:SnapshotSearchIndex = [System.Collections.Generic.List[string]]::new()
+$script:HistoryLoaded = $false
+$script:HistoryAction = 'Apply'
 $script:PrivacyFindings = @()
 $script:PrivacyMap = @{}
 $script:PrivacyScanLoading = $false
@@ -853,9 +856,7 @@ function Scroll-StudioCurrentPage {
         'Top' { 0 }
         'Bottom' { [int]::MaxValue }
     }
-    $next = [SessionRecovery.Studio.StudioScroll]::GetScrollTargetY($page, [int]$target)
-    if ($next -eq [SessionRecovery.Studio.StudioScroll]::NoTarget) { return $false }
-    return [SessionRecovery.Studio.StudioSmoothScroll]::ScrollTo($page, $next)
+    return [SessionRecovery.Studio.StudioSmoothScroll]::ScrollTo($page, [int]$target)
 }
 
 function Test-StudioTextInputFocus {
@@ -980,6 +981,7 @@ function Update-StudioWorkers {
     }
     foreach ($item in $completed) {
         switch ($item.Name) {
+            'History' { Complete-StudioHistoryWorker -Result $item.Result }
             'Diagnostics' { Complete-StudioDiagnosticsWorker -Result $item.Result }
             'Update' { Complete-StudioUpdateWorker -Result $item.Result }
             'PrivacyScan' { Complete-StudioPrivacyScanWorker -Result $item.Result }
@@ -1002,12 +1004,6 @@ function Get-StudioStats {
         }
     }
     return [pscustomobject]@{ Apps = $apps; Folders = $folders; Browsers = $browsers; Tabs = $tabs }
-}
-
-function Get-StudioSnapshotBytes {
-    param($Entry)
-    if ($null -eq $Entry) { return 0 }
-    try { return (Get-Item -LiteralPath $Entry.Path).Length } catch { return 0 }
 }
 
 function Open-StudioPath {
@@ -1401,10 +1397,57 @@ function Refresh-StudioSidebar {
     }
 }
 
+function Start-StudioHistoryRefresh {
+    # Never wait for a previous scan on the UI thread. Collapse repeated F5
+    # requests into one follow-up scan, even if the user switches pages.
+    if ($script:StudioJobs.ContainsKey('History')) {
+        $script:HistoryAction = 'Retry'
+        return
+    }
+    $script:HistoryAction = 'Apply'
+    try {
+        Start-StudioWorker -Name 'History' -Script {
+            param($module)
+            $ErrorActionPreference = 'Stop'
+            Import-Module $module -ErrorAction Stop
+            Get-SRSnapshots
+        } -Arguments @($modulePath)
+    } catch {
+        Refresh-StudioData
+    }
+}
+
+function Complete-StudioHistoryWorker {
+    param($Result)
+    try {
+        if ($script:HistoryAction -eq 'Discard') { return }
+        if ($script:HistoryAction -eq 'Retry') { Start-StudioHistoryRefresh; return }
+        if ($Result.Error) {
+            # Fall back to the original read if the worker could not load.
+            Refresh-StudioData
+        } else {
+            Refresh-StudioData -Entries $Result.Output
+        }
+    } catch {
+        Write-SRLog -Level WARN -Message ("Studio data load failed: {0}" -f $_.Exception.Message)
+        Show-StudioToast $_.Exception.Message $script:P.Red
+    }
+}
+
 function Refresh-StudioData {
+    param([object[]]$Entries)
+    # Capture, import, and deletion need a current result before returning.
+    # A slower read started before that mutation must never overwrite it.
+    if (-not $PSBoundParameters.ContainsKey('Entries')) {
+        if ($script:StudioJobs.ContainsKey('History')) { $script:HistoryAction = 'Discard' }
+        $Entries = @(Get-SRSnapshots)
+    }
     $script:Config = Get-SRConfig
     $previousNewest = if ($script:Snapshots.Count -gt 0) { [string]$script:Snapshots[0].Path } else { '' }
-    $script:Snapshots = @(Get-SRSnapshots)
+    $script:Snapshots = $Entries
+    $script:HistoryLoaded = $true
+    $script:SnapshotSearchIndex.Clear()
+    $script:SnapshotBuildQueue = @()
     $newestPath = if ($script:Snapshots.Count -gt 0) { [string]$script:Snapshots[0].Path } else { '' }
     # Keep a completed recovery drill across settings changes and refreshes;
     # only a new or removed newest snapshot makes it stale.
@@ -1424,6 +1467,10 @@ function Refresh-StudioData {
         'RecoveryKit' { if ($script:PageLoaded.ContainsKey('RecoveryKit')) { Update-StudioKitSummary } }
         'About' { if ($script:PageLoaded.ContainsKey('About')) { Update-StudioAboutData } }
         'Diagnostics' { if ($script:PageLoaded.ContainsKey('Diagnostics')) { Start-StudioDiagnosticsRefresh -Force } }
+    }
+    if ($script:NotifyTimelineRefresh) {
+        $script:NotifyTimelineRefresh = $false
+        if ($script:CurrentPage -eq 'Snapshots') { Show-StudioToast (T 'ToastTimeline' 'Snapshot timeline refreshed.') $script:P.Muted }
     }
 }
 
@@ -1975,10 +2022,16 @@ function Get-StudioReadinessTopFinding {
 
 function Refresh-StudioDashboard {
     if (-not $script:UiReady -and -not $script:Ui.StatSnapshots) { return }
+    if (-not $script:HistoryLoaded) {
+        $script:Ui.HeroBadge.Text = '...'
+        $script:Ui.HeroTitle.Text = (T 'InsightsLoading' 'Reading snapshots...')
+        $script:Ui.QuickRestore.Enabled = $false
+        return
+    }
     $latest = if ($script:Snapshots.Count -gt 0) { $script:Snapshots[0] } else { $null }
     $stats = Get-StudioStats -Snapshot $(if ($latest) { $latest.Snapshot } else { $null })
     $bytes = 0
-    foreach ($entry in $script:Snapshots) { $bytes += Get-StudioSnapshotBytes -Entry $entry }
+    foreach ($entry in $script:Snapshots) { $bytes += [long]$entry.SizeBytes }
     if ($script:Ui.StatSnapshots) {
         $script:Ui.StatSnapshots.Title = (T 'StatSnapshots' 'SNAPSHOTS')
         $script:Ui.StatSnapshots.Value = [string]$script:Snapshots.Count
@@ -2117,7 +2170,7 @@ function Refresh-StudioDashboard {
     if ($script:Ui.RecentFlow) {
         $script:Ui.RecentFlow.SuspendLayout()
         try {
-            $script:Ui.RecentFlow.Controls.Clear()
+            foreach ($oldRow in @($script:Ui.RecentFlow.Controls)) { $oldRow.Dispose() }
             $count = [Math]::Min(5, [Math]::Max(1, [int][Math]::Floor(($script:Ui.RecentFlow.Height - 8) / 52)))
             foreach ($entry in @($script:Snapshots | Select-Object -First $count)) {
                 $row = New-StudioCard -X 0 -Y 0 -Width ([Math]::Max(200, $script:Ui.RecentFlow.ClientSize.Width - 6)) -Height 44 -Fill $script:P.CardAlt -Border $script:P.BorderSoft -Radius 9
@@ -2134,10 +2187,11 @@ function Refresh-StudioDashboard {
                     param($sender, $eventArgs)
                     Open-StudioRestore -SnapshotPath ([string]$sender.Tag)
                 })
+                $timeLabel.Tag = $entry.Path
+                $metaLabel.Tag = $entry.Path
                 $selectHandler = {
                     param($sender, $eventArgs)
-                    $path = if ($sender.Tag) { [string]$sender.Tag } else { $script:SelectedSnapshotPath }
-                    $script:SelectedSnapshotPath = $path
+                    Set-StudioTimelineTarget -Path $sender.Tag
                     Show-StudioPage -Name 'Snapshots'
                 }
                 $row.Add_Click($selectHandler)
@@ -2211,12 +2265,15 @@ $script:SnapshotSearchTimer.Add_Tick({
     if ($null -ne $script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
     if (-not $script:UiReady) { return }
     if ($script:CurrentPage -ne 'Snapshots') { return }
-    if ($script:Ui.SnapSearch.Tag -eq 'placeholder') { return }
+    # Clearing the box and immediately tabbing out restores the placeholder
+    # before this tick. Refresh treats it as an empty query.
     Refresh-StudioSnapshotRows
 })
 $snapSearch.Add_TextChanged({
     if ($script:UiReady -and $script:Ui.SnapSearch.Tag -ne 'placeholder') {
+        $script:SnapshotsDirty = $true
         if ($null -ne $script:SnapshotSearchTimer) {
+            $script:SnapshotSearchTimer.Interval = 180
             $script:SnapshotSearchTimer.Stop()
             $script:SnapshotSearchTimer.Start()
         }
@@ -2229,7 +2286,10 @@ $snapFilter = New-StudioCombo -X 258 -Y 18 -Width 170
 Set-StudioLocalizedCombo -Combo $snapFilter -Keys @('FilterAll', 'FilterHour', 'Filter24', 'Filter7') -Defaults @('All snapshots', 'Last hour', 'Last 24 hours', 'Last 7 days')
 $snapFilter.SelectedIndex = 0
 $snapFilter.Add_SelectedIndexChanged({
-    if ($script:UiReady) { Refresh-StudioSnapshotRows }
+    if ($script:UiReady -and -not $script:ResettingTimeline) {
+        $script:SnapshotsDirty = $true
+        if ($script:CurrentPage -eq 'Snapshots') { Refresh-StudioSnapshotRows }
+    }
 })
 $snapToolbar.Controls.Add($snapFilter)
 $script:Ui.SnapFilter = $snapFilter
@@ -2247,9 +2307,8 @@ $snapToolbar.Controls.Add($snapOpenFolder)
 $snapRefresh = New-StudioButton -Text (T 'BtnRefresh' 'Refresh') -X 788 -Y 16 -Width 128 -Height 32 -Glyph ([string][char]0xE72C)
 $snapRefresh.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $snapRefresh.Add_Click({
-    Refresh-StudioData
-    Refresh-StudioSnapshotRows
-    Show-StudioToast (T 'ToastTimeline' 'Snapshot timeline refreshed.') $script:P.Muted
+    $script:NotifyTimelineRefresh = $true
+    Start-StudioHistoryRefresh
 })
 $snapToolbar.Controls.Add($snapRefresh)
 $script:Ui.SnapRefresh = $snapRefresh
@@ -2282,14 +2341,15 @@ $snapExport = New-StudioButton -Text (T 'BtnExport' 'Export') -X 0 -Y 10 -Width 
 $snapExport.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
 $snapExport.Enabled = $false
 $snapExport.Add_Click({
-    if (-not $script:SelectedSnapshotPath) { return }
+    $path = $script:SelectedSnapshotPath
+    if (-not $path) { return }
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Title = (T 'ExportSnapshotTitle' 'Export snapshot')
     $dialog.Filter = (T 'SnapJsonFilter' 'Snapshot JSON (*.json)|*.json')
-    $dialog.FileName = Split-Path -Leaf $script:SelectedSnapshotPath
+    $dialog.FileName = Split-Path -Leaf $path
     try {
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            [void](Export-SRSnapshotFile -Path $script:SelectedSnapshotPath -Destination $dialog.FileName)
+            [void](Export-SRSnapshotFile -Path $path -Destination $dialog.FileName)
             Show-StudioToast ('Snapshot exported to ' + $dialog.FileName) $script:P.Green
         }
     } catch {
@@ -2310,10 +2370,8 @@ $snapImport.Add_Click({
     try {
         if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             $path = Import-SRSnapshotFile -Path $dialog.FileName
+            Set-StudioTimelineTarget -Path $path
             Refresh-StudioData
-            Refresh-StudioSnapshotRows
-            $script:SelectedSnapshotPath = $path
-            Select-StudioSnapshotRow -Path $path -Immediate
             Show-StudioToast ('Snapshot imported: ' + (Split-Path -Leaf $path)) $script:P.Green
         }
     } catch {
@@ -2336,6 +2394,9 @@ $snapFlow.BackColor = $script:P.Card
 $snapFlow.Padding = New-Object System.Windows.Forms.Padding(0)
 $snapListCard.Controls.Add($snapFlow)
 $script:Ui.SnapFlow = $snapFlow
+$snapSplit.Add_SplitterMoved({
+    if ($script:UiReady -and $script:CurrentPage -eq 'Snapshots') { Layout-StudioSnapshots }
+})
 
 $snapEmptyIcon = New-StudioCard -X 18 -Y 92 -Width 76 -Height 76 -Fill $script:P.AccentSoft -Border $script:P.BorderSoft -Radius 18
 $snapEmptyIcon.CanvasColor = $script:P.Card
@@ -2505,8 +2566,8 @@ function Format-StudioCompareText {
     $foldersRemoved = @($Diff.FoldersRemoved)
     $tabsAdded = @($Diff.TabsAdded)
     $tabsRemoved = @($Diff.TabsRemoved)
-    $devAdded = @($Diff.WorkspacesAdded)
-    $devRemoved = @($Diff.WorkspacesRemoved)
+    $devAdded = @($Diff.DevFoldersAdded)
+    $devRemoved = @($Diff.DevFoldersRemoved)
     $total = $added.Count + $removed.Count + $foldersAdded.Count + $foldersRemoved.Count + $tabsAdded.Count + $tabsRemoved.Count + $devAdded.Count + $devRemoved.Count
     if ($total -eq 0) {
         $lines.Add('  ' + (T 'CompareNone' 'No differences in apps, folders, tabs or workspaces.'))
@@ -2524,57 +2585,47 @@ function Format-StudioCompareText {
 }
 
 function Update-StudioSnapshotCompare {
-    # Rebuilds the picker with older snapshots and appends the chosen diff to
-    # the detail text. The picker keeps its selection across rebuilds.
+    # Build the choices only when the preview changes. Rebuilding inside
+    # SelectedIndexChanged used to reset the user's choice immediately.
+    param($Entry)
     $combo = $script:Ui.DetailCompare
-    if (-not $combo) { return }
-    $entry = Get-StudioSelectedSnapshotEntry
-    if ($null -eq $entry) {
-        $combo.Visible = $false
-        $script:Ui.DetailCompareLabel.Visible = $false
-        $combo.Items.Clear()
-        return
-    }
-    $previousKey = [string]$script:SelectedComparePath
-    $older = @($script:Snapshots | Where-Object { $_.CapturedAt -lt $entry.CapturedAt } | Select-Object -First 24)
+    $script:CompareEntries = @($script:Snapshots | Where-Object { $_.CapturedAt -lt $Entry.CapturedAt } | Select-Object -First 24)
     $script:CompareUpdating = $true
     $combo.BeginUpdate()
     try {
         $combo.Items.Clear()
-        foreach ($candidate in $older) {
+        foreach ($candidate in $script:CompareEntries) {
             $label = '{0}  •  {1}' -f (Format-StudioDate -Date $candidate.CapturedAt -Format 'MMM d  HH:mm'), (Format-StudioAge -CapturedAt $candidate.CapturedAt)
             [void]$combo.Items.Add($label)
         }
-        $restoreIndex = -1
-        if ($previousKey) {
-            for ($index = 0; $index -lt $older.Count; $index++) {
-                if ([string]$older[$index].Path -eq $previousKey) { $restoreIndex = $index; break }
-            }
-        }
-        $combo.SelectedIndex = $restoreIndex
+        $combo.SelectedIndex = -1
     } finally {
         $combo.EndUpdate()
         $script:CompareUpdating = $false
     }
-    $hasChoice = ($older.Count -gt 0 -and $combo.SelectedIndex -ge 0)
-    $combo.Visible = ($older.Count -gt 0)
-    $script:Ui.DetailCompareLabel.Visible = ($older.Count -gt 0)
+    $combo.Visible = ($script:CompareEntries.Count -gt 0)
+    $script:Ui.DetailCompareLabel.Visible = $combo.Visible
     Set-StudioDetailLayout
-    if (-not $hasChoice) { return }
-    $chosen = $older[$combo.SelectedIndex]
-    $script:SelectedComparePath = [string]$chosen.Path
-    try {
-        $diff = Compare-SRSnapshot -Reference $chosen.Snapshot -Difference $entry.Snapshot
-        $extra = Format-StudioCompareText -Diff $diff
-        $script:Ui.DetailText.Text = ($script:Ui.DetailText.Text.TrimEnd() + "`r`n`r`n" + ($extra -join "`r`n"))
-    } catch { }
 }
 
-$detailCompare.Add_SelectedIndexChanged({
+function Show-StudioSnapshotComparison {
     if ($script:CompareUpdating) { return }
-    if ($script:StudioLoading) { return }
-    Update-StudioSnapshotCompare
-})
+    $index = $script:Ui.DetailCompare.SelectedIndex
+    $entry = Get-StudioSelectedSnapshotEntry
+    if ($null -eq $entry) { return }
+    $text = $script:DetailBaseText
+    if ($index -ge 0 -and $index -lt $script:CompareEntries.Count) {
+        try {
+            $chosen = $script:CompareEntries[$index]
+            $diff = Compare-SRSnapshot -Reference $chosen.Snapshot -Difference $entry.Snapshot
+            $extra = Format-StudioCompareText -Diff $diff
+            $text = $text.TrimEnd() + "`r`n`r`n" + ($extra -join "`r`n")
+        } catch { Show-StudioToast $_.Exception.Message $script:P.Red }
+    }
+    $script:Ui.DetailText.Text = $text
+}
+
+$detailCompare.Add_SelectedIndexChanged({ Show-StudioSnapshotComparison })
 
 $detailRestore = New-StudioButton -Text (T 'BtnRestoreSelected' 'Restore selected') -X 18 -Y 500 -Width 174 -Height 36 -Primary -Glyph ''
 
@@ -2599,12 +2650,12 @@ $detailDelete = New-StudioButton -Text (T 'BtnDelete' 'Delete') -X 256 -Y 500 -W
 $detailDelete.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left
 $detailDelete.Enabled = $false
 $detailDelete.Add_Click({
-    if (-not $script:SelectedSnapshotPath) { return }
+    $path = $script:SelectedSnapshotPath
+    if (-not $path) { return }
     $answer = [System.Windows.Forms.MessageBox]::Show(
         (T 'ConfirmDeleteSnapshotText' "Delete this snapshot?`r`n`r`nThis removes only the saved JSON file. It cannot be undone."),
         (T 'ConfirmDeleteSnapshotTitle' 'Delete snapshot'), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
-    $path = $script:SelectedSnapshotPath
     try {
         $wasPinned = Test-SRSnapshotPinned -Path $path
         Remove-Item -LiteralPath $path -Force -ErrorAction Stop
@@ -2614,7 +2665,6 @@ $detailDelete.Add_Click({
         try { [void](Set-SRSnapshotNote -Path $path -Note '') } catch { }
         $script:SelectedSnapshotPath = $null
         Refresh-StudioData
-        Refresh-StudioSnapshotRows
         Show-StudioToast (T 'ToastSnapshotDeleted' 'Snapshot deleted.') $script:P.Green
     } catch {
         Show-StudioToast ((T 'ToastDeleteFailed' 'Could not delete snapshot: {0}') -f $_.Exception.Message) $script:P.Red
@@ -2658,7 +2708,6 @@ function Toggle-StudioSnapshotPin {
         [void](Set-SRSnapshotPinned -Path $script:SelectedSnapshotPath -Pinned (-not $isPinned))
         $script:Config = Get-SRConfig
         Refresh-StudioSnapshotRows
-        Update-StudioSnapshotDetails
         if ($isPinned) {
             Show-StudioToast (T 'ToastSnapshotUnpinned' 'Snapshot unpinned. Retention may delete it again.') $script:P.Muted
         } else {
@@ -2708,7 +2757,6 @@ function Show-StudioSnapshotNoteDialog {
             [void](Set-SRSnapshotNote -Path $state.Path -Note ([string]$state.Box.Text))
             $script:Config = Get-SRConfig
             Refresh-StudioSnapshotRows
-            Update-StudioSnapshotDetails
             Show-StudioToast (T 'ToastNoteSaved' 'Note saved.') $script:P.Green
             $sender.FindForm().Close()
         } catch {
@@ -2726,7 +2774,6 @@ function Show-StudioSnapshotNoteDialog {
             [void](Set-SRSnapshotNote -Path $state.Path -Note '')
             $script:Config = Get-SRConfig
             Refresh-StudioSnapshotRows
-            Update-StudioSnapshotDetails
             Show-StudioToast (T 'ToastNoteRemoved' 'Note removed.') $script:P.Green
             $sender.FindForm().Close()
         } catch {
@@ -2743,11 +2790,23 @@ function Show-StudioSnapshotNoteDialog {
     try { [void]$dialog.ShowDialog($form) } finally { $dialog.Dispose() }
 }
 
+function Clear-StudioThumbnails {
+    $strip = $script:Ui.DetailThumbs
+    if (-not $strip) { return }
+    foreach ($box in @($strip.Controls)) {
+        if ($box.Image) { $box.Image.Dispose() }
+        $box.Dispose()
+    }
+}
+
 function Update-StudioSnapshotDetails {
     if (-not $script:Ui.DetailTitle) { return }
     $entry = Get-StudioSelectedSnapshotEntry
     if ($null -eq $entry) {
-        if ($script:Ui.DetailThumbs) { $script:Ui.DetailThumbs.Controls.Clear(); $script:Ui.DetailThumbs.Height = 0 }
+        Clear-StudioThumbnails
+        if ($script:Ui.DetailThumbs) { $script:Ui.DetailThumbs.Height = 0 }
+        $script:CompareEntries = @()
+        $script:DetailBaseText = ''
         $script:DetailThumbsHeight = 0
         # One layout pass keeps the text box inside the card whether or not a
         # thumbnail strip or compare picker is showing.
@@ -2784,13 +2843,15 @@ function Update-StudioSnapshotDetails {
     $thumbHeight = 0
     if ($script:Ui.DetailThumbs) {
         $script:Ui.DetailThumbs.SuspendLayout()
-        $script:Ui.DetailThumbs.Controls.Clear()
+        Clear-StudioThumbnails
         $thumbPaths = @()
         foreach ($app in @($snapshot.apps)) {
+            if ($null -eq $app) { continue }
             $thumbProperty = $app.PSObject.Properties['thumb']
             if ($null -ne $thumbProperty -and -not [string]::IsNullOrWhiteSpace([string]$thumbProperty.Value)) { $thumbPaths += [string]$thumbProperty.Value }
         }
         foreach ($browser in @($snapshot.browsers)) {
+            if ($null -eq $browser) { continue }
             $thumbProperty = $browser.PSObject.Properties['thumb']
             if ($null -ne $thumbProperty -and -not [string]::IsNullOrWhiteSpace([string]$thumbProperty.Value)) { $thumbPaths += [string]$thumbProperty.Value }
         }
@@ -2799,16 +2860,26 @@ function Update-StudioSnapshotDetails {
         foreach ($relative in (@($thumbPaths | Select-Object -First 12))) {
             $thumbFile = Join-Path $snapshotRoot ($relative -replace '/', '\')
             if (-not (Test-Path -LiteralPath $thumbFile)) { continue }
+            $box = $null
             try {
                 $box = New-Object System.Windows.Forms.PictureBox
                 $box.Size = New-Object System.Drawing.Size(106, 62)
                 $box.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
                 $box.BackColor = $script:P.CardAlt
                 $box.Margin = New-Object System.Windows.Forms.Padding(1)
-                $box.Image = [System.Drawing.Image]::FromFile($thumbFile)
+                # Image.FromFile holds a file lock until disposal. Detach the
+                # bitmap so retention can clean up even the current preview.
+                $image = [System.Drawing.Image]::FromFile($thumbFile)
+                try { $box.Image = [System.Drawing.Bitmap]::new($image) }
+                finally { $image.Dispose() }
                 $script:Ui.DetailThumbs.Controls.Add($box)
                 $shown++
-            } catch { }
+            } catch {
+                if ($box) {
+                    if ($box.Image) { $box.Image.Dispose() }
+                    $box.Dispose()
+                }
+            }
         }
         $perRow = [Math]::Max(1, [int][Math]::Floor(($script:Ui.DetailThumbs.ClientSize.Width) / 108))
         $rows = [Math]::Ceiling($shown / $perRow)
@@ -2822,7 +2893,7 @@ function Update-StudioSnapshotDetails {
         Set-StudioDetailLayout
     }
 
-    $bytes = Get-StudioSnapshotBytes -Entry $entry
+    $bytes = [long]$entry.SizeBytes
     $isPinned = ($script:SnapshotPinnedNames -and $script:SnapshotPinnedNames.Contains((Split-Path -Leaf $entry.Path)))
     if ($isPinned) {
         Set-StudioDetailBadgeState -FullText (T 'BadgePinned' 'PINNED') -CompactText (T 'BadgePinned' 'PINNED')
@@ -3032,36 +3103,45 @@ function Update-StudioSnapshotDetails {
             }
         }
     }
-    $script:Ui.DetailText.Text = ($lines -join "`r`n")
+    $script:DetailBaseText = ($lines -join "`r`n")
+    $script:Ui.DetailText.Text = $script:DetailBaseText
     if ($script:Ui.DetailText) { $script:Ui.DetailText.Visible = $true }
     $script:Ui.DetailText.SelectionStart = 0
     $script:Ui.DetailText.SelectionLength = 0
 
-    # Reset the compare selection for the new moment, then append its diff.
-    if ($script:Ui.DetailCompare) {
-        $script:SelectedComparePath = ''
-        Update-StudioSnapshotCompare
-    }
+    if ($script:Ui.DetailCompare) { Update-StudioSnapshotCompare -Entry $entry }
+}
+
+function Set-StudioTimelineTarget {
+    # Explicit navigation (dashboard or import) should reveal the requested
+    # snapshot even if the previous visit left a filter in place.
+    param([string]$Path)
+    $script:ResettingTimeline = $true
+    try {
+        $script:Ui.SnapFilter.SelectedIndex = 0
+        $script:Ui.SnapSearch.Tag = 'placeholder'
+        $script:Ui.SnapSearch.ForeColor = $script:P.Subtle
+        $script:Ui.SnapSearch.Text = (T 'SearchPlaceholder' 'Search apps, folders, tabs')
+    } finally { $script:ResettingTimeline = $false }
+    $script:SelectedSnapshotPath = $Path
+    $script:SnapshotsDirty = $true
 }
 
 function Select-StudioSnapshotRow {
-    param([string]$Path, [switch]$Immediate)
+    param([string]$Path)
+    $oldPath = $script:SelectedSnapshotPath
+    if ($oldPath -eq $Path) { return }
+    if ($oldPath -and $script:SnapshotRows.ContainsKey($oldPath)) {
+        $old = $script:SnapshotRows[$oldPath]
+        $old.Selected = $false
+        $old.TabStop = $false
+        $old.BorderColor = $script:P.BorderSoft
+    }
     $script:SelectedSnapshotPath = $Path
-    foreach ($row in $script:SnapshotRows) {
-        if ($null -eq $row) { continue }
-        $isSelected = ([string]$row.Tag -eq $Path)
-        $row.Selected = $isSelected
-        $row.TabStop = $isSelected
-        if ($isSelected) {
-            $row.BorderColor = $script:P.Accent
-        } else {
-            $row.BorderColor = $script:P.BorderSoft
-        }
-    }
-    if ($Immediate) {
-        Update-StudioSnapshotDetails
-        return
-    }
+    $row = $script:SnapshotRows[$Path]
+    $row.Selected = $true
+    $row.TabStop = $true
+    $row.BorderColor = $script:P.Accent
     if ($null -eq $script:SnapshotDetailsTimer) {
         $script:SnapshotDetailsTimer = New-Object System.Windows.Forms.Timer
         $script:SnapshotDetailsTimer.Interval = 25
@@ -3104,7 +3184,7 @@ function New-StudioSnapshotRowControl {
     $row.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 7)
     $row.Tag = $Entry.Path
     $row.TimeText = Format-StudioDate -Date $Entry.CapturedAt -Format 'ddd  •  MMM d  •  HH:mm:ss'
-    $row.MetaText = ((T 'SnapRowMeta' '{0} app(s)  •  {1} tab(s)  •  {2}') -f $stats.Apps, $stats.Tabs, (Format-StudioBytes -Bytes (Get-StudioSnapshotBytes -Entry $Entry)))
+    $row.MetaText = ((T 'SnapRowMeta' '{0} app(s)  •  {1} tab(s)  •  {2}') -f $stats.Apps, $stats.Tabs, (Format-StudioBytes -Bytes $Entry.SizeBytes))
     try {
         $reasonProperty = $Entry.Snapshot.PSObject.Properties['reason']
         if ($null -ne $reasonProperty -and [string]$reasonProperty.Value -eq 'hibernate') {
@@ -3120,6 +3200,8 @@ function New-StudioSnapshotRowControl {
     $row.PinnedLabel = (T 'BadgePinned' 'PINNED')
     $row.Pinned = ($null -ne $script:SnapshotPinnedNames -and $script:SnapshotPinnedNames.Contains((Split-Path -Leaf $Entry.Path)))
     $row.Selected = ([string]$row.Tag -eq [string]$script:SelectedSnapshotPath)
+    $row.TabStop = $row.Selected
+    if ($row.Selected) { $row.BorderColor = $script:P.Accent }
     $row.AccessibleName = ('{0}. {1}. {2}.' -f $row.TimeText, $row.MetaText, $row.AgeText)
     $row.AccessibleDescription = (T 'SnapRowAccessibleDesc' 'Snapshot. Select to preview and restore.')
     $row.Add_Click($ClickHandler)
@@ -3136,91 +3218,122 @@ function Add-StudioSnapshotBatch {
     }
     $end = [Math]::Min($total, $script:SnapshotBuildIndex + $BatchSize)
     $firstBatch = ($script:SnapshotBuildIndex -eq 0)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $flow = $script:Ui.SnapFlow
     $flow.SuspendLayout()
     try {
         for ($index = $script:SnapshotBuildIndex; $index -lt $end; $index++) {
             $row = New-StudioSnapshotRowControl -Entry $script:SnapshotBuildQueue[$index] -Width $script:SnapshotBuildWidth -ClickHandler $script:SnapshotClickHandler
+            $row.TabIndex = $index
             [void]$flow.Controls.Add($row)
             # Rows are created after Show-StudioPage ran its forwarding pass, so
             # each row has to opt in itself or the wheel dies over the list.
             Add-StudioWheelForwarding -Panel $row
-            $script:SnapshotRows += $row
+            $script:SnapshotRows[$row.Tag] = $row
+            $script:SnapshotBuildIndex = $index + 1
+            if ($clock.ElapsedMilliseconds -ge 8) { break }
         }
-        $script:SnapshotBuildIndex = $end
     } finally {
         $flow.ResumeLayout($true)
     }
-    if ($firstBatch -or $script:SnapshotBuildIndex -ge $total) {
-        # One pass after the final batch; sorting the flow on every 8-row batch
-        # would be quadratic on a 1,000-snapshot history.
-        Set-StudioTabOrder -Root $flow
-        Select-StudioSnapshotRow -Path $script:SelectedSnapshotPath
+    # The flow is strictly top-down. Later rows already have their final
+    # TabIndex and selection state, so the last batch needs no full pass.
+    if ($firstBatch) { Set-StudioTabOrder -Root $flow }
+    # Use spare time in a short batch to prepare the same portion of the
+    # search index. Never delay a slow batch or index a hidden page.
+    if ($clock.ElapsedMilliseconds -lt 4 -and $script:SnapshotSearchIndex.Count -lt $script:SnapshotBuildIndex) {
+        [void](Add-StudioSearchBatch -Limit $script:SnapshotBuildIndex)
     }
-    if ($script:SnapshotBuildIndex -lt $total) {
-        if ($null -eq $script:SnapshotBuildTimer) {
-            $script:SnapshotBuildTimer = New-Object System.Windows.Forms.Timer
-            $script:SnapshotBuildTimer.Interval = 15
-            $script:SnapshotBuildTimer.Add_Tick({ Add-StudioSnapshotBatch -BatchSize 8 })
-        }
-        if (-not $script:SnapshotBuildTimer.Enabled) { $script:SnapshotBuildTimer.Start() }
-    } elseif ($script:SnapshotBuildTimer) {
+    if ($script:SnapshotBuildIndex -ge $total -and $script:SnapshotBuildTimer) {
         $script:SnapshotBuildTimer.Stop()
     }
 }
 
-function Test-StudioSnapshotContent {
-    param($Entry, [string]$Needle)
-    # Search covers the capture date and file name as before, plus everything
-    # the snapshot recorded: application names and paths, Explorer folders,
-    # browser names, tab titles and URLs.
-    $haystack = ($Entry.Path + ' ' + (Format-StudioDate -Date $Entry.CapturedAt -Format 'yyyy-MM-dd HH:mm') + ' ' + (Format-StudioDate -Date $Entry.CapturedAt -Format 'dddd')).ToLowerInvariant()
-    if ($haystack.Contains($Needle)) { return $true }
-    if ($script:SnapshotNotes -and $script:SnapshotNotes.ContainsKey((Split-Path -Leaf $Entry.Path))) {
-        if (([string]$script:SnapshotNotes[(Split-Path -Leaf $Entry.Path)]).ToLowerInvariant().Contains($Needle)) { return $true }
+function Get-StudioSnapshotSearchText {
+    # Index only fields shown in Studio. NUL keeps a match from spanning
+    # unrelated fields. Notes can change independently and are checked live.
+    param($Entry)
+    $fields = [System.Collections.Generic.List[string]]::new()
+    $fields.Add($Entry.Path + ' ' + (Format-StudioDate -Date $Entry.CapturedAt -Format 'yyyy-MM-dd HH:mm') + ' ' + (Format-StudioDate -Date $Entry.CapturedAt -Format 'dddd'))
+    foreach ($app in $Entry.Snapshot.apps) {
+        $fields.Add($app.name)
+        $fields.Add($app.displayName)
+        $fields.Add($app.processName)
+        $fields.Add($app.exe)
+        $fields.Add($app.path)
     }
-
-    $snapshot = $Entry.Snapshot
-    if ($null -eq $snapshot) { return $false }
-
-    foreach ($app in @($snapshot.apps)) {
-        if ($null -eq $app) { continue }
-        if (([string]$app.name).ToLowerInvariant().Contains($Needle)) { return $true }
-        if (([string]$app.exe).ToLowerInvariant().Contains($Needle)) { return $true }
-    }
-    foreach ($folder in @($snapshot.explorer)) {
-        if (([string]$folder).ToLowerInvariant().Contains($Needle)) { return $true }
-    }
-    foreach ($browser in @($snapshot.browsers)) {
-        if ($null -eq $browser) { continue }
-        if (([string]$browser.name).ToLowerInvariant().Contains($Needle)) { return $true }
-        foreach ($profile in @($browser.profiles)) {
-            if ($null -eq $profile) { continue }
-            if (([string]$profile.displayName).ToLowerInvariant().Contains($Needle)) { return $true }
-            foreach ($tab in @($profile.tabs)) {
-                if ($null -eq $tab) { continue }
-                if (([string]$tab.title).ToLowerInvariant().Contains($Needle)) { return $true }
-                if (([string]$tab.url).ToLowerInvariant().Contains($Needle)) { return $true }
+    foreach ($folder in $Entry.Snapshot.explorer) { $fields.Add([string]$folder) }
+    foreach ($browser in $Entry.Snapshot.browsers) {
+        $fields.Add($browser.name)
+        foreach ($profile in $browser.profiles) {
+            $fields.Add($profile.displayName)
+            foreach ($tab in $profile.tabs) {
+                $fields.Add($tab.title)
+                $fields.Add($tab.url)
             }
         }
     }
-    return $false
+    return [string]::Join([string][char]0, $fields.ToArray()).ToLowerInvariant()
+}
+
+function Add-StudioSearchBatch {
+    # Resume in order on the next tick, including when the user searches
+    # before Studio has finished displaying the full history.
+    param([int]$Limit = $script:Snapshots.Count)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = $script:SnapshotSearchIndex.Count; $i -lt $Limit; $i++) {
+        $entry = $script:Snapshots[$i]
+        $script:SnapshotSearchIndex.Add((Get-StudioSnapshotSearchText -Entry $entry))
+        if ($clock.ElapsedMilliseconds -ge 6) { return $false }
+    }
+    return $true
+}
+
+function Get-StudioFilteredSnapshots {
+    param([string]$Needle, $Cutoff)
+    $filtered = [System.Collections.Generic.List[object]]::new()
+    $keepSelection = $false
+    for ($i = 0; $i -lt $script:Snapshots.Count; $i++) {
+        $entry = $script:Snapshots[$i]
+        if ($null -ne $Cutoff -and $entry.CapturedAt -lt $Cutoff) { continue }
+        if ($Needle) {
+            $text = $script:SnapshotSearchIndex[$i]
+            if (-not $text.Contains($Needle)) {
+                $note = [string]$script:SnapshotNotes[[IO.Path]::GetFileName($entry.Path)]
+                if (-not $note.ToLowerInvariant().Contains($Needle)) { continue }
+            }
+        }
+        if ($entry.Path -eq $script:SelectedSnapshotPath) { $keepSelection = $true }
+        $filtered.Add($entry)
+    }
+    if (-not $keepSelection) {
+        $script:SelectedSnapshotPath = if ($filtered.Count) { $filtered[0].Path } else { $null }
+    }
+    return ,$filtered.ToArray()
 }
 
 function Refresh-StudioSnapshotRows {
     if (-not $script:Ui.SnapFlow) { return }
-    if ($script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
-    if ($script:SnapshotLayoutTimer) { $script:SnapshotLayoutTimer.Stop() }
-    if ($script:SnapshotBuildTimer) { $script:SnapshotBuildTimer.Stop() }
-    if ($script:Snapshots.Count -eq 0) {
-        $script:Snapshots = @(Get-SRSnapshots)
+    if (-not $script:HistoryLoaded) {
+        $script:Ui.SnapCount.Text = (T 'InsightsLoading' 'Reading snapshots...')
+        return
     }
-    $script:LastSnapFlowWidth = [Math]::Max(300, $script:Ui.SnapFlow.ClientSize.Width - 22)
-
+    if ($script:SnapshotSearchTimer) { $script:SnapshotSearchTimer.Stop() }
     $search = [string]$script:Ui.SnapSearch.Text
     if ($script:Ui.SnapSearch.Tag -eq 'placeholder') { $search = '' }
     $search = $search.Trim()
-    $mode = [string]$script:Ui.SnapFilter.SelectedItem
+    if ($script:SnapshotBuildTimer) { $script:SnapshotBuildTimer.Stop() }
+    if ($search -and -not (Add-StudioSearchBatch)) {
+        $script:SnapshotsDirty = $true
+        $script:Ui.SnapCount.Text = (T 'InsightsLoading' 'Reading snapshots...')
+        $script:SnapshotSearchTimer.Interval = 15
+        $script:SnapshotSearchTimer.Start()
+        return
+    }
+    if ($script:SnapshotLayoutTimer) { $script:SnapshotLayoutTimer.Stop() }
+    if ($script:SnapshotDetailsTimer) { $script:SnapshotDetailsTimer.Stop() }
+    [SessionRecovery.Studio.StudioSmoothScroll]::Stop($script:Ui.SnapFlow)
+    $script:LastSnapFlowWidth = [Math]::Max(300, $script:Ui.SnapFlow.ClientSize.Width - 22)
     # The cutoff is derived from the selected index, not the display text, so
     # translated filter labels keep working.
     $cutoff = $null
@@ -3236,22 +3349,14 @@ function Refresh-StudioSnapshotRows {
     } catch { }
     $script:SnapshotNotes = ConvertTo-SRNoteTable -Value $script:Config.snapshotNotes
 
-    $needle = ''
-    if (-not [string]::IsNullOrWhiteSpace($search)) { $needle = $search.ToLowerInvariant() }
-
-    $filtered = New-Object System.Collections.Generic.List[object]
-    foreach ($entry in $script:Snapshots) {
-        if ($null -ne $cutoff -and $entry.CapturedAt -lt $cutoff) { continue }
-        if ($needle -ne '' -and -not (Test-StudioSnapshotContent -Entry $entry -Needle $needle)) { continue }
-        $filtered.Add($entry)
-    }
+    $filtered = Get-StudioFilteredSnapshots -Needle $search.ToLowerInvariant() -Cutoff $cutoff
 
     $script:Ui.SnapFlow.SuspendLayout()
     try {
-        foreach ($control in @($script:Ui.SnapFlow.Controls)) { $control.Dispose() }
-        $script:Ui.SnapFlow.Controls.Clear()
-        $script:SnapshotRows = @()
-        $script:SnapshotBuildQueue = @($filtered.ToArray())
+        $controls = $script:Ui.SnapFlow.Controls
+        for ($i = $controls.Count - 1; $i -ge 0; $i--) { $controls[$i].Dispose() }
+        $script:SnapshotRows = @{}
+        $script:SnapshotBuildQueue = $filtered
         $script:SnapshotBuildIndex = 0
         $script:SnapshotBuildWidth = [Math]::Max(300, $script:Ui.SnapFlow.ClientSize.Width - 22)
         $script:SnapshotClickHandler = {
@@ -3274,14 +3379,11 @@ function Refresh-StudioSnapshotRows {
             $script:Ui.SnapEmptyCapture.Visible = $false
         }
         $script:Ui.SnapCount.Text = if ($filtered.Count -eq 1) { T 'SnapCountOne' '1 snapshot' } else { (T 'SnapCount' '{0} snapshots') -f $filtered.Count }
-        $selected = Get-StudioSelectedSnapshotEntry
-        if ($null -eq $selected -and $filtered.Count -gt 0) {
-            $script:SelectedSnapshotPath = $filtered[0].Path
-        }
     } finally {
-        $script:Ui.SnapFlow.ResumeLayout($false)
+        $script:Ui.SnapFlow.ResumeLayout($filtered.Count -eq 0)
     }
     $script:SnapshotsDirty = $false
+    Update-StudioSnapshotDetails
     if ($filtered.Count -gt 0) {
         if ($null -eq $script:SnapshotBuildTimer) {
             $script:SnapshotBuildTimer = New-Object System.Windows.Forms.Timer
@@ -4469,7 +4571,6 @@ function Save-StudioSettings {
             # refresh the dynamic labels.
             Initialize-StudioLanguage -Language $selectedLanguage -Root $form
             Update-StudioAccessibleNames
-            Refresh-StudioData
             Show-StudioPage -Name $script:CurrentPage -Force
         }
         if ($null -ne $script:Ui.ThemeHint) {
@@ -5609,7 +5710,7 @@ function Update-StudioKitSummary {
         foreach ($entry in @($script:Snapshots)) {
             if ($null -eq $entry) { continue }
             if ($notes.ContainsKey((Split-Path -Leaf $entry.Path))) { $noteCount++ }
-            try { $bytes += (Get-Item -LiteralPath $entry.Path).Length } catch { }
+            $bytes += [long]$entry.SizeBytes
         }
         $rules = @($script:Config.excludeApps).Count + @($script:Config.excludeFolders).Count + @($script:Config.excludeUrls).Count
         $script:Ui.KitSummary.Text = ((T 'KitSummary' '{0} snapshot(s)  •  {1} note(s)  •  {2} exclusion rule(s)  •  {3}') -f @($script:Snapshots).Count, $noteCount, $rules, (Format-StudioBytes -Bytes $bytes))
@@ -6377,7 +6478,12 @@ function Layout-StudioSnapshots {
             $script:SnapshotLayoutTimer.Interval = 180
             $script:SnapshotLayoutTimer.Add_Tick({
                 $script:SnapshotLayoutTimer.Stop()
-                if ($script:CurrentPage -eq 'Snapshots') { Refresh-StudioSnapshotRows }
+                $flow = $script:Ui.SnapFlow
+                $script:SnapshotBuildWidth = [Math]::Max(300, $flow.ClientSize.Width - 22)
+                $flow.SuspendLayout()
+                try {
+                    foreach ($row in $flow.Controls) { $row.Width = $script:SnapshotBuildWidth }
+                } finally { $flow.ResumeLayout($true) }
             })
         }
         $script:SnapshotLayoutTimer.Stop()
@@ -6445,6 +6551,14 @@ function Show-StudioPage {
     $previous = $script:CurrentPage
     $script:CurrentPage = $Name
     $target = $script:Pages[$Name]
+    if ($previous -eq 'Snapshots' -and $Name -ne 'Snapshots') {
+        if ($script:SnapshotBuildTimer) { $script:SnapshotBuildTimer.Stop() }
+        if ($script:SnapshotDetailsTimer -and $script:SnapshotDetailsTimer.Enabled) {
+            $script:SnapshotDetailsTimer.Stop()
+            $script:SnapshotsDirty = $true
+        }
+        [SessionRecovery.Studio.StudioSmoothScroll]::Stop($script:Ui.SnapFlow)
+    }
     $script:PageHost.SuspendLayout()
     try {
         if ($previous -ne $Name -and $script:Pages.Contains($previous)) {
@@ -6506,10 +6620,13 @@ function Show-StudioPage {
     $firstShow = -not $script:PageLoaded.ContainsKey($Name)
     switch ($Name) {
         'Dashboard' { if ($firstShow -or $script:DashboardDirty) { Refresh-StudioDashboard } }
-        'Snapshots' { if ($firstShow -or $script:SnapshotsDirty) { Refresh-StudioSnapshotRows } }
+        'Snapshots' {
+            if ($firstShow -or $script:SnapshotsDirty) { Refresh-StudioSnapshotRows }
+            elseif ($script:SnapshotBuildIndex -lt $script:SnapshotBuildQueue.Count) { $script:SnapshotBuildTimer.Start() }
+        }
         'Workspaces' { if ($firstShow) { Refresh-StudioWorkspaces } }
         'Exclusions' { if ($firstShow -or $script:ExclusionsDirty) { Refresh-StudioExclusions } }
-        'RecoveryKit' { if ($firstShow) { Update-StudioKitSummary } }
+        'RecoveryKit' { Update-StudioKitSummary }
         'Settings' { if (-not $script:SettingsLoaded) { Load-StudioSettings } }
         'Diagnostics' { if ($firstShow -or $script:DiagnosticsDirty) { Start-StudioDiagnosticsRefresh } }
         'About' { Update-StudioAboutData; if ($firstShow) { Reset-StudioAboutFromCache } }
@@ -6918,8 +7035,7 @@ $form.Add_KeyDown({
         Save-StudioSettings
         $eventArgs.SuppressKeyPress = $true
     } elseif ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::F5) {
-        Refresh-StudioData
-        if ($script:CurrentPage -eq 'Diagnostics') { Refresh-StudioDiagnostics }
+        Start-StudioHistoryRefresh
         $eventArgs.SuppressKeyPress = $true
     } elseif ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::PageDown -or $eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::PageUp) {
         if (-not (Test-StudioTextInputFocus -Form $form)) {
@@ -6990,22 +7106,22 @@ $form.Add_Shown({
     Update-StudioNativeChrome -Root $form
     Set-StudioTabOrder -Root $form
     # Paint the shell first. Reading 100+ snapshots and laying out the first
-    # page used to happen inside Shown, so the window stayed blank until all
-    # of it finished. Defaults keep the first page safe to build, then the
-    # real data refreshes once the message loop has painted the frame.
-    $script:Config = Get-SRDefaultConfig
+    # page used to happen inside Shown. The audit loads synchronously below.
+    $script:Config = if ($null -ne $languageConfig) { $languageConfig } else { Get-SRDefaultConfig }
     $form.BeginInvoke([System.Windows.Forms.MethodInvoker]{
         if ($form.IsDisposed) { return }
         try { Show-StudioPage -Name $Page }
         catch { try { Write-SRLog -Level WARN -Message ("Studio page failed: {0}" -f $_.Exception.Message) } catch { } }
         if ($form.IsDisposed) { return }
-        try { Refresh-StudioData }
+        if ($script:RenderMode) { return }
+        try { Start-StudioHistoryRefresh }
         catch { try { Write-SRLog -Level WARN -Message ("Studio data load failed: {0}" -f $_.Exception.Message) } catch { } }
     }) | Out-Null
     $statusTimer.Start()
     $studioTaskTimer.Start()
 })
 $form.Add_FormClosing({
+    Clear-StudioThumbnails
     try { $statusTimer.Stop(); $statusTimer.Dispose() } catch { }
     if ($script:StudioTaskTimer) { try { $script:StudioTaskTimer.Stop(); $script:StudioTaskTimer.Dispose() } catch { } }
     foreach ($workerName in @($script:StudioJobs.Keys)) { Stop-StudioWorker -Name $workerName }

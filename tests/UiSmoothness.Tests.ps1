@@ -139,6 +139,8 @@ Describe 'Wheel target math' {
             [System.Windows.Forms.Application]::DoEvents()
             $scrollMaximum = [Math]::Max(0, 1200 - $flow.ClientSize.Height)
             ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, -120)) | Should -Be 90
+            ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, -40)) | Should -Be 30
+            ([SessionRecovery.Studio.StudioScroll]::GetWheelTargetY($flow, 0)) | Should -Be ([SessionRecovery.Studio.StudioScroll]::NoTarget)
             $flow.AutoScrollPosition = New-Object System.Drawing.Point(0, 900)
             [System.Windows.Forms.Application]::DoEvents()
             $expected = [Math]::Min(990, $scrollMaximum)
@@ -191,6 +193,38 @@ Describe 'Wheel target math' {
 }
 
 Describe 'Smooth scrolling motion' {
+    It 'reverses from the visible position and leaves the parent alone during a pending scroll' {
+        $form = New-Object System.Windows.Forms.Form
+        $panel = New-Object SessionRecovery.Studio.StudioSmoothPanel
+        $panel.AutoScroll = $true
+        $panel.Size = New-Object System.Drawing.Size(300, 200)
+        $panel.AutoScrollMinSize = New-Object System.Drawing.Size(0, 1600)
+        $form.Controls.Add($panel)
+        try {
+            $form.Show()
+            [System.Windows.Forms.Application]::DoEvents()
+            $panel.AutoScrollPosition = New-Object System.Drawing.Point(0, 400)
+            if ([SessionRecovery.Studio.StudioSmoothScroll]::AnimationsEnabled) {
+                1..6 | ForEach-Object {
+                    [SessionRecovery.Studio.StudioSmoothScroll]::ScrollBy($panel, -120) | Should -BeTrue
+                }
+            }
+            [SessionRecovery.Studio.StudioSmoothScroll]::ScrollBy($panel, 120) | Should -BeTrue
+            $deadline = [DateTime]::UtcNow.AddSeconds(2)
+            while ($panel.AutoScrollPosition.Y -ne -310 -and [DateTime]::UtcNow -lt $deadline) {
+                [System.Windows.Forms.Application]::DoEvents()
+                Start-Sleep -Milliseconds 10
+            }
+            $panel.AutoScrollPosition.Y | Should -Be -310
+        } finally { $form.Dispose() }
+    }
+
+    It 'keeps a running timer on input and clamps the destination again on ticks' {
+        $motion = [regex]::Match($script:controlsText, 'public static class StudioSmoothScroll[\s\S]*?\n    \}').Value
+        $motion | Should -Match 'state.Timer.Tick[\s\S]+state.Target = StudioScroll.Clamp'
+        $motion | Should -Match 'if \(!state.Animating\)[^}]*state.Timer.Start'
+    }
+
     It 'eases toward the wheel target and settles exactly at it' {
         $form = New-Object System.Windows.Forms.Form
         $form.ShowInTaskbar = $false

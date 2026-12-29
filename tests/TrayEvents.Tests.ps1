@@ -393,6 +393,18 @@ Export-ModuleMember -Function Save-SRSnapshot
         }
         @($threads | Select-Object -Unique).Count | Should -Be 1
     }
+    It 'announces a successful manual save without counting a notification failure' {
+        $script:announcement = $null
+        function Show-SRTrayBalloon {
+            param($Text, [System.Windows.Forms.ToolTipIcon]$Icon = 'Info', $Timeout)
+            $script:announcement = "$Icon $Text"
+        }
+        Start-SRTrayCapture -Operation Manual | Should -BeTrue
+        $script:snapshotJob.Handle.AsyncWaitHandle.WaitOne(5000) | Should -BeTrue
+        Complete-SRTrayCapture
+        $script:snapshotFailures | Should -Be 0
+        $script:announcement | Should -Be 'Info Snapshot saved. Your current windows and tabs are protected.'
+    }
     It 'reports skipped rather than success when Save-SRSnapshot returns null or an empty path' {
         Mock Show-SRTrayBalloon { }
         foreach ($mode in @('FakeSnapshotNull','FakeSnapshotEmpty')) {

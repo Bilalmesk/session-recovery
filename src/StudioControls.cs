@@ -1617,16 +1617,27 @@ namespace SessionRecovery.Studio
 
         public static int GetWheelTargetY(ScrollableControl page, int delta)
         {
-            if (page == null) return NoTarget;
+            if (page == null || delta == 0) return NoTarget;
             int current = Math.Abs(page.AutoScrollPosition.Y);
-            int step = delta > 0 ? -90 : 90;
+            int step = WheelStep(delta);
             return GetScrollTargetY(page, current + step);
+        }
+
+        internal static int WheelStep(int delta)
+        {
+            return (int)Math.Round((-delta / 120.0) * 90.0);
         }
 
         public static int GetScrollTargetY(ScrollableControl page, int target)
         {
             if (page == null) return NoTarget;
             int current = Math.Abs(page.AutoScrollPosition.Y);
+            int next = Clamp(page, target);
+            return next == current ? NoTarget : next;
+        }
+
+        internal static int Clamp(ScrollableControl page, int target)
+        {
             // FlowLayoutPanel keeps AutoScrollMinSize at zero and reports its
             // real content height in DisplayRectangle, so the old maximum was
             // always zero and every wheel notch was a no-op there.
@@ -1637,8 +1648,7 @@ namespace SessionRecovery.Studio
                 content = Math.Max(content, vertical.Maximum + 1);
             }
             int maximum = Math.Max(0, content - page.ClientSize.Height);
-            int next = Math.Max(0, Math.Min(maximum, target));
-            return next == current ? NoTarget : next;
+            return Math.Max(0, Math.Min(maximum, target));
         }
     }
 
@@ -1674,24 +1684,6 @@ namespace SessionRecovery.Studio
             }
         }
 
-        private static int Maximum(ScrollableControl page)
-        {
-            int content = Math.Max(page.AutoScrollMinSize.Height, page.DisplayRectangle.Height);
-            ScrollProperties vertical = page.VerticalScroll;
-            if (vertical != null && vertical.Maximum > 0) content = Math.Max(content, vertical.Maximum + 1);
-            return Math.Max(0, content - page.ClientSize.Height);
-        }
-
-        private static int Clamp(ScrollableControl page, int value)
-        {
-            return Math.Max(0, Math.Min(Maximum(page), value));
-        }
-
-        private static State GetState(ScrollableControl page)
-        {
-            return States.GetOrCreateValue(page);
-        }
-
         private static void EnsureTimer(ScrollableControl page, State state)
         {
             if (state.Timer != null) return;
@@ -1702,6 +1694,8 @@ namespace SessionRecovery.Studio
                 try
                 {
                     int current = Math.Abs(page.AutoScrollPosition.Y);
+                    // A resize or filter can remove the original destination.
+                    state.Target = StudioScroll.Clamp(page, state.Target);
                     int remaining = state.Target - current;
                     if (Math.Abs(remaining) <= 1)
                     {
@@ -1712,8 +1706,8 @@ namespace SessionRecovery.Studio
                     }
                     int step = (int)Math.Round(remaining * 0.34);
                     if (step == 0) step = Math.Sign(remaining);
-                    int next = Clamp(page, current + step);
-                    page.AutoScrollPosition = new Point(0, next);
+                    page.AutoScrollPosition = new Point(0, current + step);
+                    if (Math.Abs(page.AutoScrollPosition.Y) == current) Stop(page);
                 }
                 catch
                 {
@@ -1727,37 +1721,21 @@ namespace SessionRecovery.Studio
         {
             if (page == null || delta == 0) return false;
             int current = Math.Abs(page.AutoScrollPosition.Y);
-            State state = GetState(page);
-            int baseTarget = state.Animating ? state.Target : current;
-            int step = (int)Math.Round((-delta / 120.0) * 90.0);
-            if (step == 0) step = Math.Sign(delta);
-            int target = Clamp(page, baseTarget + step);
-            // Do not let a fast trackpad run the animation more than one
-            // viewport ahead of the finger; otherwise the surface feels
-            // rubbery and lags behind the gesture.
+            State state = States.GetOrCreateValue(page);
+            int step = StudioScroll.WheelStep(delta);
+            // Accumulate input in one direction, but reverse from the visible
+            // position immediately, even during a long keyboard scroll.
+            bool continuing = state.Animating && Math.Sign(state.Target - current) == Math.Sign(step);
+            int origin = continuing ? state.Target : current;
             int lead = Math.Max(120, page.ClientSize.Height);
-            if (target > current + lead) target = current + lead;
-            if (target < current - lead) target = current - lead;
-            if (target == baseTarget) return false;
-            if (!AnimationsEnabled || Maximum(page) == 0)
-            {
-                if (target == current) return false;
-                page.AutoScrollPosition = new Point(0, target);
-                return true;
-            }
-            state.Target = target;
-            state.Animating = true;
-            EnsureTimer(page, state);
-            state.Timer.Stop();
-            state.Timer.Start();
-            return true;
+            return ScrollTo(page, Math.Max(current - lead, Math.Min(current + lead, origin + step)));
         }
 
         public static bool ScrollTo(ScrollableControl page, int target)
         {
             if (page == null) return false;
             int current = Math.Abs(page.AutoScrollPosition.Y);
-            int clamped = Clamp(page, target);
+            int clamped = StudioScroll.Clamp(page, target);
             if (clamped == current)
             {
                 Stop(page);
@@ -1765,15 +1743,20 @@ namespace SessionRecovery.Studio
             }
             if (!AnimationsEnabled)
             {
+                Stop(page);
                 page.AutoScrollPosition = new Point(0, clamped);
                 return true;
             }
-            State state = GetState(page);
+            State state = States.GetOrCreateValue(page);
             state.Target = clamped;
-            state.Animating = true;
-            EnsureTimer(page, state);
-            state.Timer.Stop();
-            state.Timer.Start();
+            // Restarting an enabled WinForms timer postpones its next tick.
+            // Frequent touchpad input should only move the destination.
+            if (!state.Animating)
+            {
+                EnsureTimer(page, state);
+                state.Animating = true;
+                state.Timer.Start();
+            }
             return true;
         }
 

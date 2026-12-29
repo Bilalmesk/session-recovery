@@ -4992,15 +4992,17 @@ function Compare-SRSnapshot {
     }
     $refDev = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $diffDev = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    foreach ($workspace in @($Reference.devWorkspaces)) {
-        $foldersProperty = $workspace.PSObject.Properties['folders']
-        if ($null -eq $foldersProperty) { continue }
-        foreach ($folder in @($foldersProperty.Value)) { [void]$refDev.Add([string]$folder) }
-    }
-    foreach ($workspace in @($Difference.devWorkspaces)) {
-        $foldersProperty = $workspace.PSObject.Properties['folders']
-        if ($null -eq $foldersProperty) { continue }
-        foreach ($folder in @($foldersProperty.Value)) { [void]$diffDev.Add([string]$folder) }
+    # Older snapshots predate devWorkspaces. Avoid a StrictMode error
+    # when comparing them with a newer capture.
+    foreach ($side in @(@{ Snapshot = $Reference; Paths = $refDev }, @{ Snapshot = $Difference; Paths = $diffDev })) {
+        $workspaces = $side.Snapshot.PSObject.Properties['devWorkspaces']
+        if ($null -eq $workspaces) { continue }
+        foreach ($workspace in $workspaces.Value) {
+            if ($null -eq $workspace) { continue }
+            $foldersProperty = $workspace.PSObject.Properties['folders']
+            if ($null -eq $foldersProperty) { continue }
+            foreach ($folder in $foldersProperty.Value) { [void]$side.Paths.Add([string]$folder) }
+        }
     }
 
     return [pscustomobject]@{
@@ -8689,6 +8691,7 @@ function Get-SRSnapshots {
             $snapshots.Add([pscustomobject]@{
                 Path       = $file.FullName
                 CapturedAt = $captured.LocalDateTime
+                SizeBytes  = $file.Length
                 Snapshot   = $snapshot
             })
         } catch {
