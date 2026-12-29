@@ -49,6 +49,9 @@ internal static class CheckpointSignalFixtureSmoke
             60, 60, 420, 240, 0, 0, instance, 0);
         if (window == 0) throw new InvalidOperationException("The fixture window could not be created.");
         ShowWindow(window, 5);
+        // A heartbeat written before the message loop: if this file exists but the command
+        // file does not, the window procedure is not being called at all.
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host-alive.txt"), "alive");
         while (GetMessageW(out Message message, 0, 0, 0) > 0)
         {
             TranslateMessage(ref message);
@@ -124,7 +127,8 @@ internal static class CheckpointSignalFixtureSmoke
             int churned = Count(store);
             var status = coordinator.GetStatus();
             Console.WriteLine("Host last saw: " + (File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt"))
-                ? File.ReadAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt")) : "nothing"));
+                ? File.ReadAllText(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host.txt")) : "nothing") +
+                $". Host heartbeat: {File.Exists(Path.Combine(Path.GetTempPath(), "sr-checkpoint-host-alive.txt"))}, host exited: {host.HasExited}.");
             Console.WriteLine($"Signals: {emitted}. Callbacks: documents {watch.Callbacks}, foreground {foreground.Callbacks}. Coordinator: mode {status.Mode}, last result {status.LastResult}, last reason {status.LastReason?.ToString() ?? "none"}. Message loop last returned {watch.LastMessage}, hook installed {watch.Installed}.");
             if (watch.Callbacks < 100)
                 throw new InvalidOperationException($"The window hook received {watch.Callbacks} callback(s) for a thousand title changes, so delivery is not proved.");
