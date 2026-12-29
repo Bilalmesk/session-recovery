@@ -28,17 +28,22 @@ internal static class QuarantineFixtureSmoke
         if (Directory.Exists(quarantine)) Directory.Delete(quarantine, recursive: true);
         Directory.CreateDirectory(root);
 
-        // The readable capture is made through the production checkpoint path rather
-        // than by driving the capture button: the fixture is proving quarantine, and a
-        // capture made by the same code the app runs is the honest input for it.
-        var saved = LocalCaptureStore.ProtectWorkspaceAsync(false, CancellationToken.None).GetAwaiter().GetResult();
-        if (saved is not (CheckpointResult.Saved or CheckpointResult.Unchanged))
-            throw new InvalidOperationException($"Could not make a readable capture: {saved}.");
+        // The readable capture is made through the same service call the Capture now
+        // button uses, rather than by driving that button: the fixture is proving
+        // quarantine, and a capture written by the production path is the honest input
+        // for it. The periodic checkpoint path is not used because it is gated on
+        // protection being enabled, which is off by default.
+        var service = LocalCaptureService.OpenProfile(CaptureDataProfile.DesktopTest);
+        var draft = service.DiscoverAsync(CancellationToken.None).GetAwaiter().GetResult();
+        if (draft.Items.Count == 0)
+            throw new InvalidOperationException("This runner has no eligible capture targets, so there is no readable capture to test against.");
+        var saved = service.SaveAsync(draft, Enumerable.Range(0, draft.Items.Count).ToArray(), CancellationToken.None)
+            .GetAwaiter().GetResult();
 
         // Phase one: a healthy profile. The app must not even offer the action, the
         // store must move nothing, and the capture must stay readable afterwards.
         Guid readable;
-        readable = WaitForCapture(store, "a readable capture");
+        readable = saved.Id;
         using (var app = Launch(executable, directory))
         {
             Wait(app, "own window", () => { app.Refresh(); return app.MainWindowHandle != 0; });
@@ -102,18 +107,6 @@ internal static class QuarantineFixtureSmoke
     {
         File.WriteAllText(path, "not a capture envelope");
         File.SetLastWriteTimeUtc(path, writtenUtc);
-    }
-
-    private static Guid WaitForCapture(LocalCaptureStore store, string what)
-    {
-        long start = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(start).TotalSeconds < 90)
-        {
-            var ready = store.List(CancellationToken.None).Where(r => r.Status == LocalCaptureStatus.Ready).ToArray();
-            if (ready.Length > 0) return ready[0].Id;
-            Thread.Sleep(250);
-        }
-        throw new TimeoutException("Quarantine fixture: " + what);
     }
 
     // The dialog is modal, so the fixture does not try to close it: the app is killed
