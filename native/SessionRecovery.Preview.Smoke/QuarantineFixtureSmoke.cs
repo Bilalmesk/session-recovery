@@ -35,15 +35,14 @@ internal static class QuarantineFixtureSmoke
         {
             Wait(app, "own window", () => { app.Refresh(); return app.MainWindowHandle != 0; });
             var window = AutomationElement.FromHandle(app.MainWindowHandle);
-            Invoke(window, "DesktopInsights");
-            Wait(app, "diagnostics dialog", () => Find(window, "DesktopQuarantine") is not null || FindNamed(window, "Close", ControlType.Button) is not null);
-            if (Find(window, "DesktopQuarantine") is not null)
-                throw new InvalidOperationException("The healthy profile offered a quarantine action.");
-            InvokeNamed(window, "Close", ControlType.Button);
-            Wait(app, "diagnostics closed", () => FindNamed(window, "Close", ControlType.Button) is null);
             Invoke(window, "LocalCaptureStart");
             readable = WaitForCapture(app, store, "a first readable capture");
+            Invoke(window, "DesktopInsights");
+            Wait(app, "diagnostics dialog", () => FindNamed(window, "Close", ControlType.Button) is not null);
+            if (Find(window, "DesktopQuarantine") is not null)
+                throw new InvalidOperationException("The healthy profile offered a quarantine action.");
             Console.WriteLine("PASS a healthy profile offers no quarantine action.");
+            Stop(app);
         }
 
         var moved = store.QuarantineUnavailable(CancellationToken.None);
@@ -72,6 +71,7 @@ internal static class QuarantineFixtureSmoke
             InvokeNamed(window, "Quarantine", ControlType.Button);
             Wait(app, "aged capture quarantined", () => File.Exists(Path.Combine(quarantine, Path.GetFileName(agedCapture))));
             Wait(app, "aged partial quarantined", () => File.Exists(Path.Combine(quarantine, Path.GetFileName(agedPartial))));
+            Stop(app);
         }
 
         if (File.Exists(agedCapture)) throw new InvalidOperationException("The aged unreadable capture is still in the profile.");
@@ -109,6 +109,14 @@ internal static class QuarantineFixtureSmoke
             Thread.Sleep(250);
         }
         throw new TimeoutException("Quarantine fixture: " + what);
+    }
+
+    // The dialog is modal, so the fixture does not try to close it: the app is killed
+    // once the assertion it was opened for has been made.
+    private static void Stop(Process app)
+    {
+        try { if (!app.HasExited) app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        app.WaitForExit(15000);
     }
 
     private static Process Launch(string executable, string directory) =>
