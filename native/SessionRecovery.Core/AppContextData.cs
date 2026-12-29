@@ -24,7 +24,7 @@ public sealed record AppContextData(WindowBox? Position,bool Unsaved,int Browser
     [JsonIgnore] public string Review => Summary + (Browser == 3 || Browser == 1 && Resources.Length == 0 ?
         "\nThe browser controls which pages reopen." : "") +
         (Resources.Length == 0 ? "" : "\n"+string.Join("\n",Lines.Select(line=>Browser == 0 ? line :
-            $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}")) +
+            $"Window {1+int.Parse(line.Split('\t')[0],CultureInfo.InvariantCulture)} · {line.Split('\t')[1]}"))) +
         (Window is { Basis.Length: >0 } evidence ? "\n" + evidence.Basis : "");
 
     internal bool Valid(string image)
