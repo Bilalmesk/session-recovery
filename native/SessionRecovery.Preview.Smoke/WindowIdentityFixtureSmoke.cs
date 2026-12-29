@@ -155,7 +155,7 @@ internal static class WindowIdentityFixtureSmoke
         nint instance = GetModuleHandleW(null);
         var windowClass = new WindowClass
         {
-            size = (uint)Marshal.SizeOf<WindowClass>(), procedure = keepAlive, instance = instance,
+            size = (uint)Marshal.SizeOf<WindowClass>(), procedure = Marshal.GetFunctionPointerForDelegate(keepAlive), instance = instance,
             className = "SessionRecoveryWindowIdentityFixture"
         };
         if (RegisterClassExW(ref windowClass) == 0) throw new InvalidOperationException("The fixture window class could not be registered.");
@@ -184,7 +184,7 @@ internal static class WindowIdentityFixtureSmoke
     private struct WindowClass
     {
         public uint size, style;
-        public WindowProcedure? procedure;
+        public nint procedure;
         public int classExtra, windowExtra;
         public nint instance, icon, cursor, background;
         public string? menu;
