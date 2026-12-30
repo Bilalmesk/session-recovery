@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-13T09:00:00Z",
+  "apps": [{"name":"Notebook","exe":"notebook.example","documents":[]}],
+  "explorer": ["ملاحظات"],
+  "browsers": []
+}

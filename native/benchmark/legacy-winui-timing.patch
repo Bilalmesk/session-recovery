@@ -1,0 +1,61 @@
+diff --git a/native/SessionRecovery.Presentation/Timeline.cs b/native/SessionRecovery.Presentation/Timeline.cs
+index 9349dcf..634f537 100644
+--- a/native/SessionRecovery.Presentation/Timeline.cs
++++ b/native/SessionRecovery.Presentation/Timeline.cs
+@@ -67 +67 @@ public sealed class Timeline
+-        CancellationToken cancellationToken = default)
++        CancellationToken cancellationToken = default, int stressSize = 2000)
+@@ -68,0 +69 @@ public sealed class Timeline
++        if (stressSize is not (2000 or 10000)) throw new ArgumentOutOfRangeException(nameof(stressSize));
+@@ -75 +76 @@ public sealed class Timeline
+-        int count = stress && catalog.Rows.Count > 0 ? 2000 : catalog.Rows.Count;
++        int count = stress && catalog.Rows.Count > 0 ? stressSize : catalog.Rows.Count;
+diff --git a/native/SessionRecovery.Preview.Smoke/Program.cs b/native/SessionRecovery.Preview.Smoke/Program.cs
+index 93fbad6..882d2e0 100644
+--- a/native/SessionRecovery.Preview.Smoke/Program.cs
++++ b/native/SessionRecovery.Preview.Smoke/Program.cs
+@@ -10,0 +11 @@ var directory = Path.Combine(AppContext.BaseDirectory, "preview");
++int rows = args switch { ["--studio-common-bench", "2000"] => 2000, ["--studio-common-bench", "10000"] => 10000, _ => 0 };
+@@ -13,0 +15 @@ string? docsImageDirectory = args switch
++    _ when rows != 0 => null,
+@@ -23,0 +26,6 @@ var before = Fingerprints();
++if (rows != 0)
++{
++    StudioBenchmark.Run(exe, directory, rows, commonOnly: true);
++    if (before != Fingerprints()) throw new InvalidOperationException("The benchmark changed sample files.");
++    return;
++}
+diff --git a/native/SessionRecovery.Preview/TimelineWindow.xaml.cs b/native/SessionRecovery.Preview/TimelineWindow.xaml.cs
+index 01a08d8..98f6067 100644
+--- a/native/SessionRecovery.Preview/TimelineWindow.xaml.cs
++++ b/native/SessionRecovery.Preview/TimelineWindow.xaml.cs
+@@ -16,0 +17,2 @@ public sealed partial class TimelineWindow : Window
++    private readonly int _syntheticRows;
++    private readonly bool _benchmark;
+@@ -36 +38,3 @@ public sealed partial class TimelineWindow : Window
+-        _stress = flags.Contains("--preview-stress");
++        _benchmark = flags.Contains("--preview-benchmark");
++        _syntheticRows = _benchmark && flags.Contains("--preview-stress-10000") ? 10000 : 2000;
++        _stress = _syntheticRows == 10000 || flags.Contains("--preview-stress");
+@@ -50,0 +55,2 @@ public sealed partial class TimelineWindow : Window
++        else if (_benchmark)
++            AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 760));
+@@ -107 +113 @@ public sealed partial class TimelineWindow : Window
+-            var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token);
++            var timeline = await Timeline.LoadSamplesAsync(_culture, _stress, token, _syntheticRows);
+@@ -112,0 +119,7 @@ public sealed partial class TimelineWindow : Window
++            if (_benchmark)
++            {
++                await MarkBenchmarkFrameAsync(TimelineCount, "ready",
++                    () => _stage == ReviewStage.Timeline &&
++                          Sessions.ContainerFromIndex(0) is FrameworkElement { ActualHeight: > 0 }, token);
++                ObserveScrollBenchmark();
++            }
+@@ -164,0 +178,3 @@ public sealed partial class TimelineWindow : Window
++            if (_benchmark && debounce)
++                QueueBenchmarkFrame(TimelineCount, "search", () => _stage == ReviewStage.Timeline &&
++                    Search.Text == query && _boundSearch == query);
+@@ -300,0 +317,3 @@ public sealed partial class TimelineWindow : Window
++            if (_benchmark)
++                QueueBenchmarkFrame(ReviewStatus, stage == ReviewStage.Preview ? "preview" : "review",
++                    () => _stage == stage && _reviewRow == row && ReviewStatus.Text == result.Message);

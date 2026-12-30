@@ -1,0 +1,86 @@
+<Application
+    x:Class="SessionRecovery.Preview.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        <Application.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.MergedDictionaries>
+                    <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                </ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="StudioCanvas" Color="#EFF2FA" />
+                        <SolidColorBrush x:Key="StudioCard" Color="#FFFFFF" />
+                        <SolidColorBrush x:Key="StudioStroke" Color="#CBD3E7" />
+                        <SolidColorBrush x:Key="StudioInk" Color="#192743" />
+                        <SolidColorBrush x:Key="StudioMuted" Color="#455472" />
+                        <SolidColorBrush x:Key="StudioRail" Color="#1B2752" />
+                        <SolidColorBrush x:Key="StudioOnRail" Color="#F4F5FF" />
+                        <SolidColorBrush x:Key="StudioMint" Color="#076050" />
+                        <SolidColorBrush x:Key="StudioPill" Color="#DDF5EE" />
+
+                        <LinearGradientBrush x:Key="StudioSpotlight" StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#30265F" Offset="0" />
+                            <GradientStop Color="#172741" Offset=".53" />
+                            <GradientStop Color="#124451" Offset="1" />
+                        </LinearGradientBrush>
+                        <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
+                        <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
+                        <SolidColorBrush x:Key="StudioAccent" Color="#4A3595" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="StudioCanvas" Color="#111827" />
+                        <SolidColorBrush x:Key="StudioCard" Color="#182336" />
+                        <SolidColorBrush x:Key="StudioStroke" Color="#354462" />
+                        <SolidColorBrush x:Key="StudioInk" Color="#F0F4FF" />
+                        <SolidColorBrush x:Key="StudioMuted" Color="#AFBFDE" />
+                        <SolidColorBrush x:Key="StudioRail" Color="#111A30" />
+                        <SolidColorBrush x:Key="StudioOnRail" Color="#F4F5FF" />
+                        <SolidColorBrush x:Key="StudioMint" Color="#9BF4D4" />
+                        <SolidColorBrush x:Key="StudioPill" Color="#244341" />
+
+                        <LinearGradientBrush x:Key="StudioSpotlight" StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#30265F" Offset="0" />
+                            <GradientStop Color="#172741" Offset=".53" />
+                            <GradientStop Color="#124451" Offset="1" />
+                        </LinearGradientBrush>
+                        <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
+                        <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
+                        <SolidColorBrush x:Key="StudioAccent" Color="#C7BCFF" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="StudioCanvas" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="StudioCard" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="StudioStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioInk" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioMuted" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioRail" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="StudioOnRail" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioMint" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioPill" Color="{ThemeResource SystemColorWindowColor}" />
+
+                        <SolidColorBrush x:Key="StudioSpotlight" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="StudioOnSpotlight" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="StudioAccent" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+                <Style x:Key="StudioHeading" TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{ThemeResource StudioInk}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="FontSize" Value="28" />
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                </Style>
+                <Style x:Key="StudioLabel" TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{ThemeResource StudioInk}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                </Style>
+                <Style x:Key="StudioMeta" TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{ThemeResource StudioMuted}" />
+                    <Setter Property="FontSize" Value="13" />
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                </Style>
+            </ResourceDictionary>
+        </Application.Resources>
+</Application>

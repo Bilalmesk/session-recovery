@@ -1,0 +1,298 @@
+name: Native preview checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-preview.yml'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  portable:
+    name: Portable synthetic contracts
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify read-only synthetic contracts
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode Portable
+
+  windows-build:
+    name: Windows synthetic build and DPAPI contracts
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify the WinUI build and synthetic fixtures
+        shell: pwsh
+        run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+
+  windows-desktop:
+    name: Windows synthetic desktop UI Automation
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Render and verify the standalone synthetic preview
+        id: desktop
+        shell: pwsh
+        env:
+          SR_CAPTURE_EVENT_ACTION: ${{ github.event.action }}
+          SR_CAPTURE_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # The capture-source change opts this exact run in. Ordinary preview
+          # changes and installed-product checks never upload imagery.
+          $captureSource = 'native/SessionRecovery.Preview/TimelineWindow.DocImages.cs'
+          $changed = git diff --name-only HEAD^ HEAD -- $captureSource
+          if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact preview change.' }
+          if ($env:SR_CAPTURE_EVENT_ACTION -eq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -eq '11' -and
+              $env:GITHUB_RUN_ATTEMPT -eq '1' -and $changed -eq $captureSource -and
+              (Test-Path -LiteralPath $captureSource -PathType Leaf)) {
+            ./native/Verify-Preview.ps1 -Mode WindowsDesktop -HostedDocImages
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'doc-images=true' -Encoding utf8
+          } else {
+            $selectedFixture = 'native/SessionRecovery.Preview.Smoke/SelectedFileSmoke.cs'
+            $selectedChange = git diff --name-only HEAD^ HEAD -- $selectedFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker fixture change.' }
+            $parent = git rev-parse 'HEAD^'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact file-picker review parent.' }
+            $restoreFixture = 'native/SessionRecovery.Contracts/WindowsRestoreLab.cs'
+            $restoreChange = git diff --name-only HEAD^ HEAD -- $restoreFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact controlled restore fixture change.' }
+            $layoutFixture = 'native/SessionRecovery.Preview.Smoke/OwnedLayoutSmoke.cs'
+            $layoutChange = git diff --name-only HEAD^ HEAD -- $layoutFixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact owned-window fixture change.' }
+            if ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $layoutChange -ceq $layoutFixture -and
+                $parent -ceq '1392f9ff98cb517850588cbc25f35ae5845af8c8') {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -OwnedWindowLayout
+            } elseif ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $restoreChange -ceq $restoreFixture -and
+                $parent -ceq 'a5d932219ef7b1e34af175d4dbf125a1d81ef15a') {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -ControlledWindowsRestore
+            } elseif ($env:SR_CAPTURE_EVENT_ACTION -ceq 'synchronize' -and $env:SR_CAPTURE_PR_NUMBER -ceq '11' -and
+                $env:GITHUB_RUN_ATTEMPT -ceq '1' -and $selectedChange -ceq $selectedFixture -and
+                $parent -ceq 'dff4f0f35793b4b9a07319337a4fdf1925c117cc') {
+              # Only private fictional fixtures are read; this gate emits no artifacts.
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop -SelectedSnapshotFile
+            } else {
+              ./native/Verify-Preview.ps1 -Mode WindowsDesktop
+            }
+          }
+      - name: Keep the synthetic preview documentation screenshots
+        if: steps.desktop.outputs.doc-images == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: winui-synthetic-documentation
+          path: |
+            ${{ runner.temp }}/sr-native-doc-images/timeline.png
+            ${{ runner.temp }}/sr-native-doc-images/home.png
+            ${{ runner.temp }}/sr-native-doc-images/restore-review.png
+            ${{ runner.temp }}/sr-native-doc-images/source-revision.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-installer-fixture:
+    name: Windows synthetic Setup lifecycle
+    needs: windows-desktop
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact review head
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compile and verify the fixture-only setup and removal
+        id: setup
+        shell: pwsh
+        env:
+          SR_DELIVERY_ACTION: ${{ github.event.action }}
+          SR_DELIVERY_NUMBER: ${{ github.event.pull_request.number }}
+          SR_DELIVERY_DRAFT: ${{ github.event.pull_request.draft }}
+          SR_DELIVERY_HEAD: ${{ github.event.pull_request.head.sha }}
+          SR_DELIVERY_PUBLIC_RECIPIENT: 'age1pq1ss6cvjtn8fz83vrm0ypvx4ahqckrhelnyhpejadqa36an9yq50e2m66cv9ts2x3yeqyfs3v2j4z95nyepwp0z7vtyw465pg00s3ekagt0juq5jz42cv4n9c0q7ez3n7zvarxxwu40wfuj6mct9eyg2x4558lkn44ktzn3c2dtke2jcashf2nqluztd5rgh9hkx58330tnj6mkz0qyendxxq045j9lwfg8sntrtz3cxvhsyyv35f99rjzfu4sxxz6egfaqefjmwzy39rj2rleqesxk3atgdkwjh28jyl2zkyz3tsraynpru9mnhc6rv3xte0mh90ryzaxt7ek5wkgzqrtyp3mryf8xdjgayawth3ya8ps279yzq9d4fdtz3dl7ej25q0ujl7eqc5lyw3ad55lp7rkecj2tzze2xdcj54rhkfju0cksm95plk0y4gn0x2qu9efvfch4lmy2c07v7ah2520asxd0drra7azjsrfrzdlhzs6pja04d28unzn2rvge8djdnrwfqusrkd9zghgqfmqetj7kxlw8v92zcushldtcz2fv69zhpshsy4slju9qp634hdxwgwyxqms9avw9nvgyd8f0280xmkyzklv8wumdgf9ljr2psxazjxvyqxvvdyfsxgut4vy9z5sff6pj90tmnxdnw9hg3889a9cspykka2mzasmtjmedc74s49x2z4e8ggnf6gmdxf6mp889qrjqmx0vt9txff8cp3xsw95g3xmtp78q3qzmk63ustgxjd6htr4svgf5ydwjvgpvt9shckswasrn25hzvp2f957d663kdwmw3q7veyvzq2e8jejh852tpgt0nvnwl5etx4lazaddtn3a4pkn4utej0hz9ujx7n65saf5mv2ysd7sj2dw5jy9zvwtat43dc55n68ez25qjlyknqh639pcqh9efuer2hh8fyszut6d5rudsfkdkvggdz3dspe9g4wt0vp2prenl433v8zesxsqxcsxndvz35exzvc0dm37y5szpya62zr2n780pdny09zyf89auftu52x467n9zv05frsyc0682spsztqfty9j408qvh75ej8p9xvsstuhecyd76fpfykw537m4jgw8jead5utq6efts9aysp3tpykgt3ntdh255rw98esw9yzssm46cjqys9csfh9fs0nn9urjulgtvg6h5kkde0ptttfzp9huunay36mxnnv0l92umgk3xuydu2779u24njcj4ywvh6wz4cwq3n609v8p0rpfptzaf0qey99cr7thvhfu982az7qhqezqnqapp36v29f233whnxevkjchrzlqash6eekphzqmlqqnvls4ezz8raxseznngufcu8y3lhuqfw07j53sjtsnpc9ea6e3e9ke5ra5cs46e2m28g36puxhy04x637vcpgmgvfmqvs9hhh0wm7tr3xww2h92yefcr37w2w3kak6hn3tql5z45edgh0tk8z2g9j2gc4dvzex5fchn4nfh5cf94p3qtvudh6pmrzsz2ddjt2er27zgsmfv4gcym20wfdr7dzznwz3llux3ehk6fskykwf2n9j3uv79z39jlchjffy5nfwm2ydjq63pkputvnwnrkjhnerca2rsacdas96zsq6j5rgxhsz4qdsldarykgwzmdv46rjqetth7d06gjxks0gz2xmpxyr6yj0zgy86yukjas555huzdpsp9pmhey98mzu22m9zgs8wy6qyfw5xdgpdeeyd3f26f2a2el0akf3z63t9guksk0jxvlgcg2fw35rqg9057q7rp5ua92f9jwlun9vrhwz0as9s82m69lkl763xcx6ed8jvkaxt3sth34lm23ns89f99twafe6pqrxj5ejfvrhsmh875w22zen2lz0kv2kvq56xv39t2lmw675an8xwmtqmayah8'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $fixtureGate = './native/installer/Invoke-HostedFixtureGate.ps1'
+          $delivery = $env:GITHUB_REPOSITORY -ceq 'Bilalmesk/session-recovery' -and
+                      $env:GITHUB_EVENT_NAME -ceq 'pull_request' -and
+                      $env:GITHUB_HEAD_REF -ceq 'bilalmesk/native-preview-ci' -and
+                      $env:SR_DELIVERY_ACTION -ceq 'synchronize' -and
+                      $env:SR_DELIVERY_NUMBER -ceq '11' -and
+                      $env:SR_DELIVERY_DRAFT -ceq 'true' -and
+                      $env:GITHUB_RUN_ATTEMPT -ceq '1'
+          if ($delivery) {
+            $parent = git rev-parse 'HEAD^'
+            # A descendant, rerun, or different source tree cannot export an installer.
+            $delivery = $parent -ceq 'aeb368109f139a408ca79d00caf511ccd458e67c'
+            if ($delivery) {
+              $head = git rev-parse HEAD
+              $changed = @(git diff --name-only 'HEAD^' HEAD)
+              if ($head -cne $env:SR_DELIVERY_HEAD -or $changed.Count -ne 1 -or
+                  $changed[0] -cne '.github/workflows/native-preview.yml') {
+                throw 'Owner installer handoff not allowed for this source.'
+              }
+            }
+          }
+          if (-not $delivery) {
+            & $fixtureGate
+            return
+          }
+
+          # Same unmodified gate and same Setup bytes: no second build or EXE copy.
+          . $fixtureGate
+          $tested = Get-Item -LiteralPath $setup
+          if ($tested.Length -ne $size -or $size -lt 32MB -or $size -gt 128MB -or
+              ($tested.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+              (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -cne $fingerprint -or
+              $signature -ne 'NotSigned' -or
+              (Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned') {
+            throw 'The exact tested unsigned Setup could not be independently confirmed.'
+          }
+          $recipient = $env:SR_DELIVERY_PUBLIC_RECIPIENT
+          if ($recipient -cnotmatch '^age1pq1[0-9a-z]{1400,2000}$') {
+            throw 'The one-shot public age recipient is missing or invalid.'
+          }
+          $envelopeDir = Join-Path $env:RUNNER_TEMP 'sr-aurora-owner-envelope'
+          if (Test-Path -LiteralPath $envelopeDir) { throw 'Expected a new envelope directory.' }
+          [void][IO.Directory]::CreateDirectory($envelopeDir)
+          $ageToolDir = [IO.Directory]::CreateTempSubdirectory('sr-age-tool-').FullName
+          $ageZip = Join-Path $ageToolDir 'age.zip'
+          $ageExe = Join-Path $ageToolDir 'age.exe'
+          $ageUrl = 'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-windows-amd64.zip'
+          # SHA-256 published with the official v1.4.0 Windows AMD64 release asset.
+          $ageHash = '127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f'
+          Invoke-WebRequest -Uri $ageUrl -OutFile $ageZip -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $ageZip -Algorithm SHA256).Hash -ine $ageHash) {
+            throw 'Pinned age release archive checksum mismatch; nothing was executed.'
+          }
+          $zip = [IO.Compression.ZipFile]::OpenRead($ageZip)
+          try {
+            $ageEntry = @($zip.Entries | Where-Object FullName -CEQ 'age/age.exe')
+            if ($ageEntry.Count -ne 1 -or $ageEntry[0].Length -lt 1MB -or $ageEntry[0].Length -gt 32MB) {
+              throw 'Expected one age.exe in the official archive.'
+            }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($ageEntry[0], $ageExe, $false)
+          }
+          finally { $zip.Dispose() }
+          if ((& $ageExe --version) -cne 'v1.4.0') { throw 'Unexpected age version.' }
+
+          $envelope = Join-Path $envelopeDir 'aurora-preview.exe.age'
+          & $ageExe --encrypt --recipient $recipient --output $envelope $setup
+          $cipher = Get-Item -LiteralPath $envelope
+          $only = @(Get-ChildItem -LiteralPath $envelopeDir -Force)
+          if ($only.Count -ne 1 -or $only[0].Name -cne 'aurora-preview.exe.age' -or
+              $cipher.Length -le $size -or $cipher.Length -gt ($size + 64KB) -or
+              (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -cne $fingerprint -or
+              (Get-Item -LiteralPath $setup).Length -ne $size) {
+            throw 'Expected one encrypted envelope for the unchanged tested installer.'
+          }
+          $cipherFingerprint = (Get-FileHash -LiteralPath $envelope -Algorithm SHA256).Hash
+          Write-Host "OWNER_SETUP head=$head bytes=$size sha256=$fingerprint authenticode=NotSigned envelopeBytes=$($cipher.Length) envelopeSha256=$cipherFingerprint"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'owner-envelope=true' -Encoding utf8
+      - name: Retain only the encrypted preview for one day
+        if: steps.setup.outputs.owner-envelope == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: aurora-preview-owner-encrypted
+          path: ${{ runner.temp }}/sr-aurora-owner-envelope/aurora-preview.exe.age
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+
+  windows-studio-benchmark:
+    name: Windows synthetic Studio comparison
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.number == 11 &&
+      github.run_attempt == 1 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'bilalmesk/native-preview-ci'
+    runs-on: windows-2025
+    timeout-minutes: 24
+    steps:
+      - name: Check out exact redesigned preview
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: studio-candidate
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the comparison was explicitly changed
+        id: compare
+        shell: pwsh
+        working-directory: studio-candidate
+        run: |
+          $scope = 'native/benchmark/Invoke-HostedComparison.ps1'
+          $changed = git diff --name-only HEAD^ HEAD -- $scope
+          if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the exact comparison change.' }
+          if ($changed -ceq $scope) { Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'run=true' }
+      - name: Check out exact prior verified preview
+        if: steps.compare.outputs.run == 'true'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 50848122082ecef694806ac2a1f759f02aa38864
+          path: studio-baseline
+          persist-credentials: false
+      - name: Set up .NET SDK
+        if: steps.compare.outputs.run == 'true'
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compare synthetic timelines on the same interactive Windows VM
+        if: steps.compare.outputs.run == 'true'
+        shell: pwsh
+        working-directory: studio-candidate
+        env:
+          SR_STUDIO_PR: ${{ github.event.pull_request.number }}
+          SR_STUDIO_EVENT: ${{ github.event.action }}
+          SR_STUDIO_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: ./native/benchmark/Invoke-HostedComparison.ps1
