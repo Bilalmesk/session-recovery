@@ -837,6 +837,22 @@ h1 {
   align-items: start;
 }
 
+.preview-shots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Keep the main preview together at full readable width. */
+.preview-shots .preview-shot-primary {
+  grid-column: 1 / -1;
+  width: min(100%, 900px);
+  justify-self: center;
+}
+
+.shot-image-link {
+  display: block;
+  cursor: zoom-in;
+}
+
 .shot {
   border: 1px solid var(--border);
   border-radius: var(--radius);
