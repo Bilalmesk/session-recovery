@@ -190,3 +190,38 @@ jobs:
           name: installer-smoke
           path: installer-smoke
           if-no-files-found: ignore
+
+  direct-msi-removal-proof:
+    name: Direct MSI diagnostic (${{ matrix.case }})
+    # Additional proof only, never a substitute for the ordinary smoke job.
+    if: >-
+      github.repository == 'Bilalmesk/session-recovery' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == true &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'dot/direct-msi-removal-proof'
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [A, B, C]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Download the same current-run MSI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SessionRecovery-msi
+          path: dist
+      - name: Observe direct install and removal on a fresh hosted runner
+        shell: powershell
+        env:
+          SR_DIRECT_MSI_CASE: ${{ matrix.case }}
+        run: |
+          & .\tests\Invoke-DirectMsiRemovalProof.ps1 -Case $env:SR_DIRECT_MSI_CASE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
