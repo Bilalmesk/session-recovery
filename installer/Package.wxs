@@ -187,7 +187,7 @@
                   Icon="SessionRecoveryIcon"
                   Target="[SystemFolder]msiexec.exe"
                   Arguments="/x [ProductCode]"
-                  WorkingDirectory="INSTALLFOLDER"
+                  WorkingDirectory="SystemFolder"
                   Description="Remove Session Recovery." />
       </Component>
     </ComponentGroup>
