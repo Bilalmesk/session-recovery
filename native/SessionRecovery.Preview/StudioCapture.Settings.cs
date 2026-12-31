@@ -106,7 +106,9 @@ public sealed partial class StudioCapture
             support.Click += ShowDesktopTestReport;
 
             var body = new StackPanel { Spacing = 10 };
-            var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            // Wraps rather than scrolling: at the smallest window six tabs do not fit on one line,
+            // and a tab that runs off the edge is a tab nobody can press.
+            var strip = new WrapRow { HorizontalSpacing = 6, VerticalSpacing = 6 };
             var tabs = new (string Key, string Title, UIElement[] Content)[]
             {
                 ("General", L("General", "عام"), new UIElement[] { startup, shortcut, updates, tray, closeToTray, language }),
