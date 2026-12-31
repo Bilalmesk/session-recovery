@@ -32,6 +32,7 @@
                         <!-- The fill of a selected row. Named for its job so a list can ask for it
                              without guessing which theme slot happens to look right today. -->
                         <Color x:Key="StudioSelectionFill">#DCE5FA</Color>
+                        <Color x:Key="StudioRailSelected">#33457E</Color>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
                         <SolidColorBrush x:Key="StudioCanvas" Color="#080D14" />
@@ -53,6 +54,7 @@
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
                         <SolidColorBrush x:Key="StudioAccent" Color="#C7BCFF" />
                         <Color x:Key="StudioSelectionFill">#22334F</Color>
+                        <Color x:Key="StudioRailSelected">#25355C</Color>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="HighContrast">
                         <SolidColorBrush x:Key="StudioCanvas" Color="{ThemeResource SystemColorWindowColor}" />
@@ -70,6 +72,7 @@
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <SolidColorBrush x:Key="StudioAccent" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <Color x:Key="StudioSelectionFill">{ThemeResource SystemColorHighlightColor}</Color>
+                        <Color x:Key="StudioRailSelected">{ThemeResource SystemColorHighlightColor}</Color>
                     </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
                 <!-- Ink for text that sits on the spotlight card. Named for the surface it is for,
@@ -87,6 +90,16 @@
                     <Setter Property="BorderThickness" Value="0" />
                     <Setter Property="Foreground" Value="{ThemeResource StudioInk}" />
                     <Setter Property="Padding" Value="9,4" />
+                </Style>
+                <!-- A footer control sits under the rail's current page, not above it: flat, ink and
+                     icon only, lifting on hover. -->
+                <Style x:Key="StudioRailFooterButton" TargetType="Button">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="Foreground" Value="{ThemeResource StudioOnRail}" />
+                    <Setter Property="Padding" Value="10,6" />
+                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                    <Setter Property="HorizontalContentAlignment" Value="Left" />
                 </Style>
                 <Style x:Key="StudioCardLabel" TargetType="TextBlock">
                     <Setter Property="FontSize" Value="10" />

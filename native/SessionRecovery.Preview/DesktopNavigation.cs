@@ -9,6 +9,12 @@ namespace SessionRecovery.Preview;
 
 public sealed partial class TimelineWindow
 {
+    private void SyncFooterLabel()
+    {
+        if (ThemeButtonLabel is null) return;
+        ThemeButtonLabel.Visibility = Destinations.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void HighlightPage(string key)
     {
         var items=Destinations.MenuItems.OfType<NavigationViewItem>().ToArray();
@@ -21,6 +27,10 @@ public sealed partial class TimelineWindow
 
     private void ConfigureDesktopNavigation()
     {
+        // The footer label goes away when the pane collapses to icons; the icon, the tooltip and
+        // the accessible name stay, so nothing is lost but a word.
+        Destinations.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => SyncFooterLabel());
+        SyncFooterLabel();
         BrandLabel.Text="Session Recovery";
         // The design wants a dark rail in every theme. A theme-dictionary lookup taken
         // here followed the session theme rather than the app's, which produced a pale

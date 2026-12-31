@@ -13,6 +13,12 @@
                         PaneDisplayMode="Auto" CompactModeThresholdWidth="560" ExpandedModeThresholdWidth="720"
                         OpenPaneLength="172" CompactPaneLength="56" SelectionChanged="DestinationChanged"
                         AutomationProperties.AutomationId="WorkspaceNavigation">
+            <!-- The current page gets the full-strength fill; a footer control must not out-shout it. -->
+            <NavigationView.Resources>
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{ThemeResource StudioRailSelected}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{ThemeResource StudioRailSelected}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPressed" Color="{ThemeResource StudioRailSelected}" />
+            </NavigationView.Resources>
             <NavigationView.PaneHeader>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9" Margin="8,16,6,9">
                     <Border Width="32" Height="32" CornerRadius="9" Background="{ThemeResource StudioPill}">
@@ -38,7 +44,8 @@
             <NavigationView.PaneFooter>
                 <!-- An icon alone in the corner is a control a person has to guess at, and a
                      screen reader announces nothing. It says what it is. -->
-                <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="8,8,0,8" HorizontalAlignment="Stretch"
+                <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="6,8,6,8"
+                        Style="{StaticResource StudioRailFooterButton}"
                         AutomationProperties.AutomationId="WorkspaceAppearance">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE793;" FontSize="16" />
