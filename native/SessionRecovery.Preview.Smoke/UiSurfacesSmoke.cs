@@ -119,6 +119,9 @@ internal static class UiSurfacesSmoke
         shot(name);
     }
 
+    // The surface a step reached, so its picture prints that window rather than the biggest one.
+    private static nint reached;
+
     private static bool Invoke(Process app, string id)
     {
         // Every visible window the app owns, not just the largest: the Studio opens a second
