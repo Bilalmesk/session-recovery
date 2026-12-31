@@ -151,6 +151,9 @@
                     <Border Grid.Row="1" Background="{ThemeResource StudioCard}" x:Name="Footer"
                             BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" MaxHeight="132"
                             CornerRadius="14" Padding="14,12" Margin="0,8,0,0" Visibility="Collapsed">
+                        <!-- The action stays visible: the scrolling content above it is what gets
+                             clipped when the window is small, never the way forward. -->
+                        <Grid RowDefinitions="*,Auto" RowSpacing="6">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="6">
                             <TextBlock x:Name="SelectionTitle" Style="{StaticResource StudioLabel}" FontSize="17"
@@ -178,10 +181,11 @@
                             <Border Background="{ThemeResource StudioStroke}" Height="1" Margin="0,2,0,2" />
                             <TextBlock x:Name="Detail" Style="{StaticResource StudioMeta}" AutomationProperties.LiveSetting="Polite"
                                        AutomationProperties.AutomationId="SnapshotDetails" />
-                            <Button x:Name="OpenPreview" Style="{StaticResource AccentButtonStyle}" Click="OpenPreviewClicked"
-                                    AutomationProperties.AutomationId="OpenPreview" />
                         </StackPanel>
                         </ScrollViewer>
+                            <Button Grid.Row="1" x:Name="OpenPreview" Style="{StaticResource AccentButtonStyle}"
+                                    Click="OpenPreviewClicked" AutomationProperties.AutomationId="OpenPreview" />
+                        </Grid>
                     </Border>
                 </Grid>
             </Grid>
