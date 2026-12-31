@@ -29,6 +29,9 @@
                         <SolidColorBrush x:Key="StudioOnSpotlight" Color="#192743" />
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#455472" />
                         <SolidColorBrush x:Key="StudioAccent" Color="#4A3595" />
+                        <!-- The fill of a selected row. Named for its job so a list can ask for it
+                             without guessing which theme slot happens to look right today. -->
+                        <Color x:Key="StudioSelectionFill">#DCE5FA</Color>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
                         <SolidColorBrush x:Key="StudioCanvas" Color="#080D14" />
@@ -49,6 +52,7 @@
                         <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
                         <SolidColorBrush x:Key="StudioAccent" Color="#C7BCFF" />
+                        <Color x:Key="StudioSelectionFill">#22334F</Color>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="HighContrast">
                         <SolidColorBrush x:Key="StudioCanvas" Color="{ThemeResource SystemColorWindowColor}" />
@@ -65,6 +69,7 @@
                         <SolidColorBrush x:Key="StudioOnSpotlight" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="{ThemeResource SystemColorWindowTextColor}" />
                         <SolidColorBrush x:Key="StudioAccent" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <Color x:Key="StudioSelectionFill">{ThemeResource SystemColorHighlightColor}</Color>
                     </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
                 <!-- Ink for text that sits on the spotlight card. Named for the surface it is for,
@@ -80,7 +85,7 @@
                 <Style x:Key="StudioQuietButton" TargetType="Button">
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="BorderThickness" Value="0" />
-                    <Setter Property="Foreground" Value="{ThemeResource StudioMuted}" />
+                    <Setter Property="Foreground" Value="{ThemeResource StudioInk}" />
                     <Setter Property="Padding" Value="9,4" />
                 </Style>
                 <Style x:Key="StudioCardLabel" TargetType="TextBlock">

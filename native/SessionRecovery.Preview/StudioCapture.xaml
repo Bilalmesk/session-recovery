@@ -142,6 +142,13 @@
                     </Grid.ColumnDefinitions>
                 </Grid>                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
+                    <!-- A selected row has to look selected: two buttons on this page act on the
+                         selection, and a selection nobody can see makes them look broken. -->
+                    <ListView.Resources>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource StudioSelectionFill}" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource StudioSelectionFill}" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="{ThemeResource StudioSelectionFill}" />
+                    </ListView.Resources>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CaptureHistoryRow">
                             <StackPanel Orientation="Vertical" Padding="2,3" Spacing="0"
