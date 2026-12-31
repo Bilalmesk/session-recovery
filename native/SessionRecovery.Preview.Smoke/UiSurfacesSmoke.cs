@@ -47,7 +47,7 @@ internal static class UiSurfacesSmoke
         {
             string path = Path.Combine(output, name + ".png");
             nint window = reached != 0 ? reached : Window(app);
-            if (!VisibleFrame(window, out Rect rect))
+            if (!ClientArea(window, out Rect rect))
             {
                 skipped++;
                 Console.WriteLine($"SKIPPED {name}: the window could not be found.");
@@ -364,6 +364,21 @@ internal static class UiSurfacesSmoke
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint window, int attribute, out Rect value, int size);
 
+    // The area the app itself draws, in screen coordinates. A frame rectangle includes a border the
+    // window does not paint, which is how a strip of the desktop behind it ends up in a picture; the
+    // client area cannot contain anything the app did not draw.
+    private static bool ClientArea(nint window, out Rect rect)
+    {
+        rect = default;
+        if (window == 0 || !GetClientRect(window, out Rect client) || !ClientToScreen(window, out Point origin)) return false;
+        rect = new Rect
+        {
+            Left = origin.X, Top = origin.Y,
+            Right = origin.X + (client.Right - client.Left), Bottom = origin.Y + (client.Bottom - client.Top)
+        };
+        return rect.Right > rect.Left && rect.Bottom > rect.Top;
+    }
+
     private static bool VisibleFrame(nint window, out Rect rect)
     {
         rect = default;
@@ -421,6 +436,10 @@ internal static class UiSurfacesSmoke
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, out Point point);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BitmapInfo
