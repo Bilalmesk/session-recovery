@@ -31,10 +31,13 @@
                  window was narrow. They get their own row now, aligned with the text. -->
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="8">
                 <StackPanel Spacing="6">
-                    <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopPageTitle" />
-                    <!-- Four counts, four things: a value over its own label. The sentence the
-                         counts make up stays as this row's accessible name. -->
-                    <StackPanel x:Name="PageStats" Orientation="Horizontal" AutomationProperties.AutomationId="DesktopStats"/>
+                    <!-- The counts sit beside the title rather than under it: the page keeps its
+                         height for the list, and the numbers are read with the heading they belong to. -->
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopPageTitle" />
+                        <StackPanel x:Name="PageStats" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="DesktopStats"/>
+                    </Grid>
                     <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
                 </StackPanel>
                 <Grid x:Name="ScoreDial" Grid.Column="1" Width="68" Height="68">
