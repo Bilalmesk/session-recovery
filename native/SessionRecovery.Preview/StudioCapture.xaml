@@ -35,8 +35,8 @@
                     <TextBlock x:Name="PageStats" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopStats"/>
                     <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
                 </StackPanel>
-                <Grid x:Name="ScoreDial" Grid.Column="1" Width="106" Height="106">
-                    <ProgressRing x:Name="ScoreGauge" Minimum="0" Maximum="100" IsActive="True" IsIndeterminate="False" Foreground="#60DADB" Width="106" Height="106" AutomationProperties.Name="Recovery score"/>
+                <Grid x:Name="ScoreDial" Grid.Column="1" Width="86" Height="86">
+                    <ProgressRing x:Name="ScoreGauge" Minimum="0" Maximum="100" IsActive="True" IsIndeterminate="False" Foreground="#60DADB" Width="86" Height="86" AutomationProperties.Name="Recovery score"/>
                     <StackPanel Spacing="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <TextBlock x:Name="ScoreValue" FontSize="23" FontWeight="SemiBold" Text="—" Foreground="{ThemeResource StudioOnSpotlight}" HorizontalAlignment="Center"/>
                         <TextBlock Text="RECOVERY" FontSize="10" Foreground="{ThemeResource StudioSpotlightSecondary}" CharacterSpacing="40"/>
@@ -49,7 +49,7 @@
             </Grid>
         </Border>
             <Grid x:Name="Metrics" ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
-                    <Border Grid.Column="0" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                    <Border Grid.Column="0" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="10,6" CornerRadius="12">
                         <StackPanel Spacing="3">
                             <TextBlock Text="SNAPSHOTS" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
                             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -58,7 +58,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="1" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                    <Border Grid.Column="1" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="10,6" CornerRadius="12">
                         <StackPanel Spacing="3">
                             <TextBlock Text="APPS CAPTURED" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
                             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -67,7 +67,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                    <Border Grid.Column="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="10,6" CornerRadius="12">
                         <StackPanel Spacing="3">
                             <TextBlock Text="BROWSER TABS" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
                             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -77,7 +77,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="14,8" CornerRadius="12">
+                    <Border Grid.Column="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" Padding="10,6" CornerRadius="12">
                         <StackPanel Spacing="3">
                             <TextBlock Text="LOCAL STORAGE" FontSize="11" Foreground="{ThemeResource StudioMuted}" />
                             <StackPanel Orientation="Horizontal" Spacing="12">

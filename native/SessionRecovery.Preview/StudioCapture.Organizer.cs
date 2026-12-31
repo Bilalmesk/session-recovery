@@ -31,9 +31,13 @@ public sealed partial class StudioCapture
         _drill.Click += RunDrill;
         Grid.SetColumn(_drill, 3);
         tools.Children.Add(_drill);
-        _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"), MaxLength = 240 };
+        // Wide enough for its own placeholder at the smallest supported window; it used to clip
+        // to "Search history, notes or workspac".
+        _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"),
+            MaxLength = 240, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(_filter, _filter.PlaceholderText);
-        _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") }, SelectedIndex = 0 };
+        _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") },
+            SelectedIndex = 0, MinWidth = 96 };
         AutomationProperties.SetName(_view, L("Filter history", "تصفية السجل"));
         _organize = new Button { Content = L("Settings", "الإعدادات") };
         AutomationProperties.SetAutomationId(_organize, "DesktopOrganize");
