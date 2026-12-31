@@ -94,6 +94,7 @@ public sealed partial class TimelineWindow : Window
         PauseStatus.Visibility = PauseStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         OpenPreview.Content = Local("Preview snapshot", "معاينة اللقطة");
         Next.Content = Local("Review restore choices", "مراجعة خيارات الاستعادة");
+        IncludeCaption.Text = Local("Include in this preview", "تضمين في هذه المعاينة");
         SetChoice(IncludeBrowsers, Local("Include browser items", "تضمين عناصر المتصفح"));
         SetChoice(IncludePositions, Local("Include saved window positions", "تضمين مواضع النوافذ المحفوظة"));
         NoRestore.Text = Local("Read-only preview. No files, apps or links will open.",

@@ -103,7 +103,7 @@
                 <Grid Grid.Row="3" x:Name="TimelineWorkspace" ColumnDefinitions="*,0" RowDefinitions="*,Auto"
                       SizeChanged="WorkspaceSizeChanged">
                     <!-- Stock ListView owns focus, selection and vertical virtualization; this star row stays bounded. -->
-                    <Border Background="{ThemeResource StudioCard}"
+                    <Border Background="{ThemeResource StudioCard}" MinHeight="150"
                             BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12">
                         <Grid>
                             <ListView x:Name="Sessions" SelectionMode="Single"
@@ -146,15 +146,20 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <!-- Capped so the timeline, which is the page's purpose, keeps the space at
+                         the smallest window that has to work (768x519). -->
                     <Border Grid.Row="1" Background="{ThemeResource StudioCard}" x:Name="Footer"
-                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1"
-                            CornerRadius="14" Padding="16" Margin="0,8,0,0" Visibility="Collapsed">
-                        <StackPanel Spacing="8">
+                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" MaxHeight="132"
+                            CornerRadius="14" Padding="14,12" Margin="0,8,0,0" Visibility="Collapsed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="6">
                             <TextBlock x:Name="SelectionTitle" Style="{StaticResource StudioLabel}" FontSize="17"
                                        AutomationProperties.HeadingLevel="Level2" />
                             <TextBlock x:Name="SelectionDate" Style="{StaticResource StudioLabel}" FontSize="16" />
+                            <!-- One colour per state in both themes: this is a health word, so it
+                                 uses the same brush the other health words use. -->
                             <TextBlock x:Name="SelectionHealth" Style="{StaticResource StudioMeta}"
-                                       Foreground="{ThemeResource StudioAccent}" />
+                                       Foreground="{ThemeResource StudioMint}" />
                             <TextBlock x:Name="SelectionSummary" Style="{StaticResource StudioMeta}" />
                             <Grid x:Name="SelectionMetrics" ColumnDefinitions="*,*,*" ColumnSpacing="6" Visibility="Collapsed">
                                 <StackPanel Spacing="2">
@@ -176,14 +181,17 @@
                             <Button x:Name="OpenPreview" Style="{StaticResource AccentButtonStyle}" Click="OpenPreviewClicked"
                                     AutomationProperties.AutomationId="OpenPreview" />
                         </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </Grid>
             <Grid Grid.Row="1" x:Name="ReviewPane" Visibility="Collapsed" RowSpacing="9"
                   SizeChanged="ReviewSizeChanged" RowDefinitions="Auto,Auto,Auto,*,Auto">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <!-- A way out, not a peer of the page title. -->
                     <Button x:Name="Back" Click="GoBackClicked" AutomationProperties.AutomationId="ReviewBack"
-                            VerticalAlignment="Center" />
+                            VerticalAlignment="Center" Background="Transparent" BorderThickness="0" Padding="4,2"
+                            FontSize="12" Foreground="{ThemeResource StudioMuted}" />
                     <TextBlock Grid.Column="1" x:Name="ReviewTitle" Style="{StaticResource StudioHeading}"
                                VerticalAlignment="Center" AutomationProperties.AutomationId="ReviewTitle"
                                AutomationProperties.HeadingLevel="Level1" />
@@ -206,12 +214,14 @@
                     </StackPanel>
                 </Border>
                 <Grid Grid.Row="2" x:Name="PreviewOptionsPane" Visibility="Collapsed" ColumnDefinitions="*,*"
-                      ColumnSpacing="8" RowDefinitions="Auto,Auto">
-                    <CheckBox x:Name="IncludeBrowsers" IsChecked="True" AutomationProperties.AutomationId="ReviewIncludeBrowsers" />
-                    <CheckBox Grid.Column="1" x:Name="IncludePositions" IsChecked="True" />
+                      ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="2">
+                    <TextBlock Grid.ColumnSpan="2" x:Name="IncludeCaption" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{ThemeResource StudioMuted}" />
+                    <CheckBox Grid.Row="1" x:Name="IncludeBrowsers" IsChecked="True" AutomationProperties.AutomationId="ReviewIncludeBrowsers" />
+                    <CheckBox Grid.Row="1" Grid.Column="1" x:Name="IncludePositions" IsChecked="True" />
                 </Grid>
                 <Border Grid.Row="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
-                        BorderThickness="1" CornerRadius="12">
+                        BorderThickness="1" CornerRadius="12" MinHeight="140">
                     <ListView x:Name="ReviewItems" SelectionMode="Single" AutomationProperties.AutomationId="ReviewItems">
                         <ListView.ItemsPanel>
                             <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>

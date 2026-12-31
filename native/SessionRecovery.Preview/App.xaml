@@ -19,13 +19,15 @@
                         <SolidColorBrush x:Key="StudioMint" Color="#076050" />
                         <SolidColorBrush x:Key="StudioPill" Color="#DDF5EE" />
 
+                        <!-- The header follows the theme. A dark band on a light page reads as a
+                             foreign object, and the theme setting did not touch it. -->
                         <LinearGradientBrush x:Key="StudioSpotlight" StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#101F31" Offset="0" />
-                            <GradientStop Color="#102335" Offset=".53" />
-                            <GradientStop Color="#103444" Offset="1" />
+                            <GradientStop Color="#FFFFFF" Offset="0" />
+                            <GradientStop Color="#F2F6FF" Offset=".53" />
+                            <GradientStop Color="#E8EFFC" Offset="1" />
                         </LinearGradientBrush>
-                        <SolidColorBrush x:Key="StudioOnSpotlight" Color="#F8FAFF" />
-                        <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#CDD7F4" />
+                        <SolidColorBrush x:Key="StudioOnSpotlight" Color="#192743" />
+                        <SolidColorBrush x:Key="StudioSpotlightSecondary" Color="#455472" />
                         <SolidColorBrush x:Key="StudioAccent" Color="#4A3595" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
