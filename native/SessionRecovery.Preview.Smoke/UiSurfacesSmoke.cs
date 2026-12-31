@@ -41,6 +41,14 @@ internal static class UiSurfacesSmoke
             else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
         }
 
+        void ShotOver(string name)
+        {
+            string path = Path.Combine(output, name + ".png");
+            nint window = reached != 0 ? reached : Window(Process.GetProcessesByName("SessionRecovery.DesktopTest").FirstOrDefault() ?? throw new InvalidOperationException("No window to print."));
+            if (CaptureScreen(window, path)) { captured++; Console.WriteLine($"CAPTURED {name} (screen area of the window, so an open menu is in it)"); }
+            else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
+        }
+
         // English pass. The Studio is the window a person sees: home, then the Studio
         // window with its history, review, restore confirmation, appearance and identity.
         SetLanguage(0);
@@ -63,9 +71,9 @@ internal static class UiSurfacesSmoke
             if (Invoke(app, "DesktopMore"))
             {
                 Thread.Sleep(900);
-                reached = Windows(app).LastOrDefault();
-                Shot("09-more-open-en");
+                ShotOver("09-more-open-en");
             }
+            else Console.WriteLine("SKIPPED 09-more-open-en: no More button.");
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
             skipped++;
         }
@@ -91,9 +99,9 @@ internal static class UiSurfacesSmoke
             if (Invoke(app, "DesktopMore"))
             {
                 Thread.Sleep(900);
-                reached = Windows(app).LastOrDefault();
-                Shot("19-more-open-ar");
+                ShotOver("19-more-open-ar");
             }
+            else Console.WriteLine("SKIPPED 19-more-open-ar: no More button.");
         }
         }
         finally
@@ -264,6 +272,45 @@ internal static class UiSurfacesSmoke
         }, 0);
         return best;
     }
+
+    // Prints what is on the screen over the window's rectangle. A flyout is drawn over the
+    // window rather than inside it, so the window-only print never contains it.
+    private static bool CaptureScreen(nint window, string path)
+    {
+        if (window == 0 || !GetWindowRect(window, out Rect rect)) return false;
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) return false;
+        nint screen = GetDC(0);
+        nint memory = CreateCompatibleDC(screen);
+        nint bitmap = CreateCompatibleBitmap(screen, width, height);
+        nint previous = SelectObject(memory, bitmap);
+        try
+        {
+            if (!BitBlt(memory, 0, 0, width, height, screen, rect.Left, rect.Top, 0x00CC0020)) return false;
+            var pixels = new byte[width * height * 4];
+            var info = new BitmapInfo
+            {
+                size = Marshal.SizeOf<BitmapInfo>(), width = width, height = -height, planes = 1, bits = 32
+            };
+            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref info, 0) == 0) return false;
+            var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+            return true;
+        }
+        finally
+        {
+            SelectObject(memory, previous);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(0, screen);
+        }
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(nint target, int x, int y, int width, int height, nint source, int sourceX, int sourceY, int rop);
 
     private static bool Capture(string executable, string path)
     {

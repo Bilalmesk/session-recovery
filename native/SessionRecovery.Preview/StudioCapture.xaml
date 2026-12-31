@@ -154,7 +154,10 @@
                             <StackPanel Orientation="Vertical" Padding="2,3" Spacing="0"
                                         AutomationProperties.Name="{x:Bind AccessibleName}">
                                 <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="{x:Bind Details}" FontSize="11" Foreground="{ThemeResource StudioMuted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                <!-- The counts under a snapshot are the only secondary information
+                                     on the row and the thing a person scans to tell two apart, so
+                                     they are readable rather than faint. -->
+                                <TextBlock Text="{x:Bind Details}" FontSize="12" Foreground="{ThemeResource StudioMuted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>
