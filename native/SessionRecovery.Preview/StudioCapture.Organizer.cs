@@ -23,12 +23,13 @@ public sealed partial class StudioCapture
         var tools = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _drill = new Button { Content = L("Check", "تحقّق"), IsEnabled = false };
-        AutomationProperties.SetName(_drill, L("Check targets and compare without opening", "التحقق والمقارنة دون فتح"));
+        // "Check" could mean four things on this screen. It checks which captured items are still
+        // available and how they differ from the capture before, without opening anything.
+        _drill = new Button { Content = L("Check availability", "تحقق من التوفر"), IsEnabled = false };
+        AutomationProperties.SetName(_drill, L("Check which captured items are available now, without opening anything", "تحقق من العناصر المتاحة الآن دون فتح أي منها"));
         AutomationProperties.SetAutomationId(_drill, "DesktopDrill");
         _drill.Click += RunDrill;
-        Grid.SetColumn(_drill, 2);
+        Grid.SetColumn(_drill, 1);
         tools.Children.Add(_drill);
         // The search box lives in the history card it filters, so it gets that card's width in
         // every language instead of a star column that clipped its placeholder to "...or work".
@@ -43,10 +44,11 @@ public sealed partial class StudioCapture
         _filter.TextChanged += (_, _) => ApplyHistoryFilter();
         _view.SelectionChanged += (_, _) => ApplyHistoryFilter();
         _organize.Click += EditPreferences;
-        Grid.SetColumn(_view, 0);
-        Grid.SetColumn(_organize, 1);
+        Grid.SetColumn(_organize, 0);
+        // The filter changes what the list shows, so it lives with the list, next to the search box,
+        // and not in the row of buttons that act on a selected snapshot.
+        HistorySearch.Children.Add(_view);
         HistorySearch.Children.Add(_filter);
-        tools.Children.Add(_view);
         tools.Children.Add(_organize);
         _tools = tools;
         actions.Children.Insert(1, tools);
