@@ -35,6 +35,7 @@ internal static class UiSurfacesSmoke
         using (var app = Launch(executable, directory))
         {
             Thread.Sleep(2500);
+            SeedOneCapture(app);
             Shot("01-home-en");
             if (Invoke(app, "HomeOpenStudio") || Invoke(app, "LocalCaptureHistory"))
             {
@@ -111,30 +112,84 @@ internal static class UiSurfacesSmoke
         Thread.Sleep(600);
     }
 
+    // The surface a step reached, so its picture prints that window rather than the biggest one.
+    private static nint reached;
+
     private static bool Invoke(Process app, string id)
     {
-        nint window = Window(app);
-        if (window == 0) return false;
+        // Every visible window the app owns, not just the largest: the Studio opens a second
+        // window over the home window, and looking only at the largest one made every Studio
+        // surface unreachable and silently skipped.
+        foreach (nint window in Windows(app))
+        {
+            try
+            {
+                var root = AutomationElement.FromHandle(window);
+                var element = root.FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+                if (element is null) continue;
+                if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object pattern))
+                {
+                    ((InvokePattern)pattern).Invoke();
+                    reached = window;
+                    return true;
+                }
+                if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object select))
+                {
+                    ((SelectionItemPattern)select).Select();
+                    reached = window;
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+            { }
+        }
+        return false;
+    }
+
+    // The picture is a design review of the history list, so the list needs a history: one real
+    // capture through the app's own buttons, before the shot, so three rows exist to look at
+    // instead of the runner's empty profile.
+    private static void SeedOneCapture(Process app)
+    {
         try
         {
-            var root = AutomationElement.FromHandle(window);
-            var element = root.FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
-            if (element is null) return false;
-            if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object pattern))
+            if (!Invoke(app, "LocalCaptureStart")) { Console.WriteLine("SEED skipped: no capture button."); return; }
+            AutomationElement? selected = null;
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < TimeSpan.FromSeconds(25) && selected is null)
             {
-                ((InvokePattern)pattern).Invoke();
-                return true;
+                Thread.Sleep(400);
+                AutomationElement? choices = null;
+                foreach (nint window in Windows(app))
+                {
+                    choices = AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "LocalCaptureChoices"));
+                    if (choices is not null) break;
+                }
+                if (choices is null) continue;
+                foreach (AutomationElement item in choices.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                {
+                    for (var target = item; target is not null && !target.Equals(choices);
+                        target = TreeWalker.ControlViewWalker.GetParent(target))
+                        if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object pattern))
+                        {
+                            ((SelectionItemPattern)pattern).Select();
+                            selected = target;
+                            break;
+                        }
+                    if (selected is not null) break;
+                }
             }
-            if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object select))
-            {
-                ((SelectionItemPattern)select).Select();
-                return true;
-            }
-            return false;
+            if (selected is null) { Console.WriteLine("SEED skipped: no capture choices appeared."); return; }
+            Thread.Sleep(800);
+            if (!Invoke(app, "LocalCaptureSave")) { Console.WriteLine("SEED skipped: save not reachable."); return; }
+            Thread.Sleep(3000);
+            reached = 0;
+            Console.WriteLine("SEEDED one capture so the history picture has three rows.");
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
-        { return false; }
+        { Console.WriteLine("SEED skipped: " + ex.GetType().Name); }
     }
 
     private static Process Launch(string executable, string directory)
@@ -150,6 +205,21 @@ internal static class UiSurfacesSmoke
             Thread.Sleep(200);
         }
         throw new InvalidOperationException("The app did not show a window.");
+    }
+
+    // Every visible top-level window the app owns, largest first.
+    private static nint[] Windows(Process app)
+    {
+        app.Refresh();
+        var found = new List<(nint Window, long Area)>();
+        EnumWindows((window, _) =>
+        {
+            if (GetWindowThreadProcessId(window, out uint owner) == 0 || owner != (uint)app.Id ||
+                !IsWindowVisible(window) || !GetWindowRect(window, out Rect rect)) return true;
+            found.Add((window, (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top)));
+            return true;
+        }, 0);
+        return found.OrderByDescending(item => item.Area).Select(item => item.Window).ToArray();
     }
 
     // The largest visible window the app owns: the Studio opens a second window over the
@@ -178,7 +248,8 @@ internal static class UiSurfacesSmoke
         using var app = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable))
             .FirstOrDefault(process => process.Id != 0)
             ?? throw new InvalidOperationException("No window to print.");
-        nint window = Window(app);
+        nint window = reached != 0 ? reached : Window(app);
+        reached = 0;
         if (window == 0 || !GetWindowRect(window, out Rect rect)) return false;
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         if (width <= 0 || height <= 0) return false;

@@ -110,8 +110,8 @@
         </Border>
         <Border x:Name="CaptureList" Grid.Row="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
                 BorderThickness="1" CornerRadius="12" Padding="8">
-            <Grid RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="4">
-                <ScrollViewer x:Name="QuickPanel" Grid.RowSpan="3" Grid.Column="1" Width="235" Visibility="Collapsed">
+            <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="4">
+                <ScrollViewer x:Name="QuickPanel" Grid.RowSpan="2" Grid.Column="1" Width="235" Visibility="Collapsed">
                     <StackPanel Spacing="7" Padding="8,2">
                         <Button x:Name="ShowHistory" Content="View timeline" HorizontalAlignment="Stretch"/>
                         <TextBlock x:Name="StorageValue" TextWrapping="Wrap" FontSize="12" />
@@ -129,21 +129,21 @@
                 </StackPanel>
                 <!-- The search box belongs to the list it filters: here it has the card's width in
                      every language, where sharing a row with four buttons clipped its placeholder. -->
-                <StackPanel Grid.Row="1" Grid.Column="1" x:Name="HistorySearch" Orientation="Horizontal"
-                            HorizontalAlignment="Right" Visibility="Collapsed"/>
-                <ListView Grid.Row="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
+                <StackPanel Grid.Row="0" Grid.Column="1" x:Name="HistorySearch" Orientation="Horizontal"
+                            VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed"/>
+                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CaptureHistoryRow">
-                            <StackPanel Orientation="Vertical" Padding="2,4" Spacing="1"
+                            <StackPanel Orientation="Vertical" Padding="2,3" Spacing="0"
                                         AutomationProperties.Name="{x:Bind AccessibleName}">
-                                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="{x:Bind Details}" Style="{StaticResource StudioMeta}" />
+                                <TextBlock Text="{x:Bind Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="{x:Bind Details}" FontSize="11" Foreground="{ThemeResource StudioMuted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <ListView Grid.Row="2" x:Name="Choices" IsMultiSelectCheckBoxEnabled="True" SelectionMode="Multiple"
+                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="Choices" IsMultiSelectCheckBoxEnabled="True" SelectionMode="Multiple"
                           Visibility="Collapsed" SelectionChanged="SelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureChoices">
                     <ListView.ItemTemplate>
