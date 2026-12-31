@@ -10,7 +10,7 @@
             <KeyboardAccelerator Key="Escape" Invoked="GoBackShortcut" />
         </Grid.KeyboardAccelerators>
         <NavigationView x:Name="Destinations" IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
-                        PaneDisplayMode="Auto" CompactModeThresholdWidth="560" ExpandedModeThresholdWidth="980"
+                        PaneDisplayMode="Auto" CompactModeThresholdWidth="560" ExpandedModeThresholdWidth="720"
                         OpenPaneLength="172" CompactPaneLength="56" SelectionChanged="DestinationChanged"
                         AutomationProperties.AutomationId="WorkspaceNavigation">
             <NavigationView.PaneHeader>

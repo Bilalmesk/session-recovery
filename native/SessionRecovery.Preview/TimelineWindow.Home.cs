@@ -34,7 +34,7 @@ public sealed partial class TimelineWindow
         }
         BrandLabel.Text = Local("Session Recovery", "استعادة الجلسة");
         HomeDestination.Content = Local("Overview", "نظرة عامة");
-        StudioDestination.Content = Local("Studio", "الاستوديو");
+        StudioDestination.Content = Local("Snapshots", "اللقطات");
         string studioName = Local("Recovery Studio", "استوديو الاستعادة");
         AutomationProperties.SetName(StudioDestination, studioName);
         ToolTipService.SetToolTip(StudioDestination, studioName);

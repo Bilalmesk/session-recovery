@@ -49,7 +49,7 @@ public sealed partial class TimelineWindow
         BrandLabel.Foreground=onRail;
         Destinations.OpenPaneLength=222;
         Destinations.PaneDisplayMode=NavigationViewPaneDisplayMode.Auto;
-        CaptureDestination.Content=Local("Dashboard","لوحة التحكم");
+        CaptureDestination.Content=Local("Overview","نظرة عامة");
         AutomationProperties.SetName(CaptureDestination,(string)CaptureDestination.Content);
         ToolTipService.SetToolTip(CaptureDestination,CaptureDestination.Content);
         CaptureDestination.Icon=new FontIcon {Glyph="\uE80F", Foreground=onRail};
