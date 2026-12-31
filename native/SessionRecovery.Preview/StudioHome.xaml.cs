@@ -50,9 +50,13 @@ public sealed partial class StudioHome : UserControl
     internal void Present(Timeline? timeline, bool failed = false)
     {
         string count = timeline?.Count.ToString(_culture) ?? "—";
+        // Every count on every surface goes through the same agreement helper: Arabic wants the
+        // dual for two and the 3-to-10 plural, and a hand-built line gets that wrong.
+        string samples = timeline is null ? "—" : NativeLanguage.Count(_culture, timeline.Count,
+            "sample", "samples", "مثال", "مثالان", "أمثلة");
         TotalValue.Text = timeline is null ? "" :
-            Text($"{count} samples  ·  {timeline.ReadableCount} readable  ·  {timeline.AttentionCount} need attention",
-                $"{count} أمثلة  ·  {timeline.ReadableCount} قابلة للقراءة  ·  {timeline.AttentionCount} تحتاج إلى مراجعة");
+            Text($"{samples}  ·  {timeline.ReadableCount} readable  ·  {timeline.AttentionCount} need attention",
+                $"{samples}  ·  {timeline.ReadableCount} قابلة للقراءة  ·  {timeline.AttentionCount} تحتاج إلى مراجعة");
         AutomationProperties.SetName(TotalValue, Text($"Sample captures: {count}", $"لقطات تجريبية: {count}"));
 
         var recent = timeline?.MostRecentReadable;
