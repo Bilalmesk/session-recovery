@@ -265,10 +265,12 @@ public sealed partial class StudioCapture
         if(latest!=null)
             foreach(var (value,label) in counts)
             {
-                var block=new StackPanel { Spacing=0, Margin=new Thickness(0,0,16,0) };
-                block.Children.Add(new TextBlock { Text=value.ToString(_culture), FontSize=18, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
-                    Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnSpotlight"] });
-                block.Children.Add(new TextBlock { Text=label, FontSize=11, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
+                var block=new StackPanel { Spacing=0, Margin=new Thickness(0,0,14,0) };
+                // The spotlight card is dark in both themes, so the numbers take the same ink as
+                // the page title; the label is the same colour at a smaller size, not a darker one.
+                block.Children.Add(new TextBlock { Text=value.ToString(_culture), FontSize=16, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
+                block.Children.Add(new TextBlock { Text=label, FontSize=10, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
                 PageStats.Children.Add(block);
             }
         AutomationProperties.SetName(PageStats,sentence);
