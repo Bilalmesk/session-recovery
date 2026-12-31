@@ -97,3 +97,19 @@ as `SessionRecovery.DesktopTest.exe`.
 - Restore exists twice: `Restore selected` on the detail panel and `Restore` on every row.
   Import is a button named `Import` on the Snapshots page and opens a file dialog that has
   to be driven as its own window.
+
+## The C# Studio: what the pictures and the fixtures taught us
+
+- A brush asked for by name from code does not resolve through the theme dictionary. Ask for a
+  style named for the surface instead (`StudioCardValue`, `StudioCardLabel`), or the ink lands on
+  the wrong theme's value and the numbers read as gaps.
+- A dialog lays its buttons out when it is shown. Changing `PrimaryButtonText` afterwards changes
+  nothing on screen; the page footer (`PageAccept`/`PageCancel`) is what the person sees, so that
+  is what a per-tab change has to touch. Assert on what is rendered, not on the model you changed.
+- A rail entry that exists in the list and cannot be seen is a page nobody can reach, and nothing
+  reports it. `Restore a session` sat under the Appearance footer until About was removed. The
+  picture fixture now fails if any destination is offscreen or outside the window.
+- Every count goes through `NativeLanguage.Count`/`Noun`: one takes the singular, two the dual in
+  Arabic, three to ten the plural, zero the singular. A hand-built sentence gets it wrong.
+- A flyout is drawn over the window and never appears in a window-only print, and it is not one of
+  the process's top-level windows. Print the client area unioned with the menu's own rectangle.
