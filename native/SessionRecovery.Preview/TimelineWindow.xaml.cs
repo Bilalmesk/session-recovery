@@ -159,7 +159,9 @@ public sealed partial class TimelineWindow : Window
         if (_stackedReview == stacked) return;
         _stackedReview = stacked;
         Grid.SetColumn(IncludePositions, stacked ? 0 : 1);
-        Grid.SetRow(IncludePositions, stacked ? 1 : 0);
+        // Row 0 is the group caption; the switches live under it whether or not they stack.
+        Grid.SetRow(IncludeBrowsers, 1);
+        Grid.SetRow(IncludePositions, stacked ? 2 : 1);
         Grid.SetColumnSpan(IncludeBrowsers, stacked ? 2 : 1);
         Grid.SetColumnSpan(IncludePositions, stacked ? 2 : 1);
     }
