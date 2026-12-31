@@ -76,9 +76,18 @@ internal static class UiSurfacesSmoke
 
     private static void SetLanguage(int language)
     {
+        // The app reads the language at launch and is single-instance, so it has to be gone
+        // before the preference changes and before the next pass starts.
+        foreach (var running in Process.GetProcessesByName("SessionRecovery.Preview"))
+        {
+            try { if (!running.HasExited) { running.Kill(entireProcessTree: true); running.WaitForExit(10000); } }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            running.Dispose();
+        }
         var store = DesktopPreferenceStore.ForCurrentUser();
         var prefs = store.Read();
         store.Write(prefs.Edit(prefs.Theme, null, null) with { Language = language });
+        Console.WriteLine($"Language set to {language}; the store now reads {store.Read().Language}.");
     }
 
     private static void Step(Process app, string id, string name, Action<string> shot, ref int skipped, string? after = null)
