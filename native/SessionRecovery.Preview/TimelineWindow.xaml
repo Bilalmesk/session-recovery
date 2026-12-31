@@ -36,9 +36,14 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.PaneFooter>
-                <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="8,8,0,8"
+                <!-- An icon alone in the corner is a control a person has to guess at, and a
+                     screen reader announces nothing. It says what it is. -->
+                <Button x:Name="ThemeButton" Click="CycleThemeClicked" Margin="8,8,0,8" HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="WorkspaceAppearance">
-                    <FontIcon Glyph="&#xE793;" FontSize="16" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE793;" FontSize="16" />
+                        <TextBlock x:Name="ThemeButtonLabel" Text="Appearance" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
             </NavigationView.PaneFooter>
             <NavigationView.Content>

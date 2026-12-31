@@ -59,6 +59,8 @@ public sealed partial class TimelineWindow
         };
         AutomationProperties.SetName(ThemeButton, name);
         ToolTipService.SetToolTip(ThemeButton, name);
+        // The label stays the same word; the theme it will switch to is in the name and tooltip.
+        if (ThemeButtonLabel is not null) ThemeButtonLabel.Text = Local("Appearance", "المظهر");
     }
 
     private void CycleThemeClicked(object sender, RoutedEventArgs args)
