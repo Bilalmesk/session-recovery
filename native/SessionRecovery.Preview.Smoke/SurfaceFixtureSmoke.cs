@@ -82,7 +82,10 @@ internal static class SurfaceFixtureSmoke
                 var element = Find(id) ?? throw new InvalidOperationException("Missing action " + id);
                 if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object scroll))
                     ((ScrollItemPattern)scroll).ScrollIntoView();
-                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                // A rail destination is selected, not invoked; both are a way to reach the page.
+                if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object invoke))
+                { ((InvokePattern)invoke).Invoke(); return; }
+                ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             }
 
             void Toggle(string id, bool on)
@@ -123,7 +126,7 @@ internal static class SurfaceFixtureSmoke
             // tray, the shortcut and the sign-in entry depend on.
             if (!HotkeyFree())
                 throw new InvalidOperationException("Ctrl+Alt+S is already registered before the app started it.");
-            Invoke("DesktopProtection");
+            Invoke("DesktopNavProtection");
             Wait("protection dialog", () => Find("ProtectionStartup") is not null);
             Toggle("ProtectionStartup", true);
             Toggle("ProtectionTray", true);
@@ -136,7 +139,7 @@ internal static class SurfaceFixtureSmoke
             Console.WriteLine("PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.");
 
             // Turning them back off has to leave nothing behind on this account.
-            Invoke("DesktopProtection");
+            Invoke("DesktopNavProtection");
             Wait("protection dialog again", () => Find("ProtectionStartup") is not null);
             Toggle("ProtectionStartup", false);
             Toggle("ProtectionTray", false);
@@ -149,7 +152,7 @@ internal static class SurfaceFixtureSmoke
 
             // The palette list is the fourteen themes row: Default plus the fourteen
             // named palettes, and a choice survives a save and reopen.
-            Invoke("DesktopOrganize");
+            Invoke("DesktopNavSettings");
             Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             var combo = FindNamed("Colour palette", ControlType.ComboBox)!;
             ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
@@ -179,7 +182,7 @@ internal static class SurfaceFixtureSmoke
             ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Collapse();
             SaveDialog();
             Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
-            Invoke("DesktopOrganize");
+            Invoke("DesktopNavSettings");
             Wait("settings dialog reopened", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             Wait("Aurora still chosen", () =>
             {
@@ -271,7 +274,7 @@ internal static class SurfaceFixtureSmoke
             }
 
             Wait("Studio utilities", () => Find("DesktopOrganize") is { Current.IsEnabled: true });
-            Invoke("DesktopOrganize");
+            Invoke("DesktopNavSettings");
             Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             Choose("Colour palette", "Default");
             Choose("Capture appearance", wanted);

@@ -48,7 +48,7 @@ internal static class QuarantineFixtureSmoke
         {
             Wait(app, "own window", () => { app.Refresh(); return app.MainWindowHandle != 0; });
             var window = AutomationElement.FromHandle(app.MainWindowHandle);
-            Invoke(window, "DesktopInsights");
+            Invoke(window, "DesktopNavDiagnostics");
             Wait(app, "diagnostics dialog", () => FindNamed(window, "Close", ControlType.Button) is not null);
             if (Find(window, "DesktopQuarantine") is not null)
                 throw new InvalidOperationException("The healthy profile offered a quarantine action.");
@@ -75,7 +75,7 @@ internal static class QuarantineFixtureSmoke
         {
             Wait(app, "own window", () => { app.Refresh(); return app.MainWindowHandle != 0; });
             var window = AutomationElement.FromHandle(app.MainWindowHandle);
-            Invoke(window, "DesktopInsights");
+            Invoke(window, "DesktopNavDiagnostics");
             Wait(app, "quarantine action offered", () => Find(window, "DesktopQuarantine") is { Current.IsEnabled: true });
             Invoke(window, "DesktopQuarantine");
             Wait(app, "confirm dialog", () => FindNamed(window, "Quarantine", ControlType.Button) is not null);
@@ -147,7 +147,10 @@ internal static class QuarantineFixtureSmoke
         var element = Find(window, id) ?? throw new InvalidOperationException("Missing action " + id);
         if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object scroll))
             ((ScrollItemPattern)scroll).ScrollIntoView();
-        ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        // Diagnostics is a rail destination now, so it is selected rather than invoked.
+        if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object invoke))
+        { ((InvokePattern)invoke).Invoke(); return; }
+        ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
     }
 
     private static void InvokeNamed(AutomationElement window, string name, ControlType type)

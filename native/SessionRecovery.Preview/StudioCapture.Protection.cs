@@ -37,11 +37,10 @@ public sealed partial class StudioCapture
         // action look like the end of the list when it was only out of room.
         _utilities = new WrapRow { HorizontalSpacing = 6, VerticalSpacing = 6 };
         actions.Children.Insert(1, _utilities);
-        _protection = Utility("DesktopProtection", L("Protection", "الحماية"), EditProtection);
-        Utility("DesktopTransfer", L("Recovery Kit","حزمة الاستعادة"), TransferClicked);
+        // Protection, Recovery Kit and Diagnostics are rail destinations, and repeating them here
+        // was three of the nine equal-weight buttons that made this row a control panel.
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
-        Utility("DesktopInsights",L("Diagnostics","التشخيص"),InsightsClicked);
         _utilities.Children.Add(support);
         Utility("DesktopTabs",L("View saved tabs","عرض علامات التبويب"),ShowSavedTabs);
         Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
