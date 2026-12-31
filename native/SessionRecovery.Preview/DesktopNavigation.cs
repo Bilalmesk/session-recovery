@@ -133,7 +133,7 @@ public sealed partial class StudioCapture
             case "Exclusions": EditPreferences("Exclusions",null!); break;
             case "Kit": TransferClicked(this,null!); break;
             case "Protection": EditProtection(this,null!); break;
-            case "Settings": EditPreferences("Settings",null!); break;
+            case "Settings": OpenSettingsPage(); break;
             case "Diagnostics": InsightsClicked(this,null!); break;
             case "About": ShowAbout(); break;
             case "Restore":

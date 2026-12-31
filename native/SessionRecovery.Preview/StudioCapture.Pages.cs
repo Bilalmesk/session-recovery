@@ -43,6 +43,7 @@ public sealed partial class StudioCapture
             nameof(TransferClicked)=>"Kit",
             nameof(ShowAbout)=>"About",
             nameof(EditPreferences) when _inlineSection==null && PageCaption.Text==L("Settings","الإعدادات")=>"Settings",
+            nameof(OpenSettingsPage)=>"Settings",
             _=>_inlineSection
         };
         SectionChanged?.Invoke(CurrentSection);
