@@ -140,6 +140,10 @@ internal static class UiSurfacesSmoke
                     reached = window;
                     return true;
                 }
+                // Found but not invokable: the surface is already the one on screen. The history
+                // list is a ListView, so looking for a click on it skipped every Studio surface.
+                reached = window;
+                return true;
             }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
             { }

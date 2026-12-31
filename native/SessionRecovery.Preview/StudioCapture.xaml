@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:SessionRecovery.Preview">
-    <Grid Padding="14,10" RowSpacing="8" RowDefinitions="Auto,Auto,*">
+    <Grid Padding="14,10" RowSpacing="6" RowDefinitions="Auto,Auto,*">
         <Border x:Name="CaptureBanner" Padding="14,10" CornerRadius="14" Background="{ThemeResource StudioSpotlight}"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
@@ -32,7 +32,7 @@
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="8">
                 <StackPanel Spacing="6">
                     <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopPageTitle" />
-                    <TextBlock x:Name="PageStats" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopStats"/>
+                    <TextBlock x:Name="PageStats" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopStats"/>
                     <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
                 </StackPanel>
                 <Grid x:Name="ScoreDial" Grid.Column="1" Width="68" Height="68">
@@ -88,7 +88,7 @@
                     </Border>
             </Grid>
         </StackPanel>
-        <Border x:Name="CaptureActions" Grid.Row="1" Padding="10,6" CornerRadius="10" Background="{ThemeResource StudioCard}"
+        <Border x:Name="CaptureActions" Grid.Row="1" Padding="8,4" CornerRadius="10" Background="{ThemeResource StudioCard}"
                 BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
             <StackPanel Spacing="5">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -109,7 +109,7 @@
             </StackPanel>
         </Border>
         <Border x:Name="CaptureList" Grid.Row="2" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
-                BorderThickness="1" CornerRadius="12" Padding="8">
+                BorderThickness="1" CornerRadius="12" Padding="6">
             <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="4">
                 <ScrollViewer x:Name="QuickPanel" Grid.RowSpan="2" Grid.Column="1" Width="235" Visibility="Collapsed">
                     <StackPanel Spacing="7" Padding="8,2">
@@ -130,8 +130,7 @@
                 <!-- The search box belongs to the list it filters: here it has the card's width in
                      every language, where sharing a row with four buttons clipped its placeholder. -->
                 <StackPanel Grid.Row="0" Grid.Column="1" x:Name="HistorySearch" Orientation="Horizontal"
-                            VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed"/>
-                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
+                            VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed"/>                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CaptureHistoryRow">
