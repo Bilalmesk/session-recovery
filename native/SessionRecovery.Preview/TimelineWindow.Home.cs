@@ -20,7 +20,7 @@ public sealed partial class TimelineWindow
     {
         if (DesktopTestBuild.Active)
         {
-            BrandLabel.Text = Local("Session Recovery Studio", "استوديو استعادة الجلسة");
+            BrandLabel.Text = Local("Session Recovery Studio", "Session Recovery");
             HomeHost.Visibility = Visibility.Collapsed;
             StudioHost.Visibility = Visibility.Collapsed;
             HomeDestination.Visibility = Visibility.Collapsed;

@@ -17,6 +17,25 @@ internal static class NativeLanguage
         return CultureInfo.GetCultureInfo(Locales[index<=0?1:index]);
     }
 
+    /// <summary>
+    /// A count with the noun agreeing with it, in either language. Arabic has a dual and its own
+    /// plural band, so "2 لقطة" is wrong where "لقطتان" is right; building these per surface as
+    /// string concatenation is how that mistake gets copied everywhere.
+    /// </summary>
+    public static string Count(CultureInfo culture,int count,string english,string englishPlural,
+        string arabicSingular,string arabicDual,string arabicPlural)
+    {
+        string number=count.ToString(culture);
+        if(!culture.TextInfo.IsRightToLeft) return $"{number} {(count==1?english:englishPlural)}";
+        return count switch
+        {
+            1=>arabicSingular,
+            2=>arabicDual,
+            >=3 and <=10=>$"{number} {arabicPlural}",
+            _=>$"{number} {arabicSingular}"
+        };
+    }
+
     public static string Label(CultureInfo culture,string english,string arabic)
     {
         int i=Array.IndexOf(Codes,culture.TwoLetterISOLanguageName);

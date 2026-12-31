@@ -232,11 +232,11 @@ public sealed partial class StudioCapture
         AppCount.Text=(latest?.Apps??0).ToString(_culture);
         TabCount.Text=(latest?.Tabs??0).ToString(_culture);
         PageStats.Text=latest==null?L("No snapshots yet · Capture now to get started","لا توجد لقطات بعد · استخدم التقاط الآن للبدء"):
-            string.Format(_culture,"{0} · {1} · {2} · {3}",
-                L($"{_allRows.Count(r=>r.CanRestore)} snapshots",$"{_allRows.Count(r=>r.CanRestore)} لقطة"),
-                L($"{latest.Apps} apps",$"{latest.Apps} تطبيق"),
-                L($"{latest.Folders} folders",$"{latest.Folders} مجلد"),
-                L($"{latest.Tabs} browser tabs",$"{latest.Tabs} علامة تبويب")) +
+            string.Join(" · ",
+                NativeLanguage.Count(_culture,_allRows.Count(r=>r.CanRestore),"snapshot","snapshots","لقطة","لقطتان","لقطات"),
+                NativeLanguage.Count(_culture,latest.Apps,"app","apps","تطبيق","تطبيقان","تطبيقات"),
+                NativeLanguage.Count(_culture,latest.Folders,"folder","folders","مجلد","مجلدان","مجلدات"),
+                NativeLanguage.Count(_culture,latest.Tabs,"browser tab","browser tabs","علامة تبويب","علامتا تبويب","علامات تبويب")) +
             (latest.Browsers>0 && latest.Tabs==0?L(" · Browser session only"," · جلسة متصفح فقط"):"");
         if(LocalCaptureStore.BackupUnavailable) PageStats.Text+=" · Backup failed [B16]. Primary capture retained.";
         Section.Text=_section=="Workspaces"?L("Named workspaces","مساحات عمل مسماة")
