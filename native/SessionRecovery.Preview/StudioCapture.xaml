@@ -32,7 +32,9 @@
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="8">
                 <StackPanel Spacing="6">
                     <TextBlock x:Name="PageTitle" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopPageTitle" />
-                    <TextBlock x:Name="PageStats" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="DesktopStats"/>
+                    <!-- Four counts, four things: a value over its own label. The sentence the
+                         counts make up stays as this row's accessible name. -->
+                    <StackPanel x:Name="PageStats" Orientation="Horizontal" AutomationProperties.AutomationId="DesktopStats"/>
                     <TextBlock x:Name="ProtectionClock" TextWrapping="Wrap" Foreground="{ThemeResource StudioSpotlightSecondary}" AutomationProperties.AutomationId="ProtectionClock"/>
                 </StackPanel>
                 <Grid x:Name="ScoreDial" Grid.Column="1" Width="68" Height="68">

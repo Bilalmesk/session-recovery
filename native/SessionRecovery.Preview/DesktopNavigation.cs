@@ -242,14 +242,36 @@ public sealed partial class StudioCapture
         SnapshotCount.Text=_allRows.Count(r=>r.CanRestore).ToString(_culture);
         AppCount.Text=(latest?.Apps??0).ToString(_culture);
         TabCount.Text=(latest?.Tabs??0).ToString(_culture);
-        PageStats.Text=latest==null?L("No snapshots yet · Capture now to get started","لا توجد لقطات بعد · استخدم التقاط الآن للبدء"):
+        // Four counts as four things: a value over its own label, so the numbers can be scanned
+        // instead of parsed out of one sentence. The sentence itself stays as the accessible name,
+        // which is what a screen reader and the tests read.
+        int snapshotTotal=_allRows.Count(r=>r.CanRestore);
+        var counts=new (int Value,string Label)[]
+        {
+            (snapshotTotal, L("snapshots","لقطات")),
+            (latest?.Apps??0, L("apps","تطبيقات")),
+            (latest?.Folders??0, L("folders","مجلدات")),
+            (latest?.Tabs??0, L("browser tabs","علامات تبويب"))
+        };
+        string sentence=latest==null?L("No snapshots yet · Capture now to get started","لا توجد لقطات بعد · استخدم التقاط الآن للبدء"):
             string.Join(" · ",
-                NativeLanguage.Count(_culture,_allRows.Count(r=>r.CanRestore),"snapshot","snapshots","لقطة","لقطتان","لقطات"),
+                NativeLanguage.Count(_culture,snapshotTotal,"snapshot","snapshots","لقطة","لقطتان","لقطات"),
                 NativeLanguage.Count(_culture,latest.Apps,"app","apps","تطبيق","تطبيقان","تطبيقات"),
                 NativeLanguage.Count(_culture,latest.Folders,"folder","folders","مجلد","مجلدان","مجلدات"),
                 NativeLanguage.Count(_culture,latest.Tabs,"browser tab","browser tabs","علامة تبويب","علامتا تبويب","علامات تبويب")) +
             (latest.Browsers>0 && latest.Tabs==0?L(" · Browser session only"," · جلسة متصفح فقط"):"");
-        if(LocalCaptureStore.BackupUnavailable) PageStats.Text+=" · Backup failed [B16]. Primary capture retained.";
+        if(LocalCaptureStore.BackupUnavailable) sentence+=" · Backup failed [B16]. Primary capture retained.";
+        PageStats.Children.Clear();
+        if(latest!=null)
+            foreach(var (value,label) in counts)
+            {
+                var block=new StackPanel { Spacing=0, Margin=new Thickness(0,0,16,0) };
+                block.Children.Add(new TextBlock { Text=value.ToString(_culture), FontSize=18, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioOnSpotlight"] });
+                block.Children.Add(new TextBlock { Text=label, FontSize=11, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
+                PageStats.Children.Add(block);
+            }
+        AutomationProperties.SetName(PageStats,sentence);
         Section.Text=_section=="Workspaces"?L("Named workspaces","مساحات عمل مسماة")
             :_section=="Dashboard"?L("Recent snapshots","أحدث اللقطات")
             :L("Snapshot history","سجل اللقطات");
