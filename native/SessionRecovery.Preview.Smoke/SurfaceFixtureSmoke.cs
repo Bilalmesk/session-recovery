@@ -153,6 +153,9 @@ internal static class SurfaceFixtureSmoke
             // The palette list is the fourteen themes row: Default plus the fourteen
             // named palettes, and a choice survives a save and reopen.
             Invoke("DesktopNavSettings");
+            // The palette lives on the Appearance tab now; open it the way a person does.
+            Wait("settings tabs", () => Find("SettingsTabAppearance") is { Current.IsEnabled: true });
+            Invoke("SettingsTabAppearance");
             Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             var combo = FindNamed("Colour palette", ControlType.ComboBox)!;
             ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
@@ -183,6 +186,8 @@ internal static class SurfaceFixtureSmoke
             SaveDialog();
             Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
             Invoke("DesktopNavSettings");
+            Wait("settings tabs again", () => Find("SettingsTabAppearance") is { Current.IsEnabled: true });
+            Invoke("SettingsTabAppearance");
             Wait("settings dialog reopened", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             Wait("Aurora still chosen", () =>
             {
