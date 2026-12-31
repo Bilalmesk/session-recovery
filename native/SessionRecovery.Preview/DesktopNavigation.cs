@@ -80,7 +80,6 @@ public sealed partial class TimelineWindow
         Add("Kit","Recovery Kit","حزمة الاستعادة","\uE7B8");
         Add("Settings","Settings","الإعدادات","\uE713");
         Add("Diagnostics","Diagnostics","التشخيص","\uE9D9");
-        Add("About","About","حول","\uE946");
         Add("Protection","Automatic protection","الحماية التلقائية","\uEA18");
         Add("Restore","Restore a session","استعادة جلسة","\uE777");
         Destinations.ItemInvoked+=(_,args)=>

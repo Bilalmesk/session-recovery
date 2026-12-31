@@ -122,7 +122,13 @@ internal static class UiSurfacesSmoke
             Rail(app, "Kit", "05-recovery-kit-en", Shot, ref skipped);
             Rail(app, "Diagnostics", "06-diagnostics-en", Shot, ref skipped);
             Rail(app, "Settings", "07-settings-en", Shot, ref skipped);
-            Rail(app, "About", "08-about-en", Shot, ref skipped);
+            // About is a tab in Settings now, so it is reached there rather than from the rail.
+            if (Invoke(app, "SettingsTabAbout"))
+            {
+                Thread.Sleep(900);
+                Shot("07b-settings-about-en");
+            }
+            else Console.WriteLine("SKIPPED 07b-settings-about-en: no About tab.");
             // What went behind More, printed while it is open. A flyout is its own window, so the
             // picture is the menu rather than the card underneath it.
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
@@ -152,7 +158,12 @@ internal static class UiSurfacesSmoke
             Rail(app, "Kit", "15-recovery-kit-ar", Shot, ref skipped);
             Rail(app, "Diagnostics", "16-diagnostics-ar", Shot, ref skipped);
             Rail(app, "Settings", "17-settings-ar", Shot, ref skipped);
-            Rail(app, "About", "18-about-ar", Shot, ref skipped);
+            if (Invoke(app, "SettingsTabAbout"))
+            {
+                Thread.Sleep(900);
+                Shot("17b-settings-about-ar");
+            }
+            else Console.WriteLine("SKIPPED 17b-settings-about-ar: no About tab.");
         }
         }
         finally
