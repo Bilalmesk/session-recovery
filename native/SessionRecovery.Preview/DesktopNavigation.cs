@@ -248,10 +248,10 @@ public sealed partial class StudioCapture
         int snapshotTotal=_allRows.Count(r=>r.CanRestore);
         var counts=new (int Value,string Label)[]
         {
-            (snapshotTotal, L("snapshots","لقطات")),
-            (latest?.Apps??0, L("apps","تطبيقات")),
-            (latest?.Folders??0, L("folders","مجلدات")),
-            (latest?.Tabs??0, L("browser tabs","علامات تبويب"))
+            (snapshotTotal, NativeLanguage.Noun(_culture,snapshotTotal,"snapshot","snapshots","لقطة","لقطتان","لقطات")),
+            (latest?.Apps??0, NativeLanguage.Noun(_culture,latest?.Apps??0,"app","apps","تطبيق","تطبيقان","تطبيقات")),
+            (latest?.Folders??0, NativeLanguage.Noun(_culture,latest?.Folders??0,"folder","folders","مجلد","مجلدان","مجلدات")),
+            (latest?.Tabs??0, NativeLanguage.Noun(_culture,latest?.Tabs??0,"browser tab","browser tabs","علامة تبويب","علامتا تبويب","علامات تبويب"))
         };
         string sentence=latest==null?L("No snapshots yet · Capture now to get started","لا توجد لقطات بعد · استخدم التقاط الآن للبدء"):
             string.Join(" · ",
@@ -266,11 +266,10 @@ public sealed partial class StudioCapture
             foreach(var (value,label) in counts)
             {
                 var block=new StackPanel { Spacing=0, Margin=new Thickness(0,0,14,0) };
-                // The spotlight card is dark in both themes, so the numbers take the same ink as
-                // the page title; the label is the same colour at a smaller size, not a darker one.
-                block.Children.Add(new TextBlock { Text=value.ToString(_culture), FontSize=16, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
-                    Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
-                block.Children.Add(new TextBlock { Text=label, FontSize=10, Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StudioSpotlightSecondary"] });
+                block.Children.Add(new TextBlock { Text=value.ToString(_culture),
+                    Style=(Style)Application.Current.Resources["StudioCardValue"] });
+                block.Children.Add(new TextBlock { Text=label,
+                    Style=(Style)Application.Current.Resources["StudioCardLabel"] });
                 PageStats.Children.Add(block);
             }
         AutomationProperties.SetName(PageStats,sentence);

@@ -22,6 +22,20 @@ internal static class NativeLanguage
     /// plural band, so "2 لقطة" is wrong where "لقطتان" is right; building these per surface as
     /// string concatenation is how that mistake gets copied everywhere.
     /// </summary>
+    // The noun on its own, for a count shown above its label rather than inside a sentence.
+    public static string Noun(CultureInfo culture,int count,string english,string englishPlural,
+        string arabicSingular,string arabicDual,string arabicPlural)
+    {
+        if(!culture.TextInfo.IsRightToLeft) return count==1?english:englishPlural;
+        return count switch
+        {
+            1=>arabicSingular,
+            2=>arabicDual,
+            >=3 and <=10=>arabicPlural,
+            _=>arabicSingular
+        };
+    }
+
     public static string Count(CultureInfo culture,int count,string english,string englishPlural,
         string arabicSingular,string arabicDual,string arabicPlural)
     {
