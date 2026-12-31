@@ -220,8 +220,11 @@ public sealed partial class StudioCapture
         UndoAction.IsEnabled=_preferences?.UndoKey!=null;
         var policy=_preferences?.Protection;
         AutoControl.IsEnabled=BrowserControl.IsEnabled=policy!=null;
-        AutoControl.Content=policy?.Enabled!=true?"Enable automatic protection":policy.Paused(DateTimeOffset.UtcNow)?"Protection paused":"Manage protection";
-        BrowserControl.Content=policy?.Browser switch {1=>"Browser tabs · Smart",2=>"Browser tabs · Captured",3=>"Browser · Native",_=>"Enable browser tabs"};
+        AutoControl.Content=policy?.Enabled!=true?Local("Enable automatic protection","تفعيل الحماية التلقائية")
+            :policy.Paused(DateTimeOffset.UtcNow)?Local("Protection paused","الحماية متوقفة مؤقتًا")
+            :Local("Manage protection","إدارة الحماية");
+        BrowserControl.Content=Local(policy?.Browser switch {1=>"Browser tabs · Smart",2=>"Browser tabs · Captured",3=>"Browser · Native",_=>"Enable browser tabs"},
+            policy?.Browser switch {1=>"علامات تبويب المتصفح · ذكي",2=>"علامات تبويب المتصفح · ملتقطة",3=>"المتصفح · أصلي",_=>"تفعيل علامات تبويب المتصفح"});
         CaptureNow.Content=_section=="Workspaces"?L("Save desktop as workspace","حفظ كمساحة عمل"):L("Capture now","التقاط الآن");
         PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Dashboard","لوحة التحكم")};
         var latest=_latestSummary;

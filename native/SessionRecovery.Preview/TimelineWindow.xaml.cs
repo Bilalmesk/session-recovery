@@ -41,9 +41,15 @@ public sealed partial class TimelineWindow : Window
     public TimelineWindow()
     {
         var flags = DesktopTestBuild.Active ? Array.Empty<string>() : Environment.GetCommandLineArgs();
-        bool arabic = flags.Contains("--preview-ar") ||
-            (!flags.Contains("--preview-en") && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar");
-        _culture = CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
+        // The shipped build has a language setting, and this window ignored it: the rail and the
+        // window title stayed English and left-to-right while the page inside was Arabic. The
+        // chosen language is the app's, not the system's, so it is read the same way the page
+        // reads it.
+        bool arabic = DesktopTestBuild.Active
+            ? NativeLanguage.Load().TextInfo.IsRightToLeft
+            : flags.Contains("--preview-ar") ||
+              (!flags.Contains("--preview-en") && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar");
+        _culture = DesktopTestBuild.Active ? NativeLanguage.Load() : CultureInfo.GetCultureInfo(arabic ? "ar-MA" : "en-US");
         _benchmark = flags.Contains("--preview-benchmark");
         _syntheticRows = _benchmark && flags.Contains("--preview-stress-10000") ? 10000 : 2000;
         _stress = _syntheticRows == 10000 || flags.Contains("--preview-stress");
