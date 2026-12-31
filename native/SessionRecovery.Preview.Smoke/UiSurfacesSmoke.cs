@@ -105,6 +105,7 @@ internal static class UiSurfacesSmoke
             Thread.Sleep(2500);
             SeedOneCapture(app);
             Shot("01-overview-en");
+            CheckRail(app, "en");
             // The More button lives in the action card, which is only on screen while the history
             // page is. Printing it here rather than at the end of the tour is the difference
             // between a picture of the menu and a skipped step.
@@ -146,6 +147,7 @@ internal static class UiSurfacesSmoke
         {
             Thread.Sleep(2500);
             Shot("11-overview-ar");
+            CheckRail(app, "ar");
             if (Invoke(app, "DesktopMore"))
             {
                 Thread.Sleep(900);
@@ -333,6 +335,39 @@ internal static class UiSurfacesSmoke
             return true;
         }, 0);
         return best;
+    }
+
+    // Every destination the rail owns has to be visible at the smallest window. An entry that
+    // exists in the list and cannot be seen is a page nobody can reach, and nothing reports it:
+    // Restore a session sat under the footer for exactly this reason until About was removed.
+    private static void CheckRail(Process app, string language)
+    {
+        nint window = Window(app);
+        if (window == 0 || !GetWindowRect(window, out Rect frame))
+            throw new InvalidOperationException("No window for the rail check.");
+        var root = AutomationElement.FromHandle(window);
+        var rail = root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "WorkspaceNavigation"));
+        if (rail is null) throw new InvalidOperationException("The rail is not reachable for the visibility check.");
+        var hidden = new System.Collections.Generic.List<string>();
+        int seen = 0;
+        foreach (AutomationElement item in rail.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
+        {
+            string id = item.Current.AutomationId;
+            string name = item.Current.Name;
+            if (string.IsNullOrEmpty(id) && string.IsNullOrEmpty(name)) continue;
+            seen++;
+            var box = item.Current.BoundingRectangle;
+            if (item.Current.IsOffscreen || box.IsEmpty ||
+                box.Top < frame.Top || box.Bottom > frame.Bottom + 1 ||
+                box.Left < frame.Left || box.Right > frame.Right + 1)
+                hidden.Add($"{id}|{name} {box.Top}-{box.Bottom} in window {frame.Top}-{frame.Bottom}");
+        }
+        Console.WriteLine($"RAIL {language}: {seen} destinations checked, {hidden.Count} hidden.");
+        if (hidden.Count != 0)
+            throw new InvalidOperationException(
+                $"Rail destinations are not visible at this window ({language}): " + string.Join("; ", hidden));
     }
 
     // Prints what is on the screen over the window's rectangle. A flyout is drawn over the
