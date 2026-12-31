@@ -248,7 +248,11 @@ internal static class SurfaceFixtureSmoke
             {
                 Wait("action " + id, () => Find(id) is { Current.IsEnabled: true });
                 var element = Find(id) ?? throw new InvalidOperationException("Missing action " + id);
-                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                // Settings is a rail destination now, and a destination is selected rather than
+                // invoked; both are ways of reaching the page.
+                if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object invoke))
+                { ((InvokePattern)invoke).Invoke(); return; }
+                ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             }
 
             void Choose(string header, string value)
