@@ -41,12 +41,36 @@ internal static class UiSurfacesSmoke
             else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
         }
 
-        void ShotOver(string name)
+        // The window plus the open menu's own rectangle, and nothing else: a fixed region the run
+        // controls, rather than the whole screen, which belongs to the machine.
+        void ShotOver(Process app, string name)
         {
             string path = Path.Combine(output, name + ".png");
-            nint window = reached != 0 ? reached : Window(Process.GetProcessesByName("SessionRecovery.DesktopTest").FirstOrDefault() ?? throw new InvalidOperationException("No window to print."));
-            if (CaptureScreen(window, path)) { captured++; Console.WriteLine($"CAPTURED {name} (screen area of the window, so an open menu is in it)"); }
-            else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
+            nint window = reached != 0 ? reached : Window(app);
+            if (window == 0 || !GetWindowRect(window, out Rect rect))
+            {
+                skipped++;
+                Console.WriteLine($"SKIPPED {name}: the window could not be found.");
+                return;
+            }
+            try
+            {
+                var root = AutomationElement.FromHandle(window);
+                foreach (string id in new[] { "DesktopTabs", "DesktopCompare" })
+                {
+                    var item = root.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+                    if (item is null) continue;
+                    var box = item.Current.BoundingRectangle;
+                    if (box.IsEmpty) continue;
+                    rect = new Rect(
+                        Math.Min(rect.Left, box.Left), Math.Min(rect.Top, box.Top),
+                        Math.Max(rect.Right, box.Right), Math.Max(rect.Bottom, box.Bottom));
+                }
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
+            if (CaptureScreen(rect, path)) { captured++; Console.WriteLine($"CAPTURED {name} (window plus the open menu)"); }
+            else { skipped++; Console.WriteLine($"SKIPPED {name}: the region could not be printed."); }
         }
 
         // English pass. The Studio is the window a person sees: home, then the Studio
@@ -63,7 +87,7 @@ internal static class UiSurfacesSmoke
             if (Invoke(app, "DesktopMore"))
             {
                 Thread.Sleep(900);
-                ShotOver("01b-more-open-en");
+                ShotOver(app, "01b-more-open-en");
             }
             else Console.WriteLine("SKIPPED 01b-more-open-en: no More button on the history page.");
             // Each surface is reached the way a person reaches it: by selecting its rail
@@ -95,7 +119,7 @@ internal static class UiSurfacesSmoke
             if (Invoke(app, "DesktopMore"))
             {
                 Thread.Sleep(900);
-                ShotOver("11b-more-open-ar");
+                ShotOver(app, "11b-more-open-ar");
             }
             else Console.WriteLine("SKIPPED 11b-more-open-ar: no More button on the history page.");
             Rail(app, "Snapshots", "12-snapshots-ar", Shot, ref skipped);
@@ -278,9 +302,8 @@ internal static class UiSurfacesSmoke
 
     // Prints what is on the screen over the window's rectangle. A flyout is drawn over the
     // window rather than inside it, so the window-only print never contains it.
-    private static bool CaptureScreen(nint window, string path)
+    private static bool CaptureScreen(Rect rect, string path)
     {
-        if (window == 0 || !GetWindowRect(window, out Rect rect)) return false;
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
         if (width <= 0 || height <= 0) return false;
         nint screen = GetDC(0);
