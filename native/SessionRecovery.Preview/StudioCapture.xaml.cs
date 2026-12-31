@@ -197,6 +197,10 @@ public sealed partial class StudioCapture : UserControl
         _request?.Cancel();
         Present(Phase.Restoring);
 #if SESSION_RECOVERY_DESKTOP_TEST
+        Status.Text=L("Restoring in its own window. Close it to come back here.",
+            "الاستعادة في نافذة مستقلة. أغلقها للعودة إلى هنا.");
+#endif
+#if SESSION_RECOVERY_DESKTOP_TEST
         await ShowReviewWindowAsync(row.Id,digest,_windowToken);
 #else
         await RestoreSurface.EnterAsync(_culture, _profile, row.Id, digest, _windowToken);
@@ -375,8 +379,11 @@ public sealed partial class StudioCapture : UserControl
             "راجع التطبيقات والمجلدات التي تريد أن يفتحها ويندوز. لن يُفتح أي عنصر دون تأكيدك.")
             : L("Choose what to save. Protection settings control window layout, browser sessions and file references.",
                 "اختر ما تريد حفظه. تتحكم الحماية في تخطيط النوافذ وجلسات المتصفح ومراجع الملفات.");
-        CaptureActions.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
-        CaptureList.Visibility = restoring ? Visibility.Collapsed : Visibility.Visible;
+        // In the desktop build the restore surface opens in its own window, so this page stays the
+        // snapshot page behind it. Hiding both cards left a blank window behind the restore one.
+        bool restoreElsewhere = restoring && DesktopTestBuild.Active;
+        CaptureActions.Visibility = restoring && !restoreElsewhere ? Visibility.Collapsed : Visibility.Visible;
+        CaptureList.Visibility = restoring && !restoreElsewhere ? Visibility.Collapsed : Visibility.Visible;
         RestorePanel.Visibility = restoring && !DesktopTestBuild.Active ? Visibility.Visible : Visibility.Collapsed;
         OpenRestore.Visibility = phase == Phase.History ? Visibility.Visible : Visibility.Collapsed;
         OpenRestore.IsEnabled = phase == Phase.History && History.SelectedItem is CaptureHistoryRow { CanRestore: true };

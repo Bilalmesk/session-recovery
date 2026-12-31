@@ -213,9 +213,12 @@ public sealed partial class StudioCapture
             BrowserControl.Click+=EditProtection;
             _boundDashboard=true;
         }
-        ShowRestore.Visibility=_phase==Phase.Restoring?Visibility.Visible:Visibility.Collapsed;
-        bool show=_phase==Phase.History;
-        CaptureBanner.Visibility=show?Visibility.Collapsed:Visibility.Visible;
+        // The restore surface lives in its own window in this build, so the page behind it stays
+        // the snapshot page. The way back is that window's own close, not a floating button.
+        bool restoreElsewhere=_phase==Phase.Restoring && DesktopTestBuild.Active;
+        ShowRestore.Visibility=_phase==Phase.Restoring && !restoreElsewhere?Visibility.Visible:Visibility.Collapsed;
+        bool show=_phase==Phase.History || restoreElsewhere;
+        CaptureBanner.Visibility=_phase==Phase.History || restoreElsewhere?Visibility.Collapsed:Visibility.Visible;
         DesktopBoard.Visibility=show?Visibility.Visible:Visibility.Collapsed;
         SizeDashboard();
         if(!show) return;
