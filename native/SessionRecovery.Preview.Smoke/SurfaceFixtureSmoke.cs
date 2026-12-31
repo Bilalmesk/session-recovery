@@ -120,7 +120,7 @@ internal static class SurfaceFixtureSmoke
                 return true;
             }
 
-            Wait("Studio utilities", () => Visible("DesktopProtection") && Visible("DesktopOrganize"));
+            Wait("Studio utilities", () => Visible("DesktopNavProtection") && Visible("DesktopNavSettings"));
 
             // One pass through the protection dialog turns on all three switches the
             // tray, the shortcut and the sign-in entry depend on.
@@ -277,7 +277,7 @@ internal static class SurfaceFixtureSmoke
                 if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expand.Collapse();
             }
 
-            Wait("Studio utilities", () => Find("DesktopOrganize") is { Current.IsEnabled: true });
+            Wait("Studio utilities", () => Find("DesktopNavSettings") is { Current.IsEnabled: true });
             Invoke("DesktopNavSettings");
             Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             Choose("Colour palette", "Default");
