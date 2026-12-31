@@ -92,9 +92,14 @@ public sealed partial class StudioCapture
 
     internal bool OpenSection(string key)
     {
-        if(_reviewWindow!=null) { _reviewWindow.Activate(); return false; }
-        // The rail is a way out of the restore surface too. It was not: selecting Settings,
-        // About or a snapshot page while the restore surface was up did nothing at all.
+        // A rail destination is a way out of the restore surface, not a request to bring it back.
+        // Selecting Settings from there used to re-activate the restore window and go nowhere, so
+        // the rail was inert on that page and every surface after it was the same picture.
+        if(_reviewWindow is { } review)
+        {
+            review.Close();
+            if(!_visiblePage) return false;
+        }
         if(_visiblePage && _phase==Phase.Restoring) Present(Phase.History);
         if(_pageResult!=null)
         {
