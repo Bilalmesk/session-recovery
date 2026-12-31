@@ -34,7 +34,7 @@ public sealed partial class StudioCapture
         // The search box lives in the history card it filters, so it gets that card's width in
         // every language instead of a star column that clipped its placeholder to "...or work".
         _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"),
-            MaxLength = 240, MinWidth = 300, Width = 300, HorizontalAlignment = HorizontalAlignment.Right };
+            MaxLength = 240, MinWidth = 200, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(_filter, _filter.PlaceholderText);
         _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") },
             SelectedIndex = 0, MinWidth = 96 };
@@ -47,6 +47,8 @@ public sealed partial class StudioCapture
         Grid.SetColumn(_organize, 0);
         // The filter changes what the list shows, so it lives with the list, next to the search box,
         // and not in the row of buttons that act on a selected snapshot.
+        Grid.SetColumn(_view, 0);
+        Grid.SetColumn(_filter, 1);
         HistorySearch.Children.Add(_view);
         HistorySearch.Children.Add(_filter);
         tools.Children.Add(_organize);

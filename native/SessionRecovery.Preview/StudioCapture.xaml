@@ -128,14 +128,19 @@
                     </StackPanel>
                 </ScrollViewer>
                 <StackPanel Spacing="4">
-                <TextBlock x:Name="Section" Margin="4,0" Style="{StaticResource StudioLabel}"
+                <TextBlock x:Name="Section" Margin="4,0" Style="{StaticResource StudioLabel}" TextWrapping="NoWrap"
                            AutomationProperties.HeadingLevel="Level2" />
                 <StackPanel Orientation="Horizontal" Spacing="8" x:Name="WindowStrip" Visibility="Collapsed"/>
                 </StackPanel>
                 <!-- The search box belongs to the list it filters: here it has the card's width in
                      every language, where sharing a row with four buttons clipped its placeholder. -->
-                <StackPanel Grid.Row="0" Grid.Column="1" x:Name="HistorySearch" Orientation="Horizontal"
-                            VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed"/>                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
+                <Grid Grid.Row="0" Grid.Column="1" x:Name="HistorySearch" ColumnSpacing="8"
+                      VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                </Grid>                <ListView Grid.Row="1" Grid.ColumnSpan="2" x:Name="History" SelectionMode="Single" SelectionChanged="HistorySelectionChanged"
                           AutomationProperties.AutomationId="LocalCaptureHistory">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CaptureHistoryRow">
