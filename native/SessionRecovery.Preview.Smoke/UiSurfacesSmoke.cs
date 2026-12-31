@@ -57,6 +57,15 @@ internal static class UiSurfacesSmoke
             Thread.Sleep(2500);
             SeedOneCapture(app);
             Shot("01-overview-en");
+            // The More button lives in the action card, which is only on screen while the history
+            // page is. Printing it here rather than at the end of the tour is the difference
+            // between a picture of the menu and a skipped step.
+            if (Invoke(app, "DesktopMore"))
+            {
+                Thread.Sleep(900);
+                ShotOver("01b-more-open-en");
+            }
+            else Console.WriteLine("SKIPPED 01b-more-open-en: no More button on the history page.");
             // Each surface is reached the way a person reaches it: by selecting its rail
             // destination. A found-but-unclickable element only ever proved the home page.
             Rail(app, "Snapshots", "02-snapshots-en", Shot, ref skipped);
@@ -68,12 +77,6 @@ internal static class UiSurfacesSmoke
             Rail(app, "About", "08-about-en", Shot, ref skipped);
             // What went behind More, printed while it is open. A flyout is its own window, so the
             // picture is the menu rather than the card underneath it.
-            if (Invoke(app, "DesktopMore"))
-            {
-                Thread.Sleep(900);
-                ShotOver("09-more-open-en");
-            }
-            else Console.WriteLine("SKIPPED 09-more-open-en: no More button.");
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
             skipped++;
         }
@@ -89,6 +92,12 @@ internal static class UiSurfacesSmoke
         {
             Thread.Sleep(2500);
             Shot("11-overview-ar");
+            if (Invoke(app, "DesktopMore"))
+            {
+                Thread.Sleep(900);
+                ShotOver("11b-more-open-ar");
+            }
+            else Console.WriteLine("SKIPPED 11b-more-open-ar: no More button on the history page.");
             Rail(app, "Snapshots", "12-snapshots-ar", Shot, ref skipped);
             Rail(app, "Protection", "13-protection-ar", Shot, ref skipped);
             Rail(app, "Restore", "14-restore-ar", Shot, ref skipped);
@@ -96,12 +105,6 @@ internal static class UiSurfacesSmoke
             Rail(app, "Diagnostics", "16-diagnostics-ar", Shot, ref skipped);
             Rail(app, "Settings", "17-settings-ar", Shot, ref skipped);
             Rail(app, "About", "18-about-ar", Shot, ref skipped);
-            if (Invoke(app, "DesktopMore"))
-            {
-                Thread.Sleep(900);
-                ShotOver("19-more-open-ar");
-            }
-            else Console.WriteLine("SKIPPED 19-more-open-ar: no More button.");
         }
         }
         finally
