@@ -24,7 +24,8 @@ public sealed partial class StudioCapture
 
     private Button Utility(string id, string title, RoutedEventHandler handler)
     {
-        var button = new Button { Content = title };
+        // Quiet: these sit under the one primary action and should not weigh the same as it.
+        var button = new Button { Content = title, Style = (Style)Application.Current.Resources["StudioQuietButton"] };
         AutomationProperties.SetAutomationId(button, id);
         button.Click += handler;
         _utilities!.Children.Add(button);
