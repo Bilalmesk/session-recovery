@@ -58,6 +58,8 @@ public sealed partial class StudioCapture
         _canAccept=null;
         _pageResult = null;
         PageBody.Content = null;
+        // The settings page hides the hint on read-only tabs; the next page gets it back.
+        PageHint.Visibility = Visibility.Visible;
         StudioPage.Visibility = Visibility.Collapsed;
         CaptureActions.Visibility = CaptureList.Visibility = Visibility.Visible;
         UpdateDashboard();

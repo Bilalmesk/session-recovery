@@ -120,6 +120,7 @@ public sealed partial class StudioCapture
             };
             var buttons = new Dictionary<string, Button>();
             Style accent = (Style)Application.Current.Resources["AccentButtonStyle"];
+            ContentDialog? page_dialog = null;
             void Show(string key)
             {
                 body.Children.Clear();
@@ -128,6 +129,15 @@ public sealed partial class StudioCapture
                         foreach (var element in tab.Content) body.Children.Add(element);
                 foreach (var pair in buttons)
                     pair.Value.Style = pair.Key == key ? accent : null;
+                // About is read-only: there is nothing to save on it, and a Save button under a
+                // version number tells the person something is unsaved when nothing is.
+                bool editable = key != "About";
+                if (page_dialog is not null)
+                {
+                    page_dialog.PrimaryButtonText = editable ? L("Save", "حفظ") : "";
+                    page_dialog.CloseButtonText = editable ? L("Cancel", "إلغاء") : L("Close", "إغلاق");
+                }
+                PageHint.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
             }
             foreach (var tab in tabs)
             {
@@ -141,7 +151,6 @@ public sealed partial class StudioCapture
             var page = new StackPanel { Spacing = 12 };
             page.Children.Add(strip);
             page.Children.Add(body);
-            Show("General");
 
             var dialog = new ContentDialog
             {
@@ -153,6 +162,8 @@ public sealed partial class StudioCapture
                 DefaultButton = ContentDialogButton.Close,
                 FlowDirection = this.FlowDirection
             };
+            page_dialog = dialog;
+            Show("General");
             if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
             if (new[] { keep.Value, custom.Value }.Any(value => !double.IsFinite(value) || Math.Truncate(value) != value))
             {
