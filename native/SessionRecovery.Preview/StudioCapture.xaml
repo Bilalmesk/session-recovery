@@ -158,14 +158,22 @@
             </Grid>
         </Border>
         <Grid Grid.RowSpan="3" x:Name="StudioPage" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="14" Background="{ThemeResource StudioCanvas}">
-            <TextBlock x:Name="PageCaption" FontSize="26" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="StudioPageTitle"/>
+            <TextBlock x:Name="PageCaption" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="StudioPageTitle"/>
             <Border Grid.Row="1" CornerRadius="14" Padding="20,14" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
-                <ScrollViewer x:Name="PageBody" Padding="0,0,14,0" HorizontalContentAlignment="Stretch" />
+                <ScrollViewer x:Name="PageBody" Padding="0,0,14,0" HorizontalContentAlignment="Stretch"
+                              VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto" />
             </Border>
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
-                <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
-                <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
-                <TextBlock x:Name="PageHint" AutomationProperties.AutomationId="StudioPageHint" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource StudioMuted}" />
+            <!-- The hint used to sit beside the buttons in a horizontal stack, so a long sentence
+                 ran out of the window and sliced the buttons with it. It gets its own line above
+                 them, and the buttons keep their own row. -->
+            <StackPanel Grid.Row="2" Spacing="8">
+                <TextBlock x:Name="PageHint" AutomationProperties.AutomationId="StudioPageHint" FontSize="12"
+                           TextWrapping="Wrap" Foreground="{ThemeResource StudioMuted}" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="PageAccept" AutomationProperties.AutomationId="PrimaryButton" Style="{StaticResource AccentButtonStyle}" MinWidth="110"/>
+                    <Button x:Name="PageCancel" AutomationProperties.AutomationId="CloseButton" MinWidth="110"/>
+                </StackPanel>
             </StackPanel>
         </Grid>
         <Button Grid.Row="1" x:Name="ShowRestore" Visibility="Collapsed" Content="Return to restore window" HorizontalAlignment="Center" />
