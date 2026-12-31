@@ -47,7 +47,7 @@ internal static class UiSurfacesSmoke
         {
             string path = Path.Combine(output, name + ".png");
             nint window = reached != 0 ? reached : Window(app);
-            if (window == 0 || !GetWindowRect(window, out Rect rect))
+            if (!VisibleFrame(window, out Rect rect))
             {
                 skipped++;
                 Console.WriteLine($"SKIPPED {name}: the window could not be found.");
@@ -337,6 +337,20 @@ internal static class UiSurfacesSmoke
             DeleteDC(memory);
             ReleaseDC(0, screen);
         }
+    }
+
+    // The visible frame, without the shadow margins GetWindowRect includes: printing those brings
+    // a strip of whatever is behind the window into the picture.
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out Rect value, int size);
+
+    private static bool VisibleFrame(nint window, out Rect rect)
+    {
+        rect = default;
+        if (window == 0) return false;
+        if (DwmGetWindowAttribute(window, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out rect, Marshal.SizeOf<Rect>()) == 0 &&
+            rect.Right > rect.Left && rect.Bottom > rect.Top) return true;
+        return GetWindowRect(window, out rect);
     }
 
     [DllImport("gdi32.dll")]
