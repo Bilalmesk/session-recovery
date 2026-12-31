@@ -63,9 +63,13 @@ internal static class UiSurfacesSmoke
                     if (item is null) continue;
                     var box = item.Current.BoundingRectangle;
                     if (box.IsEmpty) continue;
-                    rect = new Rect(
-                        Math.Min(rect.Left, box.Left), Math.Min(rect.Top, box.Top),
-                        Math.Max(rect.Right, box.Right), Math.Max(rect.Bottom, box.Bottom));
+                    rect = new Rect
+                    {
+                        Left = Math.Min(rect.Left, (int)box.Left),
+                        Top = Math.Min(rect.Top, (int)box.Top),
+                        Right = Math.Max(rect.Right, (int)box.Right),
+                        Bottom = Math.Max(rect.Bottom, (int)box.Bottom)
+                    };
                 }
             }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
