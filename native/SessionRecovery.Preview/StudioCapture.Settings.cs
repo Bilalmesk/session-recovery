@@ -132,11 +132,11 @@ public sealed partial class StudioCapture
                 // About is read-only: there is nothing to save on it, and a Save button under a
                 // version number tells the person something is unsaved when nothing is.
                 bool editable = key != "About";
-                if (page_dialog is not null)
-                {
-                    page_dialog.PrimaryButtonText = editable ? L("Save", "حفظ") : "";
-                    page_dialog.CloseButtonText = editable ? L("Cancel", "إلغاء") : L("Close", "إغلاق");
-                }
+                // The dialog's buttons are laid out when it is shown, so changing its text later
+                // does nothing visible: the page footer is what the person sees, so that is what
+                // gets the change.
+                PageAccept.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+                PageCancel.Content = editable ? L("Cancel", "إلغاء") : L("Close", "إغلاق");
                 PageHint.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
             }
             foreach (var tab in tabs)
