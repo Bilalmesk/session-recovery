@@ -304,11 +304,12 @@ public sealed partial class StudioCapture
         if (_phase!=Phase.History || _preferences?.Protection is not { } policy) return;
         var now=DateTimeOffset.UtcNow;
         var left=_next-now;
-        ProtectionClock.Text=!policy.Enabled?"Automatic protection is off. Manual captures are available.":
-            policy.Paused(now)?"Automatic protection paused":
-            _next==DateTimeOffset.MaxValue?"Starting protection…":
-            left<=TimeSpan.Zero?"Automatic snapshot due · waiting for available workspace":
-            $"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2} · "+(policy.ProtectAfterExit?"Protection continues after closing Studio":"Keep Studio open or in the tray");
+        ProtectionClock.Text=!policy.Enabled?L("Automatic protection is off. Manual captures are available.","الحماية التلقائية متوقفة. الالتقاط اليدوي متاح."):
+            policy.Paused(now)?L("Automatic protection paused","الحماية التلقائية متوقفة مؤقتًا"):
+            _next==DateTimeOffset.MaxValue?L("Starting protection…","جارٍ بدء الحماية…"):
+            left<=TimeSpan.Zero?L("Automatic snapshot due · waiting for available workspace","حان موعد اللقطة التلقائية · بانتظار مساحة عمل متاحة"):
+            L($"Next automatic snapshot in {(int)left.TotalMinutes}:{left.Seconds:D2}","اللقطة التلقائية التالية بعد {(int)left.TotalMinutes}:{left.Seconds:D2}") + " · " +
+                (policy.ProtectAfterExit?L("Protection continues after closing Studio","تستمر الحماية بعد إغلاق الاستوديو"):L("Keep Studio open or in the tray","أبقِ الاستوديو مفتوحًا أو في شريط النظام"));
     }
 }
 #endif
