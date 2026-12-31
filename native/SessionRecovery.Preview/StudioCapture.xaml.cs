@@ -392,6 +392,8 @@ public sealed partial class StudioCapture : UserControl
         SaveSelection.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
         SaveSelection.IsEnabled = phase == Phase.Review && Choices.SelectedItems.Count != 0;
         RetryTabs.Visibility=DesktopTestBuild.Active && phase==Phase.Review && _draft?.NeedsBrowserRetry==true?Visibility.Visible:Visibility.Collapsed;
+        // "Cancel" under a line about a restore reads as cancelling the restore. Say which it is.
+        CancelReview.Content = restoring ? L("Cancel the restore", "إلغاء الاستعادة") : L("Cancel", "إلغاء");
         CancelReview.Visibility = phase == Phase.History ? Visibility.Collapsed : Visibility.Visible;
         CancelReview.IsEnabled = phase != Phase.Writing;
         Working.Visibility = phase is Phase.Inspecting or Phase.Writing ? Visibility.Visible : Visibility.Collapsed;

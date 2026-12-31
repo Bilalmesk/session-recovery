@@ -157,17 +157,23 @@
                 </ListView>
             </Grid>
         </Border>
-        <Grid Grid.RowSpan="3" x:Name="StudioPage" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="14" Background="{ThemeResource StudioCanvas}">
-            <TextBlock x:Name="PageCaption" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
-                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="StudioPageTitle"/>
-            <Border Grid.Row="1" CornerRadius="14" Padding="20,14" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
-                <ScrollViewer x:Name="PageBody" Padding="0,0,14,0" HorizontalContentAlignment="Stretch"
-                              VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto" />
+        <Grid Grid.RowSpan="3" x:Name="StudioPage" Visibility="Collapsed" RowDefinitions="*,Auto" RowSpacing="12" Background="{ThemeResource StudioCanvas}">
+            <!-- The caption used to sit in its own grid row above the card, where the top of it was
+                 cut off. It lives inside the card now, so it cannot be clipped by a row above it. -->
+            <Border CornerRadius="14" Padding="20,14" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+                <Grid RowDefinitions="Auto,*" RowSpacing="10">
+                    <TextBlock x:Name="PageCaption" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"
+                               AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="StudioPageTitle"/>
+                    <!-- A scrollbar that only appears on hover says nothing about the text that is
+                         cut off below, so this one is always shown. -->
+                    <ScrollViewer Grid.Row="1" x:Name="PageBody" Padding="0,0,10,0" HorizontalContentAlignment="Stretch"
+                                  VerticalScrollBarVisibility="Visible" VerticalScrollMode="Auto" />
+                </Grid>
             </Border>
             <!-- The hint used to sit beside the buttons in a horizontal stack, so a long sentence
                  ran out of the window and sliced the buttons with it. It gets its own line above
                  them, and the buttons keep their own row. -->
-            <StackPanel Grid.Row="2" Spacing="8">
+            <StackPanel Grid.Row="1" Spacing="8">
                 <TextBlock x:Name="PageHint" AutomationProperties.AutomationId="StudioPageHint" FontSize="12"
                            TextWrapping="Wrap" Foreground="{ThemeResource StudioMuted}" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
