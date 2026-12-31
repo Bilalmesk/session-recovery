@@ -43,8 +43,24 @@ public sealed partial class StudioCapture
         _undo = Utility("DesktopUndo", L("Review undo", "مراجعة التراجع"), UndoClicked);
         _hide = Utility("DesktopTrayHide", L("To tray", "إلى شريط المهام"), (_, _) => _tray?.Hide());
         _utilities.Children.Add(support);
-        Utility("DesktopTabs",L("View saved tabs","عرض علامات التبويب"),ShowSavedTabs);
-        Utility("DesktopCompare",L("Compare","مقارنة"),CompareClicked);
+        // What is left is not used often enough to earn a button of its own, so it goes behind
+        // one labelled control instead of adding two more equal-weight buttons to the row.
+        var more = new Button { Content = L("More", "المزيد") };
+        AutomationProperties.SetAutomationId(more, "DesktopMore");
+        AutomationProperties.SetName(more, L("More actions", "إجراءات أخرى"));
+        var menu = new MenuFlyout();
+        more.Flyout = menu;
+        MenuFlyoutItem Item(string id, string title, RoutedEventHandler handler)
+        {
+            var entry = new MenuFlyoutItem { Text = title };
+            AutomationProperties.SetAutomationId(entry, id);
+            entry.Click += handler;
+            menu.Items.Add(entry);
+            return entry;
+        }
+        Item("DesktopTabs", L("View saved tabs", "عرض علامات التبويب"), ShowSavedTabs);
+        Item("DesktopCompare", L("Compare", "مقارنة"), CompareClicked);
+        _utilities.Children.Add(more);
     }
 
     private bool _exitRequested;

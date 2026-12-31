@@ -31,6 +31,12 @@ internal static partial class HostedFinishSmoke
             Require(control.Current.ProcessId == app.Id, "Control owner changed.");
             ((InvokePattern)control.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }
+        // Compare lives behind the More button now, so the fixture opens it the way a person does.
+        void ClickInMore(string id)
+        {
+            Click("DesktopMore");
+            Click(id);
+        }
         if(Environment.GetEnvironmentVariable("SR_LAB_APPS")=="1")
         {
             PublisherApps(app,Find,Click);
@@ -155,7 +161,7 @@ internal static partial class HostedFinishSmoke
         Click("ScheduleStop");
         Until(app, "schedule stopped", () => Find("ScheduleStop") is null or { Current.IsOffscreen: true });
         Until(app,"visible reviewed checkpoint",()=>Find("DesktopStats")?.Current.Name.StartsWith("2 snapshots")==true);
-        Click("DesktopCompare");
+        ClickInMore("DesktopCompare");
         Click("DesktopCompareApply");
         Until(app,"compare matching workspace",()=>Find("DesktopComparisonSummary")?.Current.Name=="+ 0   − 0");
         Click("CloseButton");

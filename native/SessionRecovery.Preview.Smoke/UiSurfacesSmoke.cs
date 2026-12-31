@@ -58,6 +58,14 @@ internal static class UiSurfacesSmoke
             Rail(app, "Diagnostics", "06-diagnostics-en", Shot, ref skipped);
             Rail(app, "Settings", "07-settings-en", Shot, ref skipped);
             Rail(app, "About", "08-about-en", Shot, ref skipped);
+            // What went behind More, printed while it is open. A flyout is its own window, so the
+            // picture is the menu rather than the card underneath it.
+            if (Invoke(app, "DesktopMore"))
+            {
+                Thread.Sleep(900);
+                reached = Windows(app).LastOrDefault();
+                Shot("09-more-open-en");
+            }
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
             skipped++;
         }
@@ -80,6 +88,12 @@ internal static class UiSurfacesSmoke
             Rail(app, "Diagnostics", "16-diagnostics-ar", Shot, ref skipped);
             Rail(app, "Settings", "17-settings-ar", Shot, ref skipped);
             Rail(app, "About", "18-about-ar", Shot, ref skipped);
+            if (Invoke(app, "DesktopMore"))
+            {
+                Thread.Sleep(900);
+                reached = Windows(app).LastOrDefault();
+                Shot("19-more-open-ar");
+            }
         }
         }
         finally
