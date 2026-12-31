@@ -131,7 +131,8 @@ public sealed partial class StudioCapture
             }
             foreach (var tab in tabs)
             {
-                var button = new Button { Content = tab.Title };
+                // Tight enough that six tabs fit one row at 768: wrapping is the fallback, not the plan.
+                var button = new Button { Content = tab.Title, Padding = new Thickness(10, 4, 10, 4), FontSize = 12 };
                 AutomationProperties.SetAutomationId(button, "SettingsTab" + tab.Key);
                 button.Click += (_, _) => Show(tab.Key);
                 buttons[tab.Key] = button;
