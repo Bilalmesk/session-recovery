@@ -226,15 +226,22 @@ public sealed partial class StudioCapture
         BrowserControl.Content=Local(policy?.Browser switch {1=>"Browser tabs · Smart",2=>"Browser tabs · Captured",3=>"Browser · Native",_=>"Enable browser tabs"},
             policy?.Browser switch {1=>"علامات تبويب المتصفح · ذكي",2=>"علامات تبويب المتصفح · ملتقطة",3=>"المتصفح · أصلي",_=>"تفعيل علامات تبويب المتصفح"});
         CaptureNow.Content=_section=="Workspaces"?L("Save desktop as workspace","حفظ كمساحة عمل"):L("Capture now","التقاط الآن");
-        PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Dashboard","لوحة التحكم")};
+        PageTitle.Text=_section switch {"Snapshots"=>L("Snapshots","اللقطات"),"Workspaces"=>L("Workspaces","مساحات العمل"),_=>L("Overview","نظرة عامة")};
         var latest=_latestSummary;
         SnapshotCount.Text=_allRows.Count(r=>r.CanRestore).ToString(_culture);
         AppCount.Text=(latest?.Apps??0).ToString(_culture);
         TabCount.Text=(latest?.Tabs??0).ToString(_culture);
-        PageStats.Text=latest==null?"No snapshots yet · Capture now to get started":
-            $"{_allRows.Count(r=>r.CanRestore)} snapshots     ·     {latest.Apps} apps     ·     {latest.Folders} folders     ·     {latest.Tabs} browser tabs" + (latest.Browsers>0 && latest.Tabs==0?" · Browser session only":"");
+        PageStats.Text=latest==null?Local("No snapshots yet · Capture now to get started","لا توجد لقطات بعد · استخدم التقاط الآن للبدء"):
+            string.Format(_culture,"{0} · {1} · {2} · {3}",
+                Local($"{_allRows.Count(r=>r.CanRestore)} snapshots",$"{_allRows.Count(r=>r.CanRestore)} لقطة"),
+                Local($"{latest.Apps} apps",$"{latest.Apps} تطبيق"),
+                Local($"{latest.Folders} folders",$"{latest.Folders} مجلد"),
+                Local($"{latest.Tabs} browser tabs",$"{latest.Tabs} علامة تبويب")) +
+            (latest.Browsers>0 && latest.Tabs==0?Local(" · Browser session only"," · جلسة متصفح فقط"):"");
         if(LocalCaptureStore.BackupUnavailable) PageStats.Text+=" · Backup failed [B16]. Primary capture retained.";
-        Section.Text=_section=="Workspaces"?"Named workspaces":_section=="Dashboard"?"Recent snapshots":"Snapshot history";
+        Section.Text=_section=="Workspaces"?Local("Named workspaces","مساحات عمل مسماة")
+            :_section=="Dashboard"?Local("Recent snapshots","أحدث اللقطات")
+            :Local("Snapshot history","سجل اللقطات");
         UpdateClock();
     }
 
