@@ -277,6 +277,9 @@ public sealed partial class StudioCapture
         Metrics.Visibility=_section=="Dashboard" && ActualWidth>=760 && ActualHeight>=620 ? Visibility.Visible:Visibility.Collapsed;
         QuickPanel.Visibility=_section=="Dashboard" && _phase==Phase.History && ActualWidth>=760
             ? Visibility.Visible : Visibility.Collapsed;
+        // The search box shares that corner, so it follows the panel rather than waiting for the
+        // next history refresh to notice.
+        UpdateOrganizer();
     }
 
     private int _scoreRevision;

@@ -20,8 +20,7 @@ public sealed partial class StudioCapture
     private void ConfigureOrganizer(StackPanel actions)
     {
         ConfigureSchedule(actions);
-        var tools = new Grid { ColumnSpacing = 8 };
-        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var tools = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -29,12 +28,12 @@ public sealed partial class StudioCapture
         AutomationProperties.SetName(_drill, L("Check targets and compare without opening", "التحقق والمقارنة دون فتح"));
         AutomationProperties.SetAutomationId(_drill, "DesktopDrill");
         _drill.Click += RunDrill;
-        Grid.SetColumn(_drill, 3);
+        Grid.SetColumn(_drill, 2);
         tools.Children.Add(_drill);
-        // Wide enough for its own placeholder at the smallest supported window; it used to clip
-        // to "Search history, notes or workspac".
+        // The search box lives in the history card it filters, so it gets that card's width in
+        // every language instead of a star column that clipped its placeholder to "...or work".
         _filter = new TextBox { PlaceholderText = L("Search history, notes or workspaces", "البحث في السجل والملاحظات ومساحات العمل"),
-            MaxLength = 240, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
+            MaxLength = 240, MinWidth = 300, Width = 300, HorizontalAlignment = HorizontalAlignment.Right };
         AutomationProperties.SetName(_filter, _filter.PlaceholderText);
         _view = new ComboBox { ItemsSource = new[] { L("All", "الكل"), L("Pinned", "المثبتة"), L("Workspaces", "مساحات العمل") },
             SelectedIndex = 0, MinWidth = 96 };
@@ -44,9 +43,9 @@ public sealed partial class StudioCapture
         _filter.TextChanged += (_, _) => ApplyHistoryFilter();
         _view.SelectionChanged += (_, _) => ApplyHistoryFilter();
         _organize.Click += EditPreferences;
-        Grid.SetColumn(_view, 1);
-        Grid.SetColumn(_organize, 2);
-        tools.Children.Add(_filter);
+        Grid.SetColumn(_view, 0);
+        Grid.SetColumn(_organize, 1);
+        HistorySearch.Children.Add(_filter);
         tools.Children.Add(_view);
         tools.Children.Add(_organize);
         _tools = tools;
@@ -84,6 +83,10 @@ public sealed partial class StudioCapture
         if (_tools is null || _organize is null) return;
         ShowScheduleControls();
         _tools.Visibility = MayReviewDesktopReport ? Visibility.Visible : Visibility.Collapsed;
+        // The quick panel owns the history card's right corner on the dashboard, so the search
+        // box stands down there rather than overlapping it.
+        HistorySearch.Visibility = MayReviewDesktopReport && QuickPanel.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
         if (_drill is not null) _drill.IsEnabled = History.SelectedItem is CaptureHistoryRow { CanRestore: true };
         _organize.IsEnabled = _preferences is not null && !_editing;
         _organize.Content = RowKey(History.SelectedItem as CaptureHistoryRow) is null
