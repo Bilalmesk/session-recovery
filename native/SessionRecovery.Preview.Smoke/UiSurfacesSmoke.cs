@@ -73,8 +73,28 @@ internal static class UiSurfacesSmoke
                 }
             }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException) { }
-            if (CaptureScreen(rect, path)) { captured++; Console.WriteLine($"CAPTURED {name} (window plus the open menu)"); }
-            else { skipped++; Console.WriteLine($"SKIPPED {name}: the region could not be printed."); }
+            GetWindowRect(window, out Rect outer);
+            int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+            Console.WriteLine($"REGION {name} window=({outer.Left},{outer.Top},{outer.Right},{outer.Bottom}) " +
+                $"printed=({rect.Left},{rect.Top},{rect.Right},{rect.Bottom}) size={width}x{height}");
+            if (!CaptureScreen(rect, path))
+            {
+                skipped++;
+                Console.WriteLine($"SKIPPED {name}: the region could not be printed.");
+                return;
+            }
+            captured++;
+            // The picture is the region we asked for or the run says so: a frame that moves with DPI or
+            // a border change must fail here rather than quietly print a sliver of something else.
+            using (var written = File.OpenRead(path))
+            {
+                var header = new byte[24];
+                if (written.Read(header, 0, 24) != 24 ||
+                    (header[16] << 24 | header[17] << 16 | header[18] << 8 | header[19]) != width ||
+                    (header[20] << 24 | header[21] << 16 | header[22] << 8 | header[23]) != height)
+                    throw new InvalidOperationException($"{name}: the picture is not the {width}x{height} region that was asked for.");
+            }
+            Console.WriteLine($"CAPTURED {name} (window plus the open menu, {width}x{height})");
         }
 
         // English pass. The Studio is the window a person sees: home, then the Studio
