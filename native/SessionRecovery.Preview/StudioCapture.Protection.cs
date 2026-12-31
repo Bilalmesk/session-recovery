@@ -9,7 +9,7 @@ namespace SessionRecovery.Preview;
 public sealed partial class StudioCapture
 {
     private DesktopTray? _tray;
-    private Button? _protection, _hide, _undo;
+    private Button? _hide, _undo;
     private WrapRow? _utilities;
     private static readonly int[] Intervals = [1,3,5,10,15,30,60,120,240];
     private static NumberBox CountField(string title,int current,int maximum)=>new()
@@ -92,9 +92,6 @@ public sealed partial class StudioCapture
         _tray?.SetShortcut(policy?.CaptureHotkey==true);
         if (_hide != null) _hide.Visibility = _tray?.Active == true ? Visibility.Visible : Visibility.Collapsed;
         if (_undo != null) _undo.Visibility = _preferences?.UndoKey is not null ? Visibility.Visible : Visibility.Collapsed;
-        if (_protection != null)
-            _protection.Content = policy?.Enabled != true ? L("Automatic protection", "الحماية") :
-                policy.Paused(DateTimeOffset.UtcNow) ? L("Paused", "متوقف") : L("Protection on", "الحماية مفعلة");
     }
 
     private void StartProtection()
