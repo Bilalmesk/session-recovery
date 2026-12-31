@@ -288,8 +288,9 @@ public sealed partial class StudioCapture
                 panel.Children.Add(option);
                 return option;
             }
-            panel.Children.Add(ReportText(L($"Verified: {health.Readable} · Unavailable: {health.Unavailable} · Archived: {health.Archived} · Pinned: {health.Pins}",
-                $"تم التحقق: {health.Readable} · غير متاح: {health.Unavailable} · الأرشيف: {health.Archived} · مثبت: {health.Pins}")));
+            var healthLine = ReportText(L($"Verified: {health.Readable} · Unavailable: {health.Unavailable} · Archived: {health.Archived} · Pinned: {health.Pins}",
+                $"تم التحقق: {health.Readable} · غير متاح: {health.Unavailable} · الأرشيف: {health.Archived} · مثبت: {health.Pins}"));
+            panel.Children.Add(healthLine);
             panel.Children.Add(ReportText(health.CanRecord ? L("Recorder checks ready", "التسجيل متاح") :
                 L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
             var startup = Option("ProtectionStartup", L("Start at sign-in. With separate protection enabled, start in the background.", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
@@ -331,7 +332,8 @@ public sealed partial class StudioCapture
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include editor files, developer projects and Terminal folders", "تضمين مراجع الملفات والمشاريع والطرفية"), policy.Documents);
-            var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
+            var browser = ProtectionChoice("", "None", "Smart", "Captured", "Native");
+            AutomationProperties.SetName(browser, L("Browser sessions", "جلسات المتصفح"));
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
             var connector=new StackPanel {Spacing=6};
@@ -390,7 +392,8 @@ public sealed partial class StudioCapture
             backupActions.Children.Add(clear);
             panel.Children.Add(backupActions);
 
-            Before(active, Group(L("Automatic protection", "الحماية التلقائية"),
+            Before(healthLine, Group(L("Snapshot health", "سلامة اللقطات")));
+            Before(active, Group(L("How protection runs", "كيف تعمل الحماية"),
                 "Choose how to run protection. The separate process works while signed in. Enable Start at sign-in to resume after restart. Leave both recovery options off for no prompts."));
             Before(browser, Group(L("Browser sessions", "جلسات المتصفح"),
                 L("Automatic protection reads regular tabs in Smart and Captured modes. Without a connector, visible browser tabs may switch briefly. Studio tries to return to your original tab. Keep the window unminimized. Hidden schemes default to HTTPS. Choose None to skip browsers. Smart and Captured read supported regular browser session files for running browsers; queries and fragments are removed, and saved file and tab lists can be stale.",
