@@ -55,7 +55,11 @@ internal static class UiSurfacesSmoke
         }
 
         // Arabic pass: the language is a preference read at launch, so the app is started
-        // again rather than restarted from inside itself.
+        // again rather than restarted from inside itself. The language is put back in a
+        // finally, because every later step in this job looks for English labels and a
+        // fixture that leaves the machine in Arabic breaks them.
+        try
+        {
         SetLanguage(2);
         using (var app = Launch(executable, directory))
         {
@@ -68,7 +72,11 @@ internal static class UiSurfacesSmoke
                 Step(app, "OpenPreview", "10-review-ar", Shot, ref skipped, after: "ReviewBack");
             }
         }
-        SetLanguage(0);
+        }
+        finally
+        {
+            SetLanguage(0);
+        }
         Console.WriteLine($"Surfaces: {captured} captured, {skipped} skipped.");
         if (captured == 0) throw new InvalidOperationException("No surface could be captured.");
     }
