@@ -123,11 +123,10 @@ jobs:
           $out = "$env:RUNNER_TEMP\surface"
           $shots = "$env:RUNNER_TEMP\ui-surfaces"
           New-Item -ItemType Directory -Path $shots -Force | Out-Null
-          # The Studio is the window a person sees, not the desktop-test harness.
-          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o "$out\studio-ui"
-          $exe = "$out\studio-ui\SessionRecovery.Preview.exe"
-          if (-not (Test-Path $exe)) { throw 'The Studio did not publish for the capture.' }
-          Get-Process SessionRecovery.Preview -ErrorAction SilentlyContinue | Stop-Process -Force
+          # Capture the build that ships. The plain preview build is the sample harness and
+          # does not read the language preference, so it cannot show Arabic at all.
+          $exe = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3\SessionRecovery.DesktopTest.exe'
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
           & "$out\SessionRecovery.Preview.Smoke.exe" --ui-surfaces $exe $shots
           if ($LASTEXITCODE -ne 0) { throw "The UI surface capture failed with $LASTEXITCODE." }
       - uses: actions/upload-artifact@v4

@@ -103,7 +103,7 @@
                 <Grid Grid.Row="3" x:Name="TimelineWorkspace" ColumnDefinitions="*,0" RowDefinitions="*,Auto"
                       SizeChanged="WorkspaceSizeChanged">
                     <!-- Stock ListView owns focus, selection and vertical virtualization; this star row stays bounded. -->
-                    <Border Background="{ThemeResource StudioCard}" MinHeight="150"
+                    <Border Background="{ThemeResource StudioCard}"
                             BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" CornerRadius="12">
                         <Grid>
                             <ListView x:Name="Sessions" SelectionMode="Single"
@@ -149,7 +149,7 @@
                     <!-- Capped so the timeline, which is the page's purpose, keeps the space at
                          the smallest window that has to work (768x519). -->
                     <Border Grid.Row="1" Background="{ThemeResource StudioCard}" x:Name="Footer"
-                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" MaxHeight="132"
+                            BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" MaxHeight="110"
                             CornerRadius="14" Padding="14,12" Margin="0,8,0,0" Visibility="Collapsed">
                         <!-- The action stays visible: the scrolling content above it is what gets
                              clipped when the window is small, never the way forward. -->
@@ -201,7 +201,8 @@
                                AutomationProperties.HeadingLevel="Level1" />
                 </Grid>
                 <Border Grid.Row="1" Padding="14,11" CornerRadius="14" Background="{ThemeResource StudioSpotlight}"
-                        BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1">
+                        BorderBrush="{ThemeResource StudioStroke}" BorderThickness="1" MaxHeight="140">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="4">
                         <TextBlock x:Name="ReviewStep" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{ThemeResource StudioSpotlightSecondary}" />
@@ -216,6 +217,7 @@
                         <TextBlock x:Name="NoRestore" Style="{StaticResource StudioLabel}"
                                    Foreground="{ThemeResource StudioOnSpotlight}" AutomationProperties.AutomationId="NoRestore" />
                     </StackPanel>
+                    </ScrollViewer>
                 </Border>
                 <Grid Grid.Row="2" x:Name="PreviewOptionsPane" Visibility="Collapsed" ColumnDefinitions="*,*"
                       ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="2">
@@ -225,7 +227,7 @@
                     <CheckBox Grid.Row="1" Grid.Column="1" x:Name="IncludePositions" IsChecked="True" />
                 </Grid>
                 <Border Grid.Row="3" Background="{ThemeResource StudioCard}" BorderBrush="{ThemeResource StudioStroke}"
-                        BorderThickness="1" CornerRadius="12" MinHeight="140">
+                        BorderThickness="1" CornerRadius="12">
                     <ListView x:Name="ReviewItems" SelectionMode="Single" AutomationProperties.AutomationId="ReviewItems">
                         <ListView.ItemsPanel>
                             <ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate>

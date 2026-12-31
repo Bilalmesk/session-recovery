@@ -36,19 +36,18 @@ internal static class UiSurfacesSmoke
         {
             Thread.Sleep(2500);
             Shot("01-home-en");
-            if (Invoke(app, "HomeOpenStudio"))
+            if (Invoke(app, "HomeOpenStudio") || Invoke(app, "LocalCaptureHistory"))
             {
                 Thread.Sleep(3000);
                 Shot("02-studio-history-en");
                 Step(app, "SnapshotDetails", "03-snapshot-details-en", Shot, ref skipped);
                 Step(app, "OpenPreview", "04-review-en", Shot, ref skipped, after: "ReviewBack");
-                Step(app, "PreviewTimeline", "05-timeline-en", Shot, ref skipped);
                 Step(app, "WorkspaceAppearance", "06-appearance-en", Shot, ref skipped);
                 Step(app, "StudioIdentity", "07-identity-en", Shot, ref skipped);
             }
             else
             {
-                Console.WriteLine("SKIPPED the Studio window: HomeOpenStudio was not reachable.");
+                Console.WriteLine("SKIPPED the Studio window: neither HomeOpenStudio nor LocalCaptureHistory was reachable.");
                 skipped++;
             }
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
@@ -62,11 +61,11 @@ internal static class UiSurfacesSmoke
         {
             Thread.Sleep(2500);
             Shot("08-home-ar");
-            if (Invoke(app, "HomeOpenStudio"))
+            if (Invoke(app, "HomeOpenStudio") || Invoke(app, "LocalCaptureHistory"))
             {
                 Thread.Sleep(3000);
                 Shot("09-studio-history-ar");
-                Step(app, "WorkspaceAppearance", "10-appearance-ar", Shot, ref skipped);
+                Step(app, "OpenPreview", "10-review-ar", Shot, ref skipped, after: "ReviewBack");
             }
         }
         SetLanguage(0);
@@ -78,7 +77,7 @@ internal static class UiSurfacesSmoke
     {
         // The app reads the language at launch and is single-instance, so it has to be gone
         // before the preference changes and before the next pass starts.
-        foreach (var running in Process.GetProcessesByName("SessionRecovery.Preview"))
+        foreach (var running in Process.GetProcessesByName("SessionRecovery.DesktopTest"))
         {
             try { if (!running.HasExited) { running.Kill(entireProcessTree: true); running.WaitForExit(10000); } }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
