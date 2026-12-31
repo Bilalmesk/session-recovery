@@ -255,10 +255,8 @@ internal static class SurfaceFixtureSmoke
                 ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             }
 
-            void Choose(string header, string value)
+            void ChooseIn(AutomationElement combo, string value)
             {
-                Wait("combo " + header, () => FindNamed(header, ControlType.ComboBox) is not null);
-                var combo = FindNamed(header, ControlType.ComboBox)!;
                 var expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
                 if (expand.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) expand.Expand();
                 AutomationElement[] Items()
@@ -271,17 +269,31 @@ internal static class SurfaceFixtureSmoke
                             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
                           .Cast<AutomationElement>().ToArray();
                 }
-                Wait("options for " + header, () => Items().Any(item => item.Current.Name == value));
+                Wait("options for the combo", () => Items().Any(item => item.Current.Name == value));
                 var target = Items().First(item => item.Current.Name == value);
                 ((SelectionItemPattern)target.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
                 if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expand.Collapse();
             }
+            void Choose(string header, string value)
+            {
+                Wait("combo " + header, () => FindNamed(header, ControlType.ComboBox) is not null);
+                ChooseIn(FindNamed(header, ControlType.ComboBox)!, value);
+            }
+            void ChooseById(string id, string value)
+            {
+                Wait("combo " + id, () => Find(id) is not null);
+                ChooseIn(Find(id)!, value);
+            }
 
             Wait("Studio utilities", () => Find("DesktopNavSettings") is { Current.IsEnabled: true });
             Invoke("DesktopNavSettings");
-            Wait("settings dialog", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
+            // Settings has tabs now, and the theme lives on Appearance, so the fixture opens that tab
+            // the way a person does rather than expecting every control to be on one page.
+            Wait("settings tabs", () => Find("SettingsTabAppearance") is { Current.IsEnabled: true });
+            Invoke("SettingsTabAppearance");
+            Wait("appearance tab", () => FindNamed("Colour palette", ControlType.ComboBox) is not null);
             Choose("Colour palette", "Default");
-            Choose("Capture appearance", wanted);
+            ChooseById("SettingsTheme", wanted);
             Wait("dialog save", () => FindNamed("Save", ControlType.Button) is { Current.IsEnabled: true });
             var save = FindNamed("Save", ControlType.Button)!;
             ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
