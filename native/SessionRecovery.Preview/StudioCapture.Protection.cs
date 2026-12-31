@@ -291,8 +291,9 @@ public sealed partial class StudioCapture
             var healthLine = ReportText(L($"Verified: {health.Readable} · Unavailable: {health.Unavailable} · Archived: {health.Archived} · Pinned: {health.Pins}",
                 $"تم التحقق: {health.Readable} · غير متاح: {health.Unavailable} · الأرشيف: {health.Archived} · مثبت: {health.Pins}"));
             panel.Children.Add(healthLine);
-            panel.Children.Add(ReportText(health.CanRecord ? L("Recorder checks ready", "التسجيل متاح") :
-                L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]")));
+            var recorderLine = ReportText(health.CanRecord ? L("Recorder checks ready", "التسجيل متاح") :
+                L("Check space, power and history capacity [B02]", "تحقق من المساحة والطاقة والسجل [B02]"));
+            panel.Children.Add(recorderLine);
             var startup = Option("ProtectionStartup", L("Start at sign-in. With separate protection enabled, start in the background.", "افتح الاستوديو عند تسجيل الدخول"), DesktopTray.AtSignIn());
             var offer = Option("ProtectionOffer", L("Select the latest readable capture on opening", "حدد أحدث لقطة قابلة للقراءة"), policy.OfferLatest);
             var crash = Option("ProtectionCrash",L("Offer recovery after an unexpected restart or interrupted protection", "مراجعة بعد إعادة التشغيل غير المتوقعة"),policy.CrashPrompt);
@@ -335,7 +336,8 @@ public sealed partial class StudioCapture
             var browser = ProtectionChoice("", "None", "Smart", "Captured", "Native");
             AutomationProperties.SetName(browser, L("Browser sessions", "جلسات المتصفح"));
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
-            panel.Children.Insert(2,browser);
+            // Right after the health lines it belongs to, not between them and the recorder check.
+            panel.Children.Insert(panel.Children.IndexOf(recorderLine)+1,browser);
             var connector=new StackPanel {Spacing=6};
             connector.Children.Add(Group("Live tabs", "Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
             var code=new TextBox {PlaceholderText="Extension ID",MaxLength=32};
