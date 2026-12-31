@@ -1,0 +1,225 @@
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using SessionRecovery.Core;
+
+// Shoots the app's real windows for a design review: each surface is reached the way a
+// person reaches it, through the app's own automation ids, and the window is printed as it
+// renders. A surface it cannot reach is named and skipped rather than quietly missing, and
+// the run still produces the pictures it did get.
+internal static class UiSurfacesSmoke
+{
+    private static string output = "";
+
+    internal static void Verify(string executable, string directory, string folder)
+    {
+        output = folder;
+        Directory.CreateDirectory(output);
+        int captured = 0;
+        int skipped = 0;
+        void Shot(string name)
+        {
+            string path = Path.Combine(output, name + ".png");
+            if (Capture(executable, path)) { captured++; Console.WriteLine($"CAPTURED {name}"); }
+            else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
+        }
+
+        // English pass. The Studio is the window a person sees: home, then the Studio
+        // window with its history, review, restore confirmation, appearance and identity.
+        SetLanguage(0);
+        using (var app = Launch(executable, directory))
+        {
+            Thread.Sleep(2500);
+            Shot("01-home-en");
+            if (Invoke(app, "HomeOpenStudio"))
+            {
+                Thread.Sleep(3000);
+                Shot("02-studio-history-en");
+                Step(app, "SnapshotDetails", "03-snapshot-details-en", Shot, ref skipped);
+                Step(app, "OpenPreview", "04-review-en", Shot, ref skipped, after: "ReviewBack");
+                Step(app, "PreviewTimeline", "05-timeline-en", Shot, ref skipped);
+                Step(app, "WorkspaceAppearance", "06-appearance-en", Shot, ref skipped);
+                Step(app, "StudioIdentity", "07-identity-en", Shot, ref skipped);
+            }
+            else
+            {
+                Console.WriteLine("SKIPPED the Studio window: HomeOpenStudio was not reachable.");
+                skipped++;
+            }
+            Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
+            skipped++;
+        }
+
+        // Arabic pass: the language is a preference read at launch, so the app is started
+        // again rather than restarted from inside itself.
+        SetLanguage(2);
+        using (var app = Launch(executable, directory))
+        {
+            Thread.Sleep(2500);
+            Shot("08-home-ar");
+            if (Invoke(app, "HomeOpenStudio"))
+            {
+                Thread.Sleep(3000);
+                Shot("09-studio-history-ar");
+                Step(app, "WorkspaceAppearance", "10-appearance-ar", Shot, ref skipped);
+            }
+        }
+        SetLanguage(0);
+        Console.WriteLine($"Surfaces: {captured} captured, {skipped} skipped.");
+        if (captured == 0) throw new InvalidOperationException("No surface could be captured.");
+    }
+
+    private static void SetLanguage(int language)
+    {
+        var store = DesktopPreferenceStore.ForCurrentUser();
+        var prefs = store.Read();
+        store.Write(prefs.Edit(prefs.Theme, null, null) with { Language = language });
+    }
+
+    private static void Step(Process app, string id, string name, Action<string> shot, ref int skipped, string? after = null)
+    {
+        if (!Invoke(app, id))
+        {
+            Console.WriteLine($"SKIPPED {name}: this build has no reachable '{id}'.");
+            skipped++;
+            return;
+        }
+        Thread.Sleep(1500);
+        shot(name);
+        if (after is not null) Invoke(app, after);
+        Thread.Sleep(600);
+    }
+
+    private static bool Invoke(Process app, string id)
+    {
+        nint window = Window(app);
+        if (window == 0) return false;
+        try
+        {
+            var root = AutomationElement.FromHandle(window);
+            var element = root.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            if (element is null) return false;
+            if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object pattern))
+            {
+                ((InvokePattern)pattern).Invoke();
+                return true;
+            }
+            if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object select))
+            {
+                ((SelectionItemPattern)select).Select();
+                return true;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+        { return false; }
+    }
+
+    private static Process Launch(string executable, string directory)
+    {
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
+        var app = Process.Start(start) ?? throw new InvalidOperationException("The app did not start.");
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(45))
+        {
+            app.Refresh();
+            if (app.HasExited) throw new InvalidOperationException("The app exited before it showed a window.");
+            if (app.MainWindowHandle != 0) return app;
+            Thread.Sleep(200);
+        }
+        throw new InvalidOperationException("The app did not show a window.");
+    }
+
+    // The largest visible window the app owns: the Studio opens a second window over the
+    // home window, and printing the smaller one would show the wrong surface.
+    private static nint Window(Process app)
+    {
+        app.Refresh();
+        nint best = 0;
+        long area = 0;
+        EnumWindows((window, _) =>
+        {
+            if (GetWindowThreadProcessId(window, out uint owner) == 0 || owner != (uint)app.Id ||
+                !IsWindowVisible(window) || !GetWindowRect(window, out Rect rect)) return true;
+            long size = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+            if (size > area) { area = size; best = window; }
+            return true;
+        }, 0);
+        return best;
+    }
+
+    private static bool Capture(string executable, string path)
+    {
+        // Print the app's own top-level window rather than the screen: the runner's desktop
+        // carries unrelated windows, and a picture with another app's console over it is not
+        // evidence about this one.
+        using var app = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable))
+            .FirstOrDefault(process => process.Id != 0)
+            ?? throw new InvalidOperationException("No window to print.");
+        nint window = Window(app);
+        if (window == 0 || !GetWindowRect(window, out Rect rect)) return false;
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) return false;
+        nint screen = GetDC(0);
+        nint memory = CreateCompatibleDC(screen);
+        nint bitmap = CreateCompatibleBitmap(screen, width, height);
+        nint previous = SelectObject(memory, bitmap);
+        try
+        {
+            // PW_RENDERFULLCONTENT: without it a composited window prints empty.
+            if (!PrintWindow(window, memory, 2)) return false;
+            var pixels = new byte[width * height * 4];
+            var info = new BitmapInfo
+            {
+                size = Marshal.SizeOf<BitmapInfo>(), width = width, height = -height, planes = 1, bits = 32
+            };
+            if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref info, 0) == 0) return false;
+            var source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+            return true;
+        }
+        finally
+        {
+            SelectObject(memory, previous);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(0, screen);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapInfo
+    {
+        public int size, width, height;
+        public short planes, bits;
+        public int compression, sizeImage, xPels, yPels, used, important;
+    }
+
+    private delegate bool WindowCallback(nint window, nint parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint parameter);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int width, int height);
+    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint handle);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern int GetDIBits(nint dc, nint bitmap, uint start, uint lines,
+        byte[] bits, ref BitmapInfo info, uint usage);
+}

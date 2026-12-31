@@ -73,6 +73,13 @@ if (args is ["--window-identity-host", "dirty" or "clean" or "title" or "blocked
     WindowIdentityFixtureSmoke.Host(args[1]);
     return;
 }
+// Prints the app's real windows for a design review, in English and in Arabic.
+if (args is ["--ui-surfaces", var uiExecutable, var uiOutput] && Path.IsPathFullyQualified(uiExecutable) &&
+    Path.IsPathFullyQualified(uiOutput))
+{
+    UiSurfacesSmoke.Verify(uiExecutable, Path.GetDirectoryName(uiExecutable)!, uiOutput);
+    return;
+}
 // Hosts the window the checkpoint-signal fixture churns.
 if (args is ["--checkpoint-signal-host"])
 {

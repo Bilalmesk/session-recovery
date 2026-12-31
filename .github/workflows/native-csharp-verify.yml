@@ -115,6 +115,28 @@ jobs:
           & "$out\SessionRecovery.Preview.Smoke.exe" --window-identity
           if ($LASTEXITCODE -ne 0) { throw "The window identity fixture failed with $LASTEXITCODE." }
 
+      # Real renders of every reachable surface, English and Arabic, for a design review.
+      - name: Print the app's windows for a design review
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP\surface"
+          $shots = "$env:RUNNER_TEMP\ui-surfaces"
+          New-Item -ItemType Directory -Path $shots -Force | Out-Null
+          # The Studio is the window a person sees, not the desktop-test harness.
+          dotnet publish native/SessionRecovery.Preview -c Release -r win-x64 --self-contained true -o "$out\studio-ui"
+          $exe = "$out\studio-ui\SessionRecovery.Preview.exe"
+          if (-not (Test-Path $exe)) { throw 'The Studio did not publish for the capture.' }
+          Get-Process SessionRecovery.Preview -ErrorAction SilentlyContinue | Stop-Process -Force
+          & "$out\SessionRecovery.Preview.Smoke.exe" --ui-surfaces $exe $shots
+          if ($LASTEXITCODE -ne 0) { throw "The UI surface capture failed with $LASTEXITCODE." }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-surfaces
+          path: ${{ runner.temp }}/ui-surfaces/*.png
+          if-no-files-found: warn
+
       - name: Pictures under four system and app theme combinations
         if: always()
         shell: pwsh
