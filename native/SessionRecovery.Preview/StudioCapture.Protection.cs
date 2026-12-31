@@ -248,16 +248,37 @@ public sealed partial class StudioCapture
             var health = await Task.Run(() => LocalCaptureStore.OpenProfile(_profile).Health(_windowToken), _windowToken);
             if (!MayReviewDesktopReport) return;
             var panel = new StackPanel { Spacing = 8 };
-            // A settings page is not a manual: the long explanations live behind a small button
-            // next to the choice they explain, instead of sitting in the body between choices.
-            Button Help(string text)
+            // A settings page is not a manual. Each group of choices gets a heading, and the
+            // explanation for that group sits behind one small info button attached to that
+            // heading, so no two identical disclosures stand next to each other.
+            Button Info(string text)
             {
-                var help = new Button { Content = L("How this works", "كيف يعمل هذا"), FontSize = 12 };
-                help.Flyout = new Flyout
+                var info = new Button
+                {
+                    Content = new FontIcon { Glyph = "\uE946", FontSize = 12 },
+                    Padding = new Thickness(6, 2, 6, 2),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                AutomationProperties.SetName(info, L("What this does", "ما معنى هذه الإعدادات"));
+                info.Flyout = new Flyout
                 {
                     Content = new ScrollViewer { Content = ReportText(text), MaxHeight = 320, Width = 420 }
                 };
-                return help;
+                return info;
+            }
+            StackPanel Group(string title, string? help = null)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 12, 0, 0) };
+                var heading = new TextBlock { Text = title, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                row.Children.Add(heading);
+                if (help is not null) row.Children.Add(Info(help));
+                return row;
+            }
+            // Puts a heading directly above the control it introduces, whatever else is in the panel.
+            void Before(UIElement anchor, UIElement item)
+            {
+                int index = panel.Children.IndexOf(anchor);
+                panel.Children.Insert(index < 0 ? panel.Children.Count : index, item);
             }
             CheckBox Option(string id, string title, bool value)
             {
@@ -285,7 +306,6 @@ public sealed partial class StudioCapture
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
-            panel.Children.Insert(1,Help("Choose how to run protection. The separate process works while signed in. Enable Start at sign-in to resume after restart. Leave both recovery options off for no prompts."));
             var idle=Option("PauseIdle","Pause automatic capture when idle",policy.PauseIdle);
             var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
             var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
@@ -314,9 +334,8 @@ public sealed partial class StudioCapture
             var browser = ProtectionChoice(L("Browser sessions", "جلسات المتصفح"), "None", "Smart", "Captured", "Native");
             browser.SelectedIndex = ReferenceEquals(sender,BrowserControl) && policy.Browser==0 ? 1 : policy.Browser;
             panel.Children.Insert(2,browser);
-            panel.Children.Insert(3,Help("Automatic protection reads regular tabs in Smart and Captured modes. Without a connector, visible browser tabs may switch briefly. Studio tries to return to your original tab. Keep the window unminimized. Hidden schemes default to HTTPS. Choose None to skip browsers."));
             var connector=new StackPanel {Spacing=6};
-            connector.Children.Add(Help("Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
+            connector.Children.Add(Group("Live tabs", "Live tabs · optional local connector for Brave, Chrome and Edge. Load the supplied extension folder in the browser, paste its 32-letter ID here, then pair and click the extension icon. Pairing takes effect immediately. Only pair your own copy."));
             var code=new TextBox {PlaceholderText="Extension ID",MaxLength=32};
             AutomationProperties.SetName(code,"Extension ID");
             connector.Children.Add(code);
@@ -344,15 +363,11 @@ public sealed partial class StudioCapture
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
                 Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
             panel.Children.Add(blocked);
-            panel.Children.Add(Help(L("Smart and Captured read supported regular browser session files for running browsers. Queries and fragments are removed. Native delegates to the browser and cannot use site rules. Saved file and tab lists can be stale.",
-                "تُقرأ الجلسات العادية للمتصفحات قيد التشغيل. قد تكون بيانات الملفات والصفحات قديمة.")));
             var safety = Option("ProtectionUndo", L("Save all eligible apps and folders before restore for undo", "احفظ التطبيقات والمجلدات قبل الاستعادة للتراجع"), policy.BeforeRestore);
             var guard = Option("HibernateGuard", L("Save and pin a checkpoint before hibernating", "حفظ نقطة قبل الإسبات وتثبيتها"),policy.HibernateGuard);
             var archive = Option("ProtectionArchive", L("Archive older automatic captures in hourly and daily tiers", "أرشفة اللقطات القديمة حسب الساعة واليوم"), policy.Archive);
             var keep=CountField(L("Recent captures to keep (1–1000)","عدد اللقطات الحديثة"),policy.Keep,1000);
             panel.Children.Add(keep);
-            panel.Children.Add(Help(L("Exclusions apply. Quit in the tray stops the current session. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
-                "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
             var backup=new TextBox { Header="Automatic backup folder", IsReadOnly=true, Text=policy.BackupFolder,
                 PlaceholderText="Off" };
             panel.Children.Add(backup);
@@ -374,7 +389,18 @@ public sealed partial class StudioCapture
             backupActions.Children.Add(choose);
             backupActions.Children.Add(clear);
             panel.Children.Add(backupActions);
-            panel.Children.Add(Help("After Save, new captures are copied there for this Windows account. Use a private folder outside cloud sync. Copies remain until you remove them. Import a .srse file from Recovery Kit."));
+
+            Before(active, Group(L("Automatic protection", "الحماية التلقائية"),
+                "Choose how to run protection. The separate process works while signed in. Enable Start at sign-in to resume after restart. Leave both recovery options off for no prompts."));
+            Before(browser, Group(L("Browser sessions", "جلسات المتصفح"),
+                L("Automatic protection reads regular tabs in Smart and Captured modes. Without a connector, visible browser tabs may switch briefly. Studio tries to return to your original tab. Keep the window unminimized. Hidden schemes default to HTTPS. Choose None to skip browsers. Smart and Captured read supported regular browser session files for running browsers; queries and fragments are removed, and saved file and tab lists can be stale.",
+                  "تقرأ الحماية التلقائية علامات التبويب العادية في الوضعين الذكي والمُلتقط. تُقرأ الجلسات العادية للمتصفحات قيد التشغيل، وقد تكون بيانات الملفات والصفحات قديمة.")));
+            Before(safety, Group(L("Restoring and undo", "الاستعادة والتراجع"),
+                L("Exclusions apply. Quit in the tray stops the current session. Pause affects automatic protection only. Undo reopens reviewed items and never closes windows.",
+                  "تُطبّق الاستثناءات. الإغلاق ينهي الاستوديو. التراجع يفتح العناصر المراجعة فقط ولا يغلق النوافذ.")));
+            Before(backup, Group(L("Storage and backup", "التخزين والنسخ الاحتياطي"),
+                L("After Save, new captures are copied there for this Windows account. Use a private folder outside cloud sync. Copies remain until you remove them. Import a .srse file from Recovery Kit.",
+                  "بعد الحفظ تُنسخ اللقطات الجديدة إلى هناك. استخدم مجلدًا خاصًا خارج المزامنة السحابية.")));
             var tuning=new TuningPanel(policy.Tuning??new DesktopTuning());
             panel.Children.Add(tuning.View);
             var dialog = new ContentDialog { XamlRoot = root, Title = L("Protection and recovery", "الحماية والاستعادة"),
