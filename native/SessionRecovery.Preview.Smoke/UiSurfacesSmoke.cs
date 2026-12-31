@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Media;
@@ -15,6 +16,7 @@ using SessionRecovery.Core;
 internal static class UiSurfacesSmoke
 {
     private static string output = "";
+    private static string previous = "";
 
     internal static void Verify(string executable, string directory, string folder)
     {
@@ -25,7 +27,17 @@ internal static class UiSurfacesSmoke
         void Shot(string name)
         {
             string path = Path.Combine(output, name + ".png");
-            if (Capture(executable, path)) { captured++; Console.WriteLine($"CAPTURED {name}"); }
+            if (Capture(executable, path))
+            {
+                captured++;
+                // A picture that repeats the one before it is not a second surface, whatever the
+                // step was called, so the run says so instead of counting it as a capture.
+                string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+                Console.WriteLine(hash == previous
+                    ? $"CAPTURED {name} (identical to the previous picture)"
+                    : $"CAPTURED {name}");
+                previous = hash;
+            }
             else { skipped++; Console.WriteLine($"SKIPPED {name}: the window could not be printed."); }
         }
 
@@ -36,21 +48,16 @@ internal static class UiSurfacesSmoke
         {
             Thread.Sleep(2500);
             SeedOneCapture(app);
-            Shot("01-home-en");
-            if (Invoke(app, "HomeOpenStudio") || Invoke(app, "LocalCaptureHistory"))
-            {
-                Thread.Sleep(3000);
-                Shot("02-studio-history-en");
-                Step(app, "SnapshotDetails", "03-snapshot-details-en", Shot, ref skipped);
-                Step(app, "OpenPreview", "04-review-en", Shot, ref skipped, after: "ReviewBack");
-                Step(app, "WorkspaceAppearance", "06-appearance-en", Shot, ref skipped);
-                Step(app, "StudioIdentity", "07-identity-en", Shot, ref skipped);
-            }
-            else
-            {
-                Console.WriteLine("SKIPPED the Studio window: neither HomeOpenStudio nor LocalCaptureHistory was reachable.");
-                skipped++;
-            }
+            Shot("01-overview-en");
+            // Each surface is reached the way a person reaches it: by selecting its rail
+            // destination. A found-but-unclickable element only ever proved the home page.
+            Rail(app, "Snapshots", "02-snapshots-en", Shot, ref skipped);
+            Rail(app, "Protection", "03-protection-en", Shot, ref skipped);
+            Rail(app, "Restore", "04-restore-en", Shot, ref skipped);
+            Rail(app, "Kit", "05-recovery-kit-en", Shot, ref skipped);
+            Rail(app, "Diagnostics", "06-diagnostics-en", Shot, ref skipped);
+            Rail(app, "Settings", "07-settings-en", Shot, ref skipped);
+            Rail(app, "About", "08-about-en", Shot, ref skipped);
             Console.WriteLine("SKIPPED tray: a notification-area menu is a shell popup this runner does not drive, so a picture of it would be a guess.");
             skipped++;
         }
@@ -65,13 +72,14 @@ internal static class UiSurfacesSmoke
         using (var app = Launch(executable, directory))
         {
             Thread.Sleep(2500);
-            Shot("08-home-ar");
-            if (Invoke(app, "HomeOpenStudio") || Invoke(app, "LocalCaptureHistory"))
-            {
-                Thread.Sleep(3000);
-                Shot("09-studio-history-ar");
-                Step(app, "OpenPreview", "10-review-ar", Shot, ref skipped, after: "ReviewBack");
-            }
+            Shot("11-overview-ar");
+            Rail(app, "Snapshots", "12-snapshots-ar", Shot, ref skipped);
+            Rail(app, "Protection", "13-protection-ar", Shot, ref skipped);
+            Rail(app, "Restore", "14-restore-ar", Shot, ref skipped);
+            Rail(app, "Kit", "15-recovery-kit-ar", Shot, ref skipped);
+            Rail(app, "Diagnostics", "16-diagnostics-ar", Shot, ref skipped);
+            Rail(app, "Settings", "17-settings-ar", Shot, ref skipped);
+            Rail(app, "About", "18-about-ar", Shot, ref skipped);
         }
         }
         finally
@@ -98,22 +106,18 @@ internal static class UiSurfacesSmoke
         Console.WriteLine($"Language set to {language}; the store now reads {store.Read().Language}.");
     }
 
-    private static void Step(Process app, string id, string name, Action<string> shot, ref int skipped, string? after = null)
+    // Selects a rail destination and prints what it shows.
+    private static void Rail(Process app, string key, string name, Action<string> shot, ref int skipped)
     {
-        if (!Invoke(app, id))
+        if (!Invoke(app, "DesktopNav" + key))
         {
-            Console.WriteLine($"SKIPPED {name}: this build has no reachable '{id}'.");
+            Console.WriteLine($"SKIPPED {name}: no rail destination '{key}'.");
             skipped++;
             return;
         }
         Thread.Sleep(1500);
         shot(name);
-        if (after is not null) Invoke(app, after);
-        Thread.Sleep(600);
     }
-
-    // The surface a step reached, so its picture prints that window rather than the biggest one.
-    private static nint reached;
 
     private static bool Invoke(Process app, string id)
     {
