@@ -128,8 +128,8 @@ public sealed partial class StudioCapture
                 _filter.Text="";
                 _view.SelectedIndex=key=="Workspaces"?2:0;
                 ApplyHistoryFilter();
-                Status.Text=key=="Workspaces" ? "Choose Save desktop as workspace, select items, then give the capture a name." :
-                    "Select a snapshot to review or restore. Nothing opens until you confirm.";
+                Status.Text=key=="Workspaces" ? L("Choose Save desktop as workspace, select items, then give the capture a name.","اختر حفظ سطح المكتب كمساحة عمل، حدد العناصر، ثم سمِّ اللقطة.") :
+                    L("Select a snapshot to review or restore. Nothing opens until you confirm.","اختر لقطة للمراجعة أو الاستعادة. لا يُفتح شيء حتى تؤكد.");
                 UpdateDashboard();
                 break;
             case "Exclusions": EditPreferences("Exclusions",null!); break;
@@ -146,7 +146,7 @@ public sealed partial class StudioCapture
                     ApplyHistoryFilter();
                 }
                 if (History.SelectedItem is CaptureHistoryRow {CanRestore:true}) OpenRestoreClicked(this,null!);
-                else Status.Text="No readable snapshot yet. Choose Capture now, select items and save.";
+                else Status.Text=L("No readable snapshot yet. Choose Capture now, select items and save.","لا لقطة مقروءة بعد. اختر التقاط الآن، حدد العناصر واحفظ.");
                 break;
         }
         return true;
@@ -167,7 +167,7 @@ public sealed partial class StudioCapture
                 CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="About unavailable [D06]"; }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text=L("About unavailable [D06]","حول غير متاح [D06]"); }
         finally { _editing=false; }
     }
 
@@ -181,9 +181,9 @@ public sealed partial class StudioCapture
             RetryTabs.Click+=async (_,_)=>{
                 if(_phase!=Phase.Review || _draft is not { } draft || _service==null) return;
                 var selected=Choices.SelectedItems.OfType<CaptureChoiceRow>().Select(item=>item.Index).ToArray();
-                if(selected.Length==0) { Status.Text="Select a browser row before reading its tabs."; return; }
+                if(selected.Length==0) { Status.Text=L("Select a browser row before reading its tabs.","اختر صف متصفح قبل قراءة تبويباته."); return; }
                 RetryTabs.IsEnabled=SaveSelection.IsEnabled=Choices.IsEnabled=false;
-                Status.Text="Checking selected regular browser windows. Tabs may switch briefly…";
+                Status.Text=L("Checking selected regular browser windows. Tabs may switch briefly…","يجري فحص نوافذ المتصفح المحددة. قد تتبدل التبويبات لحظيًا…");
                 try
                 {
                     var next=await _service.RetryBrowserTabsAsync(draft,selected,_windowToken);
@@ -192,10 +192,10 @@ public sealed partial class StudioCapture
                     DisplayChoices(next);
                     Present(Phase.Review);
                     UpdateReviewStatus();
-                    if(!next.NeedsBrowserRetry) Status.Text="Browser tabs found. Check the counts and reselect the items you want to save.";
+                    if(!next.NeedsBrowserRetry) Status.Text=L("Browser tabs found. Check the counts and reselect the items you want to save.","وُجدت تبويبات المتصفح. راجع الأعداد وأعد تحديد العناصر التي تريد حفظها.");
                 }
                 catch(Exception ex) when(ex is not OutOfMemoryException)
-                { if(ReferenceEquals(draft,_draft)) Status.Text="Could not refresh tabs [B11]"; }
+                { if(ReferenceEquals(draft,_draft)) Status.Text=L("Could not refresh tabs [B11]","تعذّر تحديث التبويبات [B11]"); }
                 finally
                 {
                     RetryTabs.IsEnabled=true;
@@ -216,7 +216,7 @@ public sealed partial class StudioCapture
                     var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(LocalCaptureService.DesktopSnapshotsFolder());
                     if(MayReviewDesktopReport && !await Windows.System.Launcher.LaunchFolderAsync(folder)) throw new IOException();
                 }
-                catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="Snapshots folder unavailable [D07]"; }
+                catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text=L("Snapshots folder unavailable [D07]","مجلد اللقطات غير متاح [D07]"); }
             };
             DiagnosticAction.Click+=InsightsClicked;
             UndoAction.Click+=UndoClicked;

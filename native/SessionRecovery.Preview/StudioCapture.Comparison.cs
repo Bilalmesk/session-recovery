@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -68,7 +68,7 @@ public sealed partial class StudioCapture
                 XamlRoot=root,CloseButtonText=L("Close","إغلاق")};
             await ShowPageAsync(dialog);
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text="Comparison unavailable [D05]"; }
+        catch(Exception ex) when(ex is not OutOfMemoryException) { Status.Text=L("Comparison unavailable [D05]","المقارنة غير متاحة [D05]"); }
         finally { _editing=false; }
     }
 }

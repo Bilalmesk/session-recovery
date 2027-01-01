@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -255,7 +255,7 @@ public sealed partial class StudioCapture
                 !ReferenceEquals(_preferences, prefs) || (!global && key != RowKey(History.SelectedItem as CaptureHistoryRow))) return;
             if(sender is "NewWorkspace" && string.IsNullOrWhiteSpace(name.Text))
             {
-                Status.Text="Snapshot saved without a name. Use Snapshots → Edit capture to name it.";
+                Status.Text=L("Snapshot saved without a name. Use Snapshots → Edit capture to name it.","حُفظت اللقطة بلا اسم. استخدم اللقطات ← تعديل اللقطة لتسميتها.");
                 return;
             }
             var entry = new DesktopAnnotation(pin.IsChecked == true, name.Text.Trim(), note.Text.Trim());
@@ -270,7 +270,7 @@ public sealed partial class StudioCapture
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 if(domains.Length>0 && prefs.Protection.Browser==3)
                 {
-                    Status.Text="Switch Native browser recovery to Smart before adding site rules. No changes saved. [S04]";
+                    Status.Text=L("Switch Native browser recovery to Smart before adding site rules. No changes saved. [S04]","بدّل استعادة المتصفح الأصلية إلى الذكي قبل إضافة قواعد المواقع. لم يُحفظ شيء. [S04]");
                     return;
                 }
                 updated=updated with {Protection=prefs.Protection with {BlockedSites=domains}};

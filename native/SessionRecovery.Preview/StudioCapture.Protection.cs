@@ -197,7 +197,7 @@ public sealed partial class StudioCapture
                     History.SelectedItem = History.Items.Cast<CaptureHistoryRow>().FirstOrDefault(r => r.Id == chosen);
             }
             else if (result==CheckpointResult.Unchanged)
-                Status.Text="No eligible items were available for automatic capture.";
+                Status.Text=L("No eligible items were available for automatic capture.","لا عناصر مؤهلة للالتقاط التلقائي.");
             else if (result!=CheckpointResult.LeaseBusy)
                 Status.Text = result == CheckpointResult.CapacityReached ? L("History full [A03]", "السجل ممتلئ [A03]") :
                     L("Automatic checkpoint unavailable [B02]", "الحفظ التلقائي غير متاح [B02]");
@@ -431,9 +431,9 @@ public sealed partial class StudioCapture
                 DefaultButton = ContentDialogButton.Close, FlowDirection = this.FlowDirection };
             if (await ShowPageAsync(dialog) != ContentDialogResult.Primary || !MayReviewDesktopReport || _preferences != prefs) return;
             if(new[]{age.Value,keep.Value,custom.Value}.Any(v=>!double.IsFinite(v)||Math.Truncate(v)!=v))
-            { Status.Text="Enter whole numbers for recovery age, interval and retention [B18]. Settings unchanged."; return; }
+            { Status.Text=L("Enter whole numbers for recovery age, interval and retention [B18]. Settings unchanged.","أدخل أرقامًا صحيحة لعمر الاستعادة والفاصل والاحتفاظ [B18]. لم تتغير الإعدادات."); return; }
             var advanced=tuning.Read();
-            if(!advanced.IsValid()) { Status.Text="Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged."; return; }
+            if(!advanced.IsValid()) { Status.Text=L("Check launch order. Use a unique app.exe and optional delay from 0 to 15 seconds per line [B15]. Settings unchanged.","راجع ترتيب التشغيل. استخدم app.exe فريدًا وتأخيرًا اختياريًا من ٠ إلى ١٥ ثانية لكل سطر [B15]. لم تتغير الإعدادات."); return; }
             SaveProtection(prefs, policy with
             {
                 AutomaticUpdates=updates.IsChecked==true, ProtectAfterExit=separate.IsChecked==true, BackupFolder=backup.Text, CloseToTray=background.IsChecked==true,

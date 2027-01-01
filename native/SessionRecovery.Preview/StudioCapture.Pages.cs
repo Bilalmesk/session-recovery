@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -147,7 +147,7 @@ public sealed partial class StudioCapture
             if(await ShowPageAsync(page)==ContentDialogResult.Primary && ReferenceEquals(row,History.SelectedItem) && MayReviewDesktopReport)
                 OpenRestoreClicked(sender,args);
         }
-        catch(Exception ex) when(ex is not OutOfMemoryException) {Status.Text="Could not read this browser session [B16]";}
+        catch(Exception ex) when(ex is not OutOfMemoryException) {Status.Text=L("Could not read this browser session [B16]","تعذّرت قراءة جلسة المتصفح هذه [B16]");}
         finally { _editing=false; }
     }
 
