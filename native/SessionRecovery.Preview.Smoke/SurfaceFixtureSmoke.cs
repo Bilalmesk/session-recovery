@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -300,7 +300,21 @@ internal static class SurfaceFixtureSmoke
             Choose("Colour palette", "Default");
             ChooseById("SettingsTheme", wanted);
             Wait("dialog save", () => FindNamed("Save", ControlType.Button) is { Current.IsEnabled: true });
-            var save = FindNamed("Save", ControlType.Button)!;
+            // Diagnostic only. The wait above and the assertion below are unchanged; the theme step
+            // died on this line twice, right after the light picture, and the log could not say
+            // whether the app had gone or the find had failed. This only names which world it is.
+            var save = FindNamed("Save", ControlType.Button);
+            if (save is null)
+            {
+                string windowState;
+                try { windowState = $"the window element still answers for pid {window.Current.ProcessId}"; }
+                catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException)
+                { windowState = $"the window element is stale ({ex.GetType().Name})"; }
+                process.Refresh();
+                throw new InvalidOperationException(process.HasExited
+                    ? $"Save was gone after the wait found it, and Studio had exited with 0x{unchecked((uint)process.ExitCode):X8}; {windowState}."
+                    : $"Save was gone after the wait found it; Studio is still running (pid {process.Id}, handle 0x{process.MainWindowHandle:X}); {windowState}.");
+            }
             ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
             Console.WriteLine($"PASS app theme set to {wanted} with the palette on Default.");
