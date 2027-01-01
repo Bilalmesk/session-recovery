@@ -110,8 +110,25 @@ public sealed partial class StudioCapture
                 "Cancelled" => L(english,"أُلغي"),
                 "ReceiptUnavailable" => L(english,"الإيصال غير متاح"),
                 "UnknownOutcome" => L(english,"نتيجة غير معروفة"),
+                "Unexpected restart" => L(english,"إعادة تشغيل غير متوقعة"),
+                "System error report" => L(english,"تقرير خطأ في النظام"),
+                "System startup" => L(english,"بدء تشغيل النظام"),
+                "Normal shutdown" => L(english,"إغلاق عادي"),
+                "Requested shutdown" => L(english,"إغلاق مطلوب"),
+                "System event" => L(english,"حدث نظام"),
                 _ => english
             };
+            // The browser inventory is Core's, and its first half is a process file name: chrome.exe
+            // stays chrome.exe in every language, because a translated file name names nothing.
+            // Only the state after the separator is a sentence.
+            string Browser(string entry)
+            {
+                var parts = entry.Split(" · ", 2);
+                if (parts.Length != 2) return entry;
+                return parts[0] + " · " + (parts[1] == "live tabs connected"
+                    ? L("live tabs connected", "تبويبات حية متصلة")
+                    : L("registered", "مسجل"));
+            }
             var grade = report.Score switch { >=90=>L("Excellent","ممتاز"), >=75=>L("Good","جيد"), >=55=>L("Fair","مقبول"), >=30=>L("Poor","ضعيف"), _=>L("Critical","حرج") };
             Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100 · {grade}"));
             var enabled=DesktopTray.AtSignIn();
@@ -161,7 +178,7 @@ public sealed partial class StudioCapture
             };
             Line(L("Detected browsers","المتصفحات المكتشفة"));
             var inventory=LiveTabs.Inventory();
-            foreach(var browser in inventory) Line(browser);
+            foreach(var browser in inventory) Line(Browser(browser));
             if(inventory.Length==0) Line(L("No browser registrations or live connections detected.","لم يُعثر على متصفحات مسجلة أو اتصالات حية."));
             Line(L("Activity · latest local captures","النشاط · آخر اللقطات المحلية"));
             var activity=await Task.Run(()=>store.List(_windowToken).Where(r=>r.CapturedAt.HasValue).Take(10).ToArray(),_windowToken);
