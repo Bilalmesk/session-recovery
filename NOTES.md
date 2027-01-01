@@ -113,3 +113,11 @@ as `SessionRecovery.DesktopTest.exe`.
   Arabic, three to ten the plural, zero the singular. A hand-built sentence gets it wrong.
 - A flyout is drawn over the window and never appears in a window-only print, and it is not one of
   the process's top-level windows. Print the client area unioned with the menu's own rectangle.
+- The theme-picture step has failed twice, both times immediately after the
+  `system-light-app-light` picture passed and while the fixture was setting the app theme to
+  **dark** through Settings > Appearance. The helper died at `SurfaceFixtureSmoke.SetTheme`
+  line 303, re-finding the dialog's Save button after `Wait` had already found it enabled, and
+  exited 0xC0000005. Two things are unnamed there and one of them is the fault: either the app
+  window went away between the wait and the find, or the find itself is unreliable after the
+  theme combo changes. It passed on the rerun of the first occurrence, so it is not
+  deterministic; it is still a fault, not weather.
