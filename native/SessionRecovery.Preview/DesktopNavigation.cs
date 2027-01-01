@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -31,6 +31,9 @@ public sealed partial class TimelineWindow
         // the accessible name stay, so nothing is lost but a word.
         Destinations.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => SyncFooterLabel());
         SyncFooterLabel();
+        // The footer label is written here, not only when the theme changes: desktop mode returns
+        // before AnnounceTheme runs, which left the word in English on an Arabic window.
+        AnnounceTheme();
         BrandLabel.Text="Session Recovery";
         // The design wants a dark rail in every theme. A theme-dictionary lookup taken
         // here followed the session theme rather than the app's, which produced a pale

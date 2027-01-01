@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -21,7 +21,9 @@ public sealed partial class StudioCapture
 
             CheckBox Toggle(string id, string title, bool value)
             {
-                var control = new CheckBox { Content = ReportText(title), IsChecked = value };
+                // Stretched, so the box sits at the leading edge of the row in both directions.
+                // Sized to its text it hangs off the left of an Arabic page, away from the labels.
+                var control = new CheckBox { Content = ReportText(title), IsChecked = value, HorizontalAlignment = HorizontalAlignment.Stretch };
                 AutomationProperties.SetAutomationId(control, id);
                 AutomationProperties.SetName(control, title);
                 return control;

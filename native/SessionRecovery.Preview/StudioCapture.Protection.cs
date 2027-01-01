@@ -1,4 +1,4 @@
-#if SESSION_RECOVERY_DESKTOP_TEST
+﻿#if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -299,7 +299,7 @@ public sealed partial class StudioCapture
             }
             CheckBox Option(string id, string title, bool value)
             {
-                var option = new CheckBox { Content = ReportText(title), IsChecked = value };
+                var option = new CheckBox { Content = ReportText(title), IsChecked = value, HorizontalAlignment = HorizontalAlignment.Stretch };
                 AutomationProperties.SetAutomationId(option, id);
                 AutomationProperties.SetName(option, title);
                 panel.Children.Add(option);
@@ -318,17 +318,17 @@ public sealed partial class StudioCapture
             panel.Children.Add(age);
             var always=Option("ReviewEverySignIn",L("Offer a recent workspace at every sign-in, including normal restarts","اقتراح الاستعادة عند كل تسجيل دخول"),policy.ReviewEverySignIn);
             var tray = Option("ProtectionTray", L("Show tray icon and allow hiding to tray", "أظهر رمز شريط المهام"), policy.Tray);
-            var background=Option("CloseToTray","Keep protection running when I close the dashboard. Choose Quit in the tray to stop.",policy.CloseToTray);
-            var updates=Option("AutomaticUpdates","Automatically check GitHub and download verified updates at startup and daily while running. Review and install from About.",policy.AutomaticUpdates);
-            var separate=Option("ProtectAfterExit","Continue after Studio exits using a separate protection process. Use its tray menu to stop. Overrides close to tray.",policy.ProtectAfterExit);
+            var background=Option("CloseToTray",L("Keep protection running when I close the dashboard. Choose Quit in the tray to stop.","ابقِ الحماية تعمل عند إغلاق اللوحة. اختر إنهاء من رمز شريط المهام للإيقاف."),policy.CloseToTray);
+            var updates=Option("AutomaticUpdates",L("Automatically check GitHub and download verified updates at startup and daily while running. Review and install from About.","تحقق من GitHub ونزّل التحديثات الموثوقة تلقائيًا عند البدء ويوميًا. راجعها وثبّتها من حول."),policy.AutomaticUpdates);
+            var separate=Option("ProtectAfterExit",L("Continue after Studio exits using a separate protection process. Use its tray menu to stop. Overrides close to tray.","استمر بعد خروج الاستوديو بعملية حماية منفصلة. أوقفها من قائمة رمز شريط المهام. تتجاوز خيار الإبقاء عند الإغلاق."),policy.ProtectAfterExit);
             var active = Option("ProtectionActive", L("Automatic protection · save all eligible apps, regular browser sessions and folders while running",
                 "احفظ كل التطبيقات والمجلدات المؤهلة تلقائيًا أثناء التشغيل"), policy.Enabled);
             panel.Children.Remove(active);
             panel.Children.Insert(0,active);
-            var idle=Option("PauseIdle","Pause automatic capture when idle",policy.PauseIdle);
-            var fullscreen=Option("PauseFullscreen","Pause automatic capture during presentations and full-screen games",policy.PauseFullscreen);
-            var shortcut=Option("CaptureShortcut","Ctrl+Alt+S opens capture review while Studio is running",policy.CaptureHotkey);
-            var notify=Option("NotifySaved","Notify when automatic snapshots are saved (requires tray)",policy.NotifySaved);
+            var idle=Option("PauseIdle",L("Pause automatic capture when idle","أوقف الالتقاط التلقائي عند الخمول"),policy.PauseIdle);
+            var fullscreen=Option("PauseFullscreen",L("Pause automatic capture during presentations and full-screen games","أوقف الالتقاط التلقائي أثناء العروض والألعاب"),policy.PauseFullscreen);
+            var shortcut=Option("CaptureShortcut",L("Ctrl+Alt+S opens capture review while Studio is running","Ctrl+Alt+S يفتح مراجعة الالتقاط أثناء تشغيل الاستوديو"),policy.CaptureHotkey);
+            var notify=Option("NotifySaved",L("Notify when automatic snapshots are saved (requires tray)","أبلغ عند حفظ اللقطات التلقائية (يتطلب رمز شريط المهام)"),policy.NotifySaved);
             var changes = Option("ProtectionChanges", L("Also check on app switches and suspend", "تحقق عند تبديل التطبيق والتعليق"), policy.Changes);
             var interval = ProtectionChoice(L("Interval (minutes)", "الفاصل بالدقائق"), "1","3","5","10","15","30","60","120","240","Custom");
             AutomationProperties.SetAutomationId(interval,"ProtectionInterval");
@@ -344,9 +344,9 @@ public sealed partial class StudioCapture
                 L("Running", "تشغيل"), L("15 minutes", "١٥ دقيقة"), L("1 hour", "ساعة"), L("Until resumed", "حتى الاستئناف"), L("Keep current pause", "احتفظ بالتوقف"));
             pause.SelectedIndex = policy.Paused(DateTimeOffset.UtcNow) ? 4 : 0;
             panel.Children.Add(pause);
-            var desktops=Option("VirtualDesktops","Remember virtual desktops with window positions and try to restore them",policy.VirtualDesktops);
-            var compression=Option("Compression","Compress new captures before protecting them for this account",policy.Compress);
-            var thumbnails=Option("Thumbnails","Include small window previews in manual captures. Selected non-browser windows may show sensitive content.",policy.Thumbnails);
+            var desktops=Option("VirtualDesktops",L("Remember virtual desktops with window positions and try to restore them","تذكّر أسطح المكتب الافتراضية مع مواضع النوافذ وحاول استعادتها"),policy.VirtualDesktops);
+            var compression=Option("Compression",L("Compress new captures before protecting them for this account","اضغط اللقطات الجديدة قبل حمايتها لهذا الحساب"),policy.Compress);
+            var thumbnails=Option("Thumbnails",L("Include small window previews in manual captures. Selected non-browser windows may show sensitive content.","أدرج معاينات نوافذ صغيرة في الالتقاط اليدوي. قد تُظهر النوافذ المحددة غير المتصفحة محتوى حساسًا."),policy.Thumbnails);
             var layout = Option("ProtectionLayout", L("Save window size, position and maximized state", "حفظ حجم النوافذ وموضعها"), policy.Layout);
             var dirty = Option("ProtectionDirty", L("Detect unsaved markers without keeping titles or content", "اكتشاف العمل غير المحفوظ دون حفظ العناوين"), policy.Unsaved);
             var files = Option("ProtectionFiles", L("Include editor files, developer projects and Terminal folders", "تضمين مراجع الملفات والمشاريع والطرفية"), policy.Documents);
@@ -378,8 +378,8 @@ public sealed partial class StudioCapture
             };
             panel.Children.Insert(4,connector);
             AutomationProperties.SetAutomationId(browser,"ProtectionBrowser");
-            var media=Option("ProtectionMedia","Remember VLC media files and playback positions when available",policy.Media);
-            var siteOnly=Option("ProtectionSiteOnly","Save website origins only. Restore opens the site home page instead of the original path. Applies to Smart and Captured tabs.",policy.SiteOnly);
+            var media=Option("ProtectionMedia",L("Remember VLC media files and playback positions when available","تذكّر ملفات VLC ومواضع التشغيل عند توفرها"),policy.Media);
+            var siteOnly=Option("ProtectionSiteOnly",L("Save website origins only. Restore opens the site home page instead of the original path. Applies to Smart and Captured tabs.","احفظ أصول المواقع فقط. تفتح الاستعادة الصفحة الرئيسية بدل المسار الأصلي. ينطبق على تبويبي الذكي والمُلتقط."),policy.SiteOnly);
             var dedup=Option("ProtectionDedup",L("Avoid repeated tabs","منع تكرار علامات التبويب"),policy.DeduplicateTabs);
             var blocked = new TextBox { Header = L("Excluded domains or exact web addresses without queries, one per line", "المواقع المستبعدة، نطاق في كل سطر"),
                 Text = string.Join("\r",policy.BlockedSites), AcceptsReturn = true, MinHeight = 68 };
