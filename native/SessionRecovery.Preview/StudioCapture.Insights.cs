@@ -113,7 +113,7 @@ public sealed partial class StudioCapture
                 _ => english
             };
             var grade = report.Score switch { >=90=>L("Excellent","ممتاز"), >=75=>L("Good","جيد"), >=55=>L("Fair","مقبول"), >=30=>L("Poor","ضعيف"), _=>L("Critical","حرج") };
-            Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100"));
+            Line(L($"Recovery score · {report.Score}/100 · {grade}", $"درجة الاستعادة · {report.Score}/100 · {grade}"));
             var enabled=DesktopTray.AtSignIn();
             var plan=_preferences?.Protection;
             Line(!enabled?L("Start at sign-in is off. Open Studio manually after restarting.","التشغيل عند تسجيل الدخول متوقف. افتح الاستوديو يدويًا بعد إعادة التشغيل."):
