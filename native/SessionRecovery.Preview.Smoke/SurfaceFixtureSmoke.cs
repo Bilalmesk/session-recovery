@@ -224,6 +224,25 @@ internal static class SurfaceFixtureSmoke
         };
         var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = directory };
         using var process = Process.Start(info) ?? throw new InvalidOperationException("No desktop-test process.");
+        // Probe: a theme change is the one moment the app may legitimately be busy, and two
+        // different failures have landed in this method. Every automation call below is timed and
+        // the worst one is printed whether the run passes or throws, so the next failure says
+        // whether the window stalled or answered throughout instead of leaving it to be guessed.
+        var timings = new List<(string What, double Ms)>();
+        T Timed<T>(string what, Func<T> call)
+        {
+            long at = Stopwatch.GetTimestamp();
+            try { return call(); }
+            finally { timings.Add((what, Stopwatch.GetElapsedTime(at).TotalMilliseconds)); }
+        }
+        void TimedCall(string what, Action call) => Timed<object?>(what, () => { call(); return null; });
+        void ReportProbe()
+        {
+            if (timings.Count == 0) return;
+            var worst = timings.OrderByDescending(entry => entry.Ms).First();
+            Console.WriteLine($"PROBE automation calls {timings.Count}, worst {worst.Ms:N0} ms ({worst.What}), " +
+                $"over 500 ms {timings.Where(entry => entry.Ms > 500).Count()}, over 2000 ms {timings.Where(entry => entry.Ms > 2000).Count()}.");
+        }
         try
         {
             void Wait(string check, Func<bool> predicate)
@@ -243,12 +262,12 @@ internal static class SurfaceFixtureSmoke
             Wait("own window", () => { process.Refresh(); return process.MainWindowHandle != 0; });
             var window = AutomationElement.FromHandle(process.MainWindowHandle);
             if (window.Current.ProcessId != process.Id) throw new InvalidOperationException("Wrong UIA root.");
-            AutomationElement? Find(string id) => window.FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
-            AutomationElement? FindNamed(string name, ControlType type) => window.FindFirst(TreeScope.Descendants,
+            AutomationElement? Find(string id) => Timed("find " + id, () => window.FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id)));
+            AutomationElement? FindNamed(string name, ControlType type) => Timed("find " + name, () => window.FindFirst(TreeScope.Descendants,
                 new AndCondition(
                     new PropertyCondition(AutomationElement.NameProperty, name),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, type)));
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, type))));
             void Invoke(string id)
             {
                 Wait("action " + id, () => Find(id) is { Current.IsEnabled: true });
@@ -256,8 +275,8 @@ internal static class SurfaceFixtureSmoke
                 // Settings is a rail destination now, and a destination is selected rather than
                 // invoked; both are ways of reaching the page.
                 if (element.TryGetCurrentPattern(InvokePattern.Pattern, out object invoke))
-                { ((InvokePattern)invoke).Invoke(); return; }
-                ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                { TimedCall("invoke " + id, () => ((InvokePattern)invoke).Invoke()); return; }
+                TimedCall("select " + id, () => ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Select());
             }
 
             void ChooseIn(AutomationElement combo, string value)
@@ -274,10 +293,24 @@ internal static class SurfaceFixtureSmoke
                             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
                           .Cast<AutomationElement>().ToArray();
                 }
-                Wait("options for the combo", () => Items().Any(item => item.Current.Name == value));
+                try { Wait("options for the combo", () => Items().Any(item => item.Current.Name == value)); }
+                catch (TimeoutException)
+                {
+                    // A wait that never finds its item has to say what it did see, or the next
+                    // occurrence is another guess about a popup nobody looked at.
+                    string seen;
+                    try
+                    {
+                        var names = Items().Select(item => item.Current.Name).ToArray();
+                        seen = names.Length == 0 ? "nothing" : $"{names.Length}: " + string.Join(", ", names.Select(name => "\"" + name + "\""));
+                    }
+                    catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+                    { seen = "an unreadable list (" + ex.GetType().Name + ")"; }
+                    throw new TimeoutException($"Surface theme: options for the combo \"{combo.Current.Name}\" wanted \"{value}\", saw {seen}.");
+                }
                 var target = Items().First(item => item.Current.Name == value);
-                ((SelectionItemPattern)target.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) expand.Collapse();
+                TimedCall("select " + value, () => ((SelectionItemPattern)target.GetCurrentPattern(SelectionItemPattern.Pattern)).Select());
+                if (expand.Current.ExpandCollapseState == ExpandCollapseState.Expanded) TimedCall("collapse", () => expand.Collapse());
             }
             void Choose(string header, string value)
             {
@@ -317,10 +350,12 @@ internal static class SurfaceFixtureSmoke
             }
             ((InvokePattern)save.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             Wait("settings dialog closed", () => FindNamed("Colour palette", ControlType.ComboBox) is null);
+            ReportProbe();
             Console.WriteLine($"PASS app theme set to {wanted} with the palette on Default.");
         }
         catch
         {
+            ReportProbe();
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             throw;
         }
