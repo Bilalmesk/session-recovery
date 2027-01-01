@@ -285,13 +285,21 @@ internal static class SurfaceFixtureSmoke
                 if (expand.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) expand.Expand();
                 AutomationElement[] Items()
                 {
-                    var inside = combo.FindAll(TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
-                    return inside.Count > 0
-                        ? inside.Cast<AutomationElement>().ToArray()
-                        : AutomationElement.RootElement.FindAll(TreeScope.Descendants,
-                            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))
-                          .Cast<AutomationElement>().ToArray();
+                    var items = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem);
+                    var inside = combo.FindAll(TreeScope.Descendants, items);
+                    if (inside.Count > 0) return inside.Cast<AutomationElement>().ToArray();
+                    // A WinUI combo's popup is not inside the combo in the automation tree. The old
+                    // fallback searched the whole desktop for list items, which finds every rail
+                    // destination first and can take longer than the wait itself, so a popup that
+                    // had simply not been realised yet looked like a combo with no items. The popup
+                    // belongs to the app's own process: look there, so each poll is cheap and the
+                    // wait is a wait rather than one slow search.
+                    var found = new List<AutomationElement>();
+                    var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+                        new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id));
+                    foreach (AutomationElement window in windows)
+                        found.AddRange(window.FindAll(TreeScope.Descendants, items).Cast<AutomationElement>());
+                    return found.ToArray();
                 }
                 try { Wait("options for the combo", () => Items().Any(item => item.Current.Name == value)); }
                 catch (TimeoutException)
