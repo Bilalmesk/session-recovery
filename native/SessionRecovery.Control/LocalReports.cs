@@ -104,12 +104,13 @@ internal static class LocalReports
 
     private static string Latest(IReadOnlyList<LocalCaptureSummary> rows)
     {
-        // GetValueOrDefault rather than .Value: the filter does not narrow for the compiler, and a
-        // warning is an error here, which is the compiler being right about a habit worth dropping.
-        var newest = rows.Where(row => row.CapturedAt.HasValue).Select(row => row.CapturedAt.GetValueOrDefault())
-            .DefaultIfEmpty().Max();
-        if (newest == default) return "none yet";
-        var minutes = (int)Math.Max(0, (DateTimeOffset.Now - newest).TotalMinutes);
+        // A capture with no timestamp never wins, and a profile where none of them has one says so
+        // instead of claiming there is no capture at all - those are different facts and only one
+        // of them is worth a person's next five minutes.
+        var stamps = rows.Select(row => row.CapturedAt).OfType<DateTimeOffset>().ToArray();
+        if (stamps.Length == 0)
+            return rows.Count == 0 ? "none yet" : $"none of the {rows.Count} capture(s) has a timestamp";
+        var minutes = (int)Math.Max(0, (DateTimeOffset.Now - stamps.Max()).TotalMinutes);
         return $"{minutes} minute(s) ago";
     }
 
