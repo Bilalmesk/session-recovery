@@ -21,39 +21,44 @@ public sealed partial class StudioCapture
         };
     }
 
+    // The sentence goes both to the person looking at the window and back along the pipe, so a
+    // script that reads the extra field can tell a dispatch from a refusal.
+    private string Refuse(string sentence)
+    {
+        Status.Text = sentence;
+        return sentence;
+    }
+
     // Runs on the UI thread, where a click runs. Every refusal is a sentence in the status line:
     // the wire answers "accepted" as soon as the command is queued - that is the old contract and
     // it means accepted-for-dispatch, not done - so the only place a person can learn that the
     // command did not run is here, and silence there would be a lie a script believes.
-    private bool ActOnControlCommand(string command, string name)
+    private string? ActOnControlCommand(string command, string name)
     {
         switch (command)
         {
             case "snapshot":
                 if (!_visiblePage || _phase != Phase.History)
                 {
-                    Status.Text = L("Capture now could not run from the command line: the capture page is not open.",
-                        "تعذّر تنفيذ الالتقاط من سطر الأوامر: صفحة الالتقاط غير مفتوحة.");
-                    return false;
+                    return Refuse(L("Capture now could not run from the command line: the capture page is not open.",
+                        "تعذّر تنفيذ الالتقاط من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
                 }
                 CaptureClicked(this, null!);
-                return true;
+                return null;
             case "pause":
             case "resume":
                 if (_preferences is not { } prefs || !prefs.Protection.Enabled)
                 {
-                    Status.Text = L("Automatic protection is off, so there is nothing to pause or resume.",
-                        "الحماية التلقائية متوقفة، فلا شيء لإيقافه أو استئنافه.");
-                    return false;
+                    return Refuse(L("Automatic protection is off, so there is nothing to pause or resume.",
+                        "الحماية التلقائية متوقفة، فلا شيء لإيقافه أو استئنافه."));
                 }
-                if ((command == "pause") == prefs.Protection.Paused(DateTimeOffset.UtcNow)) return true;
+                if ((command == "pause") == prefs.Protection.Paused(DateTimeOffset.UtcNow)) return null;
                 TogglePause();
-                return true;
+                return null;
             default:
-                Status.Text = L($"The command line does not run \"{command}\" yet. Nothing changed.",
-                    $"سطر الأوامر لا ينفّذ \"{command}\" بعد. لم يتغير شيء.");
                 _ = name;
-                return false;
+                return Refuse(L($"The command line does not run \"{command}\" yet. Nothing changed.",
+                    $"سطر الأوامر لا ينفّذ \"{command}\" بعد. لم يتغير شيء."));
         }
     }
 }

@@ -10,7 +10,12 @@ namespace SessionRecovery.Control;
 // Scripts and shortcuts already speak that, so this class speaks it too and nothing else.
 internal static class ControlPipe
 {
-    internal static void Send(string command, string name, int timeoutMilliseconds)
+    /// <summary>
+    /// Sends one command and returns the app's refusal, or null when it was dispatched. The first
+    /// field of the reply is the old contract's; the refusal sits beside it so a client that only
+    /// knows "accepted" is unaffected and a client that wants the truth can have it.
+    /// </summary>
+    internal static string? Send(string command, string name, int timeoutMilliseconds)
     {
         using var pipe = new NamedPipeClientStream(".", "SessionRecoveryControl", PipeDirection.InOut);
         pipe.Connect(timeoutMilliseconds);
@@ -30,6 +35,10 @@ internal static class ControlPipe
         if (!document.RootElement.TryGetProperty("accepted", out JsonElement accepted) ||
             accepted.ValueKind != JsonValueKind.True)
             throw new IOException("The control pipe did not accept the command.");
+        if (document.RootElement.TryGetProperty("refused", out JsonElement refused) &&
+            refused.ValueKind == JsonValueKind.String)
+            return refused.GetString();
+        return null;
     }
 
     private sealed record Request(string command, string name);

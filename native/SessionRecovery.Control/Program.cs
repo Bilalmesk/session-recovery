@@ -110,9 +110,13 @@ internal static class Program
     {
         try
         {
-            ControlPipe.Send(command, name, PipeTimeoutMilliseconds);
+            string? refused = ControlPipe.Send(command, name, PipeTimeoutMilliseconds);
             Write($"Accepted by the running tray app: {command}");
-            return Ok;
+            if (refused is null) return Ok;
+            // Accepted and refused at once: the app took the command and could not run it. A script
+            // that only reads the exit code must not see success for that.
+            Write($"Refused: {refused}");
+            return Failed;
         }
         catch (Exception exception) when (exception is IOException or TimeoutException or UnauthorizedAccessException)
         {

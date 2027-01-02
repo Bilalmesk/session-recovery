@@ -19,12 +19,14 @@ internal sealed class DesktopControlServer
     private const int ReadTimeoutMilliseconds = 10000;
 
     private readonly DispatcherQueue _queue;
-    private readonly Func<string, string, bool> _act;
+    // Returns null when the command ran, or the sentence saying why it did not. The sentence is
+    // both written into the app's status line and carried back on the wire.
+    private readonly Func<string, string, string?> _act;
     private Thread? _worker;
     private volatile bool _stopping;
     private NamedPipeServerStream? _active;
 
-    internal DesktopControlServer(DispatcherQueue queue, Func<string, string, bool> act)
+    internal DesktopControlServer(DispatcherQueue queue, Func<string, string, string?> act)
     {
         _queue = queue;
         _act = act;
@@ -68,8 +70,7 @@ internal sealed class DesktopControlServer
                 }
                 if (!string.IsNullOrWhiteSpace(line))
                 {
-                    Accept(line);
-                    byte[] ack = Encoding.UTF8.GetBytes("{\"accepted\":true}\n");
+                    byte[] ack = Encoding.UTF8.GetBytes(Accept(line) + "\n");
                     pipe.Write(ack, 0, ack.Length);
                     pipe.Flush();
                 }
@@ -88,7 +89,14 @@ internal sealed class DesktopControlServer
         }
     }
 
-    private void Accept(string line)
+    // The old client parses the reply with ConvertFrom-Json and reads no field, so the first field
+    // stays exactly as it was and a refusal is added beside it: a client that only knows "accepted"
+    // is unaffected, and one that wants to know whether the command actually ran can tell.
+    //
+    // The dispatch is waited on for a bounded second. The old server answered before the action ran
+    // and this one answers once it knows, when it can - and falls back to the old answer when the
+    // UI thread does not answer within the bound, so a busy app still gets a reply in time.
+    private string Accept(string line)
     {
         string command = string.Empty;
         string name = string.Empty;
@@ -100,9 +108,25 @@ internal sealed class DesktopControlServer
             if (document.RootElement.TryGetProperty("name", out JsonElement nameElement))
                 name = nameElement.GetString() ?? string.Empty;
         }
-        catch (JsonException) { return; }
-        if (command.Length == 0) return;
-        _queue.TryEnqueue(() => _act(command, name));
+        catch (JsonException) { return "{\"accepted\":true}"; }
+        if (command.Length == 0) return "{\"accepted\":true}";
+        string? refusal = null;
+        using var decided = new ManualResetEventSlim(false);
+        bool queued = _queue.TryEnqueue(() =>
+        {
+            try { refusal = _act(command, name); }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            { refusal = exception.Message; }
+            finally { decided.Set(); }
+        });
+        if (!queued) return Refused("the app window is not available");
+        if (!decided.Wait(DecisionTimeoutMilliseconds)) return "{\"accepted\":true}";
+        return refusal is null ? "{\"accepted\":true}" : Refused(refusal);
     }
+
+    private const int DecisionTimeoutMilliseconds = 1000;
+
+    private static string Refused(string reason) =>
+        "{\"accepted\":true,\"refused\":" + JsonSerializer.Serialize(reason) + "}";
 }
 #endif

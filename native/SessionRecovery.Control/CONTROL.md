@@ -44,6 +44,19 @@ ran. A command that the app cannot carry out right now (the capture page is not 
 off) writes the reason into the Studio's own status line, in words a person can act on, because the
 wire has nowhere to put a refusal and silence would be a lie a script believes.
 
+A script that needs to tell the two apart can: the reply carries `refused` beside `accepted` when
+the app took the command and could not run it.
+
+    {"accepted":true}                                  dispatched, and it ran
+    {"accepted":true,"refused":"the capture page ..."}  dispatched, and it did not run
+
+The old client parses the reply with `ConvertFrom-Json` and reads no field, so the first field
+being exactly what it was means the old script is untouched. This is how a frozen wire is extended
+rather than unfrozen. The port's own client prints the old accepted line, then a `Refused:` line,
+and exits 1 - a script that only reads the exit code must not see success for a command that did
+not run. The refusal is added only when the app decides within one second; a busy UI thread gets
+the old answer, because a reply that never comes is worse than one that says only "accepted".
+
 The client waits 2500 ms to connect and 2500 ms for the answer, which is what `Send-SRControl` in
 the old product waits. A command queued to a UI thread that is busy, modal or gone is a hang, and a
 hang in a script driving a recovery tool is indistinguishable from the tool being broken.
