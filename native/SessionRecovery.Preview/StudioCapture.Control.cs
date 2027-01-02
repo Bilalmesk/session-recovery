@@ -55,10 +55,84 @@ public sealed partial class StudioCapture
                 if ((command == "pause") == prefs.Protection.Paused(DateTimeOffset.UtcNow)) return null;
                 TogglePause();
                 return null;
+            case "restore-latest":
+            {
+                if (!_visiblePage || _phase != Phase.History)
+                    return Refuse(L("Restore could not run from the command line: the capture page is not open.",
+                        "تعذّرت الاستعادة من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
+                if (_allRows.FirstOrDefault(row => row.CanRestore) is not { } newest)
+                    return Refuse(L("There is no readable snapshot to restore.", "لا لقطة مقروءة للاستعادة."));
+                History.SelectedItem = newest;
+                OpenRestoreClicked(this, null!);
+                return null;
+            }
+            case "undo-restore":
+                UndoClicked(this, null!);
+                return null;
+            case "workspace-save":
+            case "workspace-delete":
+                return WorkspaceCommand(command, name);
+            case "workspace-restore":
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    return Refuse(L("workspace-restore needs a name.", "يحتاج workspace-restore إلى اسم."));
+                var match = _allRows.FirstOrDefault(row =>
+                    _preferences?.Items.GetValueOrDefault(RowKey(row) ?? "")?.Workspace == name);
+                if (match is null || !match.CanRestore)
+                    return Refuse(L($"No workspace is named \"{name}\".", $"لا توجد مساحة عمل باسم \"{name}\"."));
+                if (!_visiblePage || _phase != Phase.History)
+                    return Refuse(L("Restore could not run from the command line: the capture page is not open.",
+                        "تعذّرت الاستعادة من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
+                History.SelectedItem = match;
+                OpenRestoreClicked(this, null!);
+                return null;
+            }
             default:
                 _ = name;
                 return Refuse(L($"The command line does not run \"{command}\" yet. Nothing changed.",
                     $"سطر الأوامر لا ينفّذ \"{command}\" بعد. لم يتغير شيء."));
+        }
+    }
+
+    // A named workspace in the port is an annotation on a capture, so saving one is naming the
+    // selected capture and deleting one is taking the name away - the same two things the organizer
+    // dialog does, with the name coming from the command line instead of a text box.
+    private string? WorkspaceCommand(string command, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return Refuse(L($"{command} needs a name.", $"{command} يحتاج إلى اسم."));
+        if (_preferences is not { } prefs)
+            return Refuse(L("Preferences are not loaded yet.", "لم تُحمّل الإعدادات بعد."));
+        var row = command == "workspace-save"
+            ? (History.SelectedItem as CaptureHistoryRow)?.CanRestore == true
+                ? History.SelectedItem as CaptureHistoryRow
+                : _allRows.FirstOrDefault(candidate => candidate.CanRestore)
+            : _allRows.FirstOrDefault(candidate =>
+                prefs.Items.GetValueOrDefault(RowKey(candidate) ?? "")?.Workspace == name);
+        if (row is null || !row.CanRestore || RowKey(row) is not { } key)
+            return Refuse(command == "workspace-save"
+                ? L("There is no readable snapshot to name.", "لا لقطة مقروءة لتسميتها.")
+                : L($"No workspace is named \"{name}\".", $"لا توجد مساحة عمل باسم \"{name}\"."));
+        try
+        {
+            using var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+                ?? throw new IOException();
+            var items = new Dictionary<string, DesktopAnnotation>(prefs.Items);
+            var current = items.GetValueOrDefault(key) ?? new DesktopAnnotation(false, "", "");
+            items[key] = current with { Workspace = command == "workspace-save" ? name : "" };
+            var next = prefs with { Items = items };
+            DesktopPreferenceStore.ForCurrentUser().Write(next);
+            _preferences = next;
+            ApplyHistoryFilter();
+            Status.Text = command == "workspace-save"
+                ? L($"Saved workspace \"{name}\".", $"حُفظت مساحة العمل \"{name}\".")
+                : L($"Removed workspace \"{name}\".", $"أُزيلت مساحة العمل \"{name}\".");
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Refuse(L($"The workspace could not be saved: {exception.Message}",
+                $"تعذّر حفظ مساحة العمل: {exception.Message}"));
         }
     }
 }

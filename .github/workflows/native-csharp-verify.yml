@@ -139,9 +139,11 @@ jobs:
             if ($after -le $before) { throw "snapshot was accepted but no capture appeared: $before before, $after after." }
             Write-Host "PASS snapshot through the pipe took a capture ($before before, $after after)."
 
-            # A command the app cannot run yet must come back refused, with a sentence and exit 1,
-            # rather than looking like a dispatch that quietly did nothing.
-            $refused = & $control -Command restore-latest 2>&1
+            # A command the app cannot carry out must come back refused, with a sentence and exit 1,
+            # rather than looking like a dispatch that quietly did nothing. A workspace name that
+            # does not exist is a refusal any build has, so the case survives the commands being
+            # wired one by one.
+            $refused = & $control -Command workspace-restore -Name "no-such-workspace-4181" 2>&1
             $refused | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 1) { throw "Expected exit code 1 for a refused command, got $LASTEXITCODE." }
             if (-not (($refused -join "`n") -match 'Refused: .+')) {
