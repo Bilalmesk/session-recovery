@@ -9,4 +9,9 @@
     <AssemblyName>SessionRecovery.Control</AssemblyName>
     <RootNamespace>SessionRecovery.Control</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The local commands read the same store the Studio reads; the Core reference is the whole
+         reason this project exists as a program rather than as a stub. -->
+    <ProjectReference Include="../SessionRecovery.Core/SessionRecovery.Core.csproj" />
+  </ItemGroup>
 </Project>
