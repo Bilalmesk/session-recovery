@@ -1,5 +1,6 @@
 #if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
+using SessionRecovery.Core;
 
 namespace SessionRecovery.Preview;
 
