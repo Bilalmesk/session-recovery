@@ -36,10 +36,10 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        // A Windows-subsystem binary starts with no console. When a script runs us there is a
-        // parent console to join, and joining it is what makes the output and the exit code
-        // visible to `$status = & SessionRecovery.Control.exe status`. Launched from a shortcut
-        // there is no parent console, the call fails harmlessly, and nothing flashes.
+        // Console subsystem, so stdout and the exit code are the ordinary things a script expects.
+        // The attach call below stays for the one case the console does not cover: a process started
+        // from a shortcut or another GUI program has no console of its own, and joining the parent's
+        // keeps the output where the caller can see it instead of nowhere.
         if (AttachConsole(AttachParentProcess))
         {
             var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };

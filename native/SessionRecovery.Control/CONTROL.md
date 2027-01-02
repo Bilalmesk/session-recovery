@@ -18,11 +18,19 @@ who double-clicks it.
 A WinUI app cannot serve the first caller at all: it has no clean stdout, and starting the whole
 app to answer "what is my storage health" is the wrong shape.
 
-So the client is its own binary, built as a **Windows-subsystem** executable, and it attaches to
-the parent console when there is one (`AttachConsole(ATTACH_PARENT_PROCESS)`) before writing. Run
-from a script, the parent console is there, the output lands in it, and a redirect still catches
-it. Run from a shortcut, there is no parent console, the attach fails harmlessly, and nothing
-flashes.
+So the client is its own binary, and it is a **console-subsystem** executable.
+
+The first version was Windows-subsystem, on the reasoning that a shortcut should not flash a black
+window. The proof step killed that: PowerShell neither waits for a GUI-subsystem process nor
+captures its output, so `$status = & SessionRecovery.Control.exe status` came back empty and
+`$LASTEXITCODE` was whatever the previous command left there. A script's two requirements are the
+answer and the exit code, and the Windows-subsystem build lost both. The window a shortcut would
+flash is the smaller problem, and it is the one with a workaround: a shortcut that runs a control
+command is set to **Run: Minimized**, and the tray app remains the no-window way for a person to
+capture or restore.
+
+The lesson is worth keeping: the choice was made for a caller who does not run in CI, and the
+caller who does run in CI is the one that found it.
 
 ## What is frozen
 

@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Windows-subsystem on purpose. A console-subsystem binary flashes a black window every
-         time a shortcut calls it, and the person double-clicking is the only one who ever sees
-         that. CONTROL.md has the reasoning and what a script still gets. -->
-    <OutputType>WinExe</OutputType>
+    <!-- Console subsystem, and the first choice was wrong. A Windows-subsystem binary does not
+         flash a console from a shortcut, which is why it was chosen - but PowerShell neither waits
+         for a GUI-subsystem process nor captures its output, so a script's answer and its exit code
+         were both lost. The proof step found it: status printed nothing at all. CONTROL.md records
+         the reversal and what a shortcut should do instead. -->
+    <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>SessionRecovery.Control</AssemblyName>
