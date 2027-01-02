@@ -162,6 +162,62 @@ jobs:
             if (-not $app.HasExited) { $app.Kill() }
           }
 
+      # The seven commands that answer locally, with the app closed - which is the case they exist
+      # for: at boot, or after something has gone wrong. The assertion is each command's own first
+      # line and its exit code, because a command that prints nothing useful and exits 0 is exactly
+      # the failure this is here to catch.
+      - name: Prove the seven local commands with the app closed
+        shell: pwsh
+        run: |
+          # Not $true here: verify is allowed a non-zero exit when it finds a corrupt capture, and
+          # this step reads the code rather than letting it become an exception.
+          $PSNativeCommandUseErrorActionPreference = $false
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $control = Join-Path $env:GITHUB_WORKSPACE 'native/SessionRecovery.Control/bin/Release/net10.0-windows/win-x64/SessionRecovery.Control.exe'
+          if (-not (Test-Path $control)) { throw "The control client was not built at $control." }
+
+          function Invoke-Local([string[]]$arguments, [string]$first, [int[]]$expected) {
+            $out = & $control @arguments 2>&1
+            $text = $out -join "`n"
+            $code = $LASTEXITCODE
+            Write-Host "--- $($arguments -join ' ') (exit $code)"
+            $out | ForEach-Object { Write-Host $_ }
+            if ([string]::IsNullOrWhiteSpace($text)) { throw "$($arguments -join ' ') printed nothing." }
+            if ($expected -notcontains $code) { throw "$($arguments -join ' ') exited $code, expected $($expected -join ' or ')." }
+            if (-not $text.StartsWith($first)) { throw "$($arguments -join ' ') did not answer with '$first'." }
+            return $text
+          }
+
+          Invoke-Local @('status')          'Session Recovery status'        @(0) | Out-Null
+          Invoke-Local @('confidence')      'Session Recovery confidence'    @(0) | Out-Null
+          $verified = Invoke-Local @('verify') 'Session Recovery snapshot verification' @(0, 1)
+          if ($LASTEXITCODE -eq 1 -and $verified -notmatch 'Corrupt:') {
+            throw 'verify exited 1 without naming a corrupt capture.'
+          }
+          # A snapshot was taken through the pipe earlier in this job, so a drill has something to
+          # check. Exit 1 here would mean no readable snapshot, which is a real failure, not a gap.
+          Invoke-Local @('drill')           'Session Recovery recovery drill' @(0) | Out-Null
+          # Named workspaces are annotations on captures, so the answer is either the list or the
+          # sentence saying there is none. Both are honest; printing nothing would not be.
+          $named = Invoke-Local @('workspaces') '' @(0)
+          if ($named -notmatch 'No named workspaces have been saved yet\.' -and $named -notmatch '  -  saved ') {
+            throw 'workspaces answered with neither a list nor the sentence for an empty list.'
+          }
+
+          # The cleanup command has two behaviours and they must not be the same one. A plain call
+          # reports and touches nothing; -Apply does it. Asserting both is what keeps the plain call
+          # from quietly becoming the one that deletes.
+          $report = Invoke-Local @('storage-cleanup') 'Session Recovery storage cleanup (report only, nothing was touched)' @(0)
+          if ($report -notmatch 'Run again with -Apply to do it\.') {
+            throw 'The plain storage-cleanup call did not point at -Apply for the action.'
+          }
+          Invoke-Local @('storage-cleanup', '-Apply') 'Session Recovery storage cleanup' @(0) | Out-Null
+
+          # storage-health is the eighth local report and reads the same profile.
+          Invoke-Local @('storage-health')  'Session Recovery storage health' @(0) | Out-Null
+          Write-Host 'PASS all eight local commands answered with the app closed.'
+
       - name: Prove storage health and quarantine
         shell: pwsh
         run: |
