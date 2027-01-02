@@ -36,6 +36,18 @@ run against the C# tray app, giving the same answers and the same exit codes. A 
 against a C# server written to match it proves the two halves agree with each other, not with what
 shipped.
 
+## "Accepted" means dispatched, not done
+
+The pipe answers `{"accepted":true}` as soon as a command is queued for the app's UI thread - the
+old server did the same, and a script's timing is built around it. It does not mean the command
+ran. A command that the app cannot carry out right now (the capture page is not open, protection is
+off) writes the reason into the Studio's own status line, in words a person can act on, because the
+wire has nowhere to put a refusal and silence would be a lie a script believes.
+
+The client waits 2500 ms to connect and 2500 ms for the answer, which is what `Send-SRControl` in
+the old product waits. A command queued to a UI thread that is busy, modal or gone is a hang, and a
+hang in a script driving a recovery tool is indistinguishable from the tool being broken.
+
 ## The commands
 
 Eight reach the running app over the pipe:

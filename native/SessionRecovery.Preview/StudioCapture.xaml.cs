@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -53,6 +53,9 @@ public sealed partial class StudioCapture : UserControl
             FlowDirection = _culture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         }
         ConfigureDesktopTestReport();
+#if SESSION_RECOVERY_DESKTOP_TEST
+        StartControlServer();
+#endif
         Eyebrow.Text = L("RECOVERY STUDIO  /  THIS PC", "استوديو الاستعادة · هذا الكمبيوتر");
         CaptureNow.Content = L("Capture now", "التقاط الآن");
         OpenRestore.Content = L("Review a restore", "مراجعة الاستعادة");
