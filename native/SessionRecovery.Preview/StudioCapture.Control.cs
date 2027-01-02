@@ -44,6 +44,7 @@ public sealed partial class StudioCapture
             var saved = await service.SaveAsync(draft, selected, _windowToken);
             Status.Text = L($"Snapshot saved from the command line: {saved.Targets.Count} item(s).",
                 $"حُفظت اللقطة من سطر الأوامر: {saved.Targets.Count} عنصرًا.");
+            RecordControlOutcome("snapshot", $"captured {saved.Targets.Count} item(s)");
             await RefreshHistoryAsync(Status.Text);
         }
         catch (OperationCanceledException) { }
@@ -52,6 +53,22 @@ public sealed partial class StudioCapture
             Status.Text = L($"Snapshot from the command line failed: {exception.Message}",
                 $"فشل الالتقاط من سطر الأوامر: {exception.Message}");
         }
+    }
+
+    // A command that was dispatched finishes long after the wire has answered, and until now the
+    // only place it said what happened was the status line in a window a script cannot read. This
+    // writes the outcome where the local `status` report can find it, so "accepted" stops being the
+    // last thing a script can learn.
+    private void RecordControlOutcome(string command, string outcome)
+    {
+        try
+        {
+            string folder = Path.Combine(LocalCaptureStore.OpenProfile(_profile).Root, "Control");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "last-command.txt"),
+                $"{DateTimeOffset.Now:O}\t{command}\t{outcome}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
     }
 
     // The sentence goes both to the person looking at the window and back along the pipe, so a
@@ -97,7 +114,7 @@ public sealed partial class StudioCapture
                         "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
                 if (_allRows.FirstOrDefault(row => row.CanRestore) is not { Digest: { } digest } newest)
                     return Refuse(L("There is no readable snapshot to restore.", "لا لقطة مقروءة للاستعادة."));
-                _ = unattended ? RestoreUnattendedAsync(newest.Id, digest) : RestoreFromCommand(newest.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync("restore-latest", newest.Id, digest) : RestoreFromCommand(newest.Id, digest);
                 return null;
             }
             case "undo-restore":
@@ -111,7 +128,7 @@ public sealed partial class StudioCapture
                 if (_allRows.FirstOrDefault(row => RowKey(row) == key) is not { Digest: { } digest } checkpoint)
                     return Refuse(L("The checkpoint from before the last restore is no longer available.",
                         "نقطة الحفظ السابقة للاستعادة الأخيرة لم تعد متاحة."));
-                _ = unattended ? RestoreUnattendedAsync(checkpoint.Id, digest) : RestoreFromCommand(checkpoint.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync("undo-restore", checkpoint.Id, digest) : RestoreFromCommand(checkpoint.Id, digest);
                 return null;
             }
             case "workspace-save":
@@ -133,7 +150,7 @@ public sealed partial class StudioCapture
                 if (match is null || !match.CanRestore || match.Digest is not { } digest)
                     return Refuse(L($"No workspace is named \"{name}\".",
                         $"لا توجد مساحة عمل باسم \"{name}\"."));
-                _ = unattended ? RestoreUnattendedAsync(match.Id, digest) : RestoreFromCommand(match.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync("workspace-restore", match.Id, digest) : RestoreFromCommand(match.Id, digest);
                 return null;
             }
             default:
@@ -172,7 +189,7 @@ public sealed partial class StudioCapture
     // The consent object is still the gate, driven in order rather than bypassed: review, present,
     // the same MayOpen check the window runs, then open. What -Unattended supplies is the one thing
     // a person supplies in the window, which is ticking the box.
-    private async Task RestoreUnattendedAsync(Guid id, string digest)
+    private async Task RestoreUnattendedAsync(string command, Guid id, string digest)
     {
         try
         {
@@ -223,6 +240,7 @@ public sealed partial class StudioCapture
                     $"استُعيدت دون تأكيد: {evidence.Result.Status}، {evidence.Result.AcknowledgedRequests} طلبًا مؤكدًا، {evidence.Observed} من {evidence.Applications} نافذة تطبيق مرصودة.");
             }, _windowToken);
             Status.Text = outcome;
+            RecordControlOutcome(command, outcome);
             await RefreshHistoryAsync(Status.Text);
         }
         catch (OperationCanceledException) { }
@@ -230,6 +248,7 @@ public sealed partial class StudioCapture
         {
             Status.Text = L($"Restore without a confirmation failed: {exception.Message}",
                 $"فشلت الاستعادة دون تأكيد: {exception.Message}");
+            RecordControlOutcome(command, "failed: " + exception.Message);
         }
     }
 
@@ -266,6 +285,7 @@ public sealed partial class StudioCapture
             ApplyHistoryFilter();
             Status.Text = L($"Saved workspace \"{name}\" with {saved.Targets.Count} item(s).",
                 $"حُفظت مساحة العمل \"{name}\" بـ {saved.Targets.Count} عنصرًا.");
+            RecordControlOutcome("workspace-save", $"named \"{name}\" on a capture of {saved.Targets.Count} item(s)");
             await RefreshHistoryAsync(Status.Text);
         }
         catch (OperationCanceledException) { }

@@ -150,14 +150,16 @@ jobs:
               if ($text -notmatch 'Snapshots:\s+(\d+)') { throw "status did not report a snapshot count: $text" }
               return [int]$Matches[1]
             }
-            # The value of status's "Last restore:" line. Read line by line: the report is several
+            # The value of one named line from status. Read line by line: the report is several
             # lines and a regex anchored with $ only matches the end of the whole string.
-            function Last-Restore {
+            function Status-Line([string]$name) {
               $text = (& $control -Command status 2>&1) -join "`n"
-              $line = ($text -split "`n" | Where-Object { $_ -match '^\s*Last restore:' } | Select-Object -First 1)
-              if (-not $line) { throw "status did not report a last restore line: $text" }
-              return ($line -replace '^\s*Last restore:\s*', '').Trim()
+              $line = ($text -split "`n" | Where-Object { $_ -match "^\s*${name}:" } | Select-Object -First 1)
+              if (-not $line) { throw "status did not report a $name line: $text" }
+              return ($line -replace "^\s*${name}:\s*", '').Trim()
             }
+            function Last-Restore { Status-Line 'Last restore' }
+            function Last-Command { Status-Line 'Last command' }
 
             # The old client, unchanged, against the C# app. This is the proof that the wire is the
             # old wire, and it is also the first capture: its snapshot is a real one.
@@ -188,22 +190,28 @@ jobs:
 
             # A restore asked for without a confirmation must restore and must not open a window.
             # The result is read from status, which is the only place a script can read it.
-            $restoreBefore = Last-Restore
-            Write-Host "last restore before: $restoreBefore"
+            Write-Host "last restore before: $(Last-Restore)"
+            Write-Host "last command before: $(Last-Command)"
             $unattended = & $control -Command restore-latest -Unattended 2>&1
             $unattended | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "restore-latest -Unattended exited ${LASTEXITCODE}: $($unattended -join ' ')" }
             if (($unattended -join "`n") -match 'Refused: ') { throw "restore-latest -Unattended was refused: $($unattended -join ' ')" }
-            $restored = $false
-            for ($i = 0; $i -lt 24 -and -not $restored; $i++) {
+            # The wire answers before the restore runs, so the outcome is read from status. A restore
+            # that is accepted and then reports nothing is the failure this is here to catch.
+            $outcome = ''
+            for ($i = 0; $i -lt 30 -and $outcome -eq ''; $i++) {
               Start-Sleep -Seconds 5
-              $value = Last-Restore
-              if ($value -ne 'none recorded') {
-                $restored = $true
-                Write-Host "last restore after $((($i + 1) * 5))s: $value"
-              }
+              $value = Last-Command
+              if ($value -match '^restore-latest - ') { $outcome = $value }
             }
-            if (-not $restored) { throw 'restore-latest -Unattended was accepted but no restore was recorded.' }
+            if ($outcome -eq '') { throw 'restore-latest -Unattended was accepted but recorded no outcome in 150s.' }
+            Write-Host "unattended restore outcome: $outcome"
+            if ($outcome -notmatch '^restore-latest - Restored without a confirmation') {
+              throw "the unattended restore did not restore: $outcome"
+            }
+            $lastRestore = Last-Restore
+            Write-Host "last restore after: $lastRestore"
+            if ($lastRestore -eq 'none recorded') { throw 'the unattended restore was reported but no restore outcome was recorded.' }
             $windows = Restore-Windows
             if ($windows.Count -ne 0) { throw "an unattended restore opened a window: $($windows -join ', ')" }
             Write-Host 'PASS restore-latest -Unattended restored without a confirmation and opened no window.'

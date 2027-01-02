@@ -57,6 +57,7 @@ internal static class LocalReports
         // A restore asked for from a script has no window to look at, so the only place its result
         // can be read is here.
         var last = overview.History.OrderByDescending(item => item.Time).FirstOrDefault();
+        write("  Last command:    " + LastCommand(store));
         write("  Last restore:    " + (last is null
             ? "none recorded"
             : $"{last.Status}, {last.Requested} item(s), {last.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}"));
@@ -178,6 +179,28 @@ internal static class LocalReports
     {
         write($"{command} is not built yet. This build answers status, storage-health and confidence locally, and the eight commands that reach the running app.");
         return 1;
+    }
+
+    // A command that reaches the running app is answered before it has run, so its outcome lands
+    // here rather than on stdout. Without this, "accepted" is the last thing a script can learn.
+    private static string LastCommand(LocalCaptureStore store)
+    {
+        try
+        {
+            string path = Path.Combine(store.Root, "Control", "last-command.txt");
+            if (!File.Exists(path)) return "none since the app started";
+            string[] parts = File.ReadAllText(path).Split('\t');
+            if (parts.Length < 3) return "unreadable";
+            string when = DateTimeOffset.TryParse(parts[0], CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out var stamp)
+                ? stamp.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                : "unknown time";
+            return $"{parts[1]} - {parts[2]} ({when})";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "unreadable: " + exception.Message;
+        }
     }
 
     private static string Latest(IReadOnlyList<LocalCaptureSummary> rows)
