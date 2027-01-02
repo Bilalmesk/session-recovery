@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Security.Cryptography;
 using SessionRecovery.Presentation;
 
@@ -126,6 +126,7 @@ LocalRestoreConsentContracts.Run(Check);
 await SnapshotComparisonSessionContracts.RunAsync(Check);
 await BrowserTabReviewSessionContracts.RunAsync(Check);
 DesktopTestSupportContracts.Run(Check);
+ParityTableContracts.Run(Check);
 
 sealed class ScratchCopies : IDisposable
 {

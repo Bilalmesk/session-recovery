@@ -56,16 +56,20 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | green | contracts `UpdateContracts` (which manifest is accepted: version, tag, draft, prerelease, asset URL, state, size, sha256 shape) | yes |
 | Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring) | no |
 | Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing - blocked** | none: a manifest has to point at a published asset, and there is no 5.x release. Blocked on a release, not on work | no |
+| Control command line | `Control-SessionRecovery.ps1`: fifteen commands for scripts, shortcuts and other tools, eight of them over the `SessionRecoveryControl` pipe | **missing** | none: the port has no command line and no control pipe yet | no |
 | Uninstall keeps data | `Uninstall-SessionRecovery.ps1` removes program, keeps snapshots | green | installer | no |
 | Import 4.x history | not in the old product | green | contracts `LegacyImportContracts` | yes |
 
 ## Summary
 
-49 rows. Green: 48. Unproven: 0. Missing: 1.
+50 rows. Green: 48. Unproven: 0. Missing: 2.
 
 Missing rows, named:
 
-1. **Winget entry**
+1. **Winget entry** - blocked on a release.
+2. **Control command line** - not built. The old product has fifteen commands for scripts and
+   shortcuts; the port has none, and `src/Control-SessionRecovery.ps1` had no row here until it
+   was found by reading the source files rather than the table.
 
 Two rows are green but carry `no` in the Windows column, because the only suite that proves
 them runs in the contracts job on `ubuntu-24.04`: **Installer** and **Uninstall keeps data**.
@@ -94,6 +98,42 @@ a healthy profile moves nothing and keeps the capture readable; the aged unreada
 interrupted write moved into Quarantine and the fresh one stayed; the readable capture is still
 listed, still readable and still restorable. The fixture seeds its own inputs and writes the readable
 capture through the manual-capture path, so nothing about the check depends on a person.
+
+## Source files read
+
+Every PowerShell file the old product ships, and the rows it produces. A file missing from this
+table is a feature nobody wrote a row for, which is how the control command line was missed: the
+rows were read from `src/*.ps1` and one whole file never became a row. `ParityTableContracts`
+fails when a file on disk is absent from this table, when an entry names a file that is not there,
+or when a green row's evidence cites a run that is not in the ledger below.
+
+| File | Rows it produces |
+| --- | --- |
+| `src/Control-SessionRecovery.ps1` | Control command line (missing) |
+| `src/Diagnostics.ps1` | Recovery insights, recovery score |
+| `src/InstallManifest.ps1` | Installer |
+| `src/Restore-Session.ps1` | Approved restore, restore receipts, selective restore |
+| `src/Save-Session.ps1` | Manual capture, periodic snapshot, snapshot verification |
+| `src/Strings.ps1` | Nine languages |
+| `src/Studio-SessionRecovery.ps1` | Snapshot timeline and search, settings, workspaces |
+| `src/StudioControlsLoader.ps1` | nothing: a WinForms control cache, no user-visible behaviour, dropped by design |
+| `src/StudioTheme.ps1` | Fourteen themes |
+| `src/Tray-SessionRecovery.ps1` | Tray, capture hotkey, start at sign-in, control pipe server |
+| `src/Watch-Session.ps1` | Periodic snapshot, logon and event snapshots, pause visibility |
+| `Install-SessionRecovery.ps1` | Installer |
+| `Uninstall-SessionRecovery.ps1` | Uninstall keeps data |
+
+## Run ledger
+
+Every run id this file cites, with the job that proved the row and the runner it ran on. A run id
+that is not here, or that here is not a Windows runner, cannot be the evidence for a row whose
+Windows column says yes.
+
+| Run | Workflow | Job | Runner | Conclusion |
+| --- | --- | --- | --- | --- |
+| 51421848771 | Native C# verification | Windows surfaces | windows-2025 | success |
+| 51589457266 | Native C# verification | Windows build, desktop and screenshots | windows-2025 | success |
+| 52587424938 | Native C# verification | Windows surfaces | windows-2025 | success |
 
 ## The port, proved from a build rather than from source
 
