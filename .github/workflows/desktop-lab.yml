@@ -3,6 +3,15 @@ on:
   pull_request:
     branches: [main]
     paths: ['native/**', '.github/workflows/desktop-lab.yml']
+  # Added for the C# port branch, and only for it. `pull_request` and `workflow_dispatch` both
+  # read the workflow set from the default branch, and this file is no longer on main (9d712d5
+  # returned main to the PowerShell product), so neither can start this lab on a port branch.
+  # `push` runs the workflow as it exists in the pushed commit, which is the only way left to
+  # install and uninstall the built package on Windows without changing main.
+  # Delete this block when the port is done: it exists for this branch and nothing else.
+  push:
+    branches: [csharp/legacy-import-and-storage-health]
+    paths: ['native/**', '.github/workflows/desktop-lab.yml']
 permissions:
   contents: read
 env:
