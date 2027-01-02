@@ -120,7 +120,9 @@ internal sealed class DesktopControlServer
             finally { decided.Set(); }
         });
         if (!queued) return Refused("the app window is not available");
-        if (!decided.Wait(DecisionTimeoutMilliseconds)) return "{\"accepted\":true}";
+        // Neither ran nor refused yet: dispatched, undecided. Saying "accepted" alone would leave a
+        // script guessing between the two, and the honest answer is that the app has not said.
+        if (!decided.Wait(DecisionTimeoutMilliseconds)) return "{\"accepted\":true,\"pending\":true}";
         return refusal is null ? "{\"accepted\":true}" : Refused(refusal);
     }
 

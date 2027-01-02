@@ -47,15 +47,19 @@ wire has nowhere to put a refusal and silence would be a lie a script believes.
 A script that needs to tell the two apart can: the reply carries `refused` beside `accepted` when
 the app took the command and could not run it.
 
-    {"accepted":true}                                  dispatched, and it ran
-    {"accepted":true,"refused":"the capture page ..."}  dispatched, and it did not run
+    {"accepted":true}                                   dispatched, and it ran
+    {"accepted":true,"refused":"the capture page ..."}   dispatched, and it did not run
+    {"accepted":true,"pending":true}                     dispatched, and not decided yet
+
+`pending` means the app had the command and had not decided within one second - it is neither done
+nor refused. The Studio's status line carries the outcome when it arrives; a script that must know
+should run `status` rather than assume either way.
 
 The old client parses the reply with `ConvertFrom-Json` and reads no field, so the first field
 being exactly what it was means the old script is untouched. This is how a frozen wire is extended
 rather than unfrozen. The port's own client prints the old accepted line, then a `Refused:` line,
 and exits 1 - a script that only reads the exit code must not see success for a command that did
-not run. The refusal is added only when the app decides within one second; a busy UI thread gets
-the old answer, because a reply that never comes is worse than one that says only "accepted".
+not run. 
 
 The client waits 2500 ms to connect and 2500 ms for the answer, which is what `Send-SRControl` in
 the old product waits. A command queued to a UI thread that is busy, modal or gone is a hang, and a
