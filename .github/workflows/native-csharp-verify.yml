@@ -137,9 +137,16 @@ jobs:
             $taken | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "snapshot exited ${LASTEXITCODE}: $($taken -join ' ')" }
             Write-Host 'PASS snapshot through the pipe was accepted.' 
-            Start-Sleep -Seconds 8
-            $after = Capture-Count
-            if ($after -le $before) { throw "snapshot was accepted but no capture appeared: $before before, $after after." }
+            # A capture scans the desktop, writes, then reads itself back, so it is not instant. Poll
+            # rather than sleeping a guessed number of seconds, and print each sample so a failure
+            # says whether nothing happened or it happened after the last look.
+            $after = $before
+            for ($i = 0; $i -lt 24 -and $after -le $before; $i++) {
+              Start-Sleep -Seconds 5
+              $after = Capture-Count
+              Write-Host "capture count after $((($i + 1) * 5))s: $after"
+            }
+            if ($after -le $before) { throw "snapshot was accepted but no capture appeared in 120s: $before before, $after after." }
             Write-Host "PASS snapshot through the pipe took a capture ($before before, $after after)."
 
             # A command the app cannot carry out must come back refused, with a sentence and exit 1,

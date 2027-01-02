@@ -22,19 +22,30 @@ public sealed partial class StudioCapture
         };
     }
 
-    // The same background capture the automatic protection takes, which is what the old control
-    // command did. It answers as soon as it is dispatched and reports the outcome in the status line
-    // when it arrives, because a capture takes longer than the pipe will wait.
+    // The old control command took a snapshot with no window involved, and a scheduled task is the
+    // caller that depends on that. This is the same capture the review page takes once the person
+    // confirms, with everything eligible selected, because a command line has nobody to ask. It
+    // does not go through the protection path: that one declines whenever background protection is
+    // switched off, and a command someone typed is not a background capture.
     private async Task SnapshotFromCommand()
     {
         try
         {
-            var result = await LocalCaptureStore.ProtectWorkspaceAsync(false, _windowToken, false);
-            Status.Text = result == CheckpointResult.Saved
-                ? L("Snapshot saved from the command line.", "حُفظت اللقطة من سطر الأوامر.")
-                : L($"Snapshot from the command line did not save: {result}.", $"لم تُحفظ اللقطة من سطر الأوامر: {result}.");
-            if (result == CheckpointResult.Saved) await RefreshHistoryAsync(Status.Text);
+            var service = LocalCaptureService.OpenProfile(_profile);
+            var draft = await service.DiscoverAsync(_windowToken);
+            if (draft.Items.Count == 0)
+            {
+                Status.Text = L("Snapshot from the command line found no eligible apps or folders.",
+                    "لم يجد الالتقاط من سطر الأوامر تطبيقات أو مجلدات مؤهلة.");
+                return;
+            }
+            var selected = draft.Items.Select(item => item.Index).ToArray();
+            var saved = await service.SaveAsync(draft, selected, _windowToken);
+            Status.Text = L($"Snapshot saved from the command line: {saved.Targets.Count} item(s).",
+                $"حُفظت اللقطة من سطر الأوامر: {saved.Targets.Count} عنصرًا.");
+            await RefreshHistoryAsync(Status.Text);
         }
+        catch (OperationCanceledException) { }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Status.Text = L($"Snapshot from the command line failed: {exception.Message}",
