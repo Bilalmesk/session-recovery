@@ -67,11 +67,26 @@ Missing rows, named:
 
 1. **Winget entry**
 
-Unproven rows, named (implemented, no automated proof, so not counted as done): Storage health and quarantine.
+Two rows are green but carry `no` in the Windows column, because the only suite that proves
+them runs in the contracts job on `ubuntu-24.04`: **Installer** and **Uninstall keeps data**.
+Green on a runner is not the same claim as green on Windows, and the table keeps the
+distinction rather than rounding it away. Every other green row was proved on `windows-2025`.
 
 The four Windows-surface rows moved to green on run 51421848771 of `Native C# verification`, job "Windows surfaces (tray, themes, shortcut, sign-in)", which prints `PASS tray icon, Ctrl+Alt+S registration and start-at-sign-in entry.`, `PASS the three switches turn back off and leave no entry and no shortcut.` and `PASS 14 named palettes beyond Default, and the chosen one survives a save.`
 
-## Where the one row that is not green stands
+## Where the rows that are not green stand
+
+**Winget.** Not built, and blocked rather than open. A winget manifest has to point at a published
+asset, and the port has no release: main is the PowerShell 4.0.1 product by the owner's decision, so
+the C# version has nothing to publish yet. The row moves when the port is released, and not before.
+Nobody should re-open this as outstanding work until then.
+
+**Installer** and **Uninstall keeps data.** Green, and proved by `native/installer` tests that run
+in the contracts job on `ubuntu-24.04`. They check the Inno Setup wiring rather than installing
+anything. Installing and uninstalling the built package on Windows is what the desktop lab does
+(`desktop-lab.yml`, "exercise the same installer as a disposable standard user"), and that lab has
+only run on Dot's branches so far, not on this one. Until it runs here, these two rows are green on
+Linux and not proved on Windows, and the Windows column says so.
 
 **Storage health and quarantine** moved to green on run 52587424938 of `Native C# verification`,
 job "Windows surfaces", which printed: a healthy profile offers no quarantine action; quarantine on
@@ -79,11 +94,6 @@ a healthy profile moves nothing and keeps the capture readable; the aged unreada
 interrupted write moved into Quarantine and the fresh one stayed; the readable capture is still
 listed, still readable and still restorable. The fixture seeds its own inputs and writes the readable
 capture through the manual-capture path, so nothing about the check depends on a person.
-
-**Winget.** Not built, and blocked rather than open. A winget manifest has to point at a published
-asset, and the port has no release: main is the PowerShell 4.0.1 product by the owner's decision, so
-the C# version has nothing to publish yet. The row moves when the port is released, and not before.
-Nobody should re-open this as outstanding work until then.
 
 ## The port, proved from a build rather than from source
 
