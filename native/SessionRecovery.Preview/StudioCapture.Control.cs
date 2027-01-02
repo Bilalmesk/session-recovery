@@ -205,9 +205,24 @@ public sealed partial class StudioCapture
                     return L($"An unattended restore takes at most {LocalRestoreConsent.MaxItems} items and this capture has {all.Length}. Open the restore window instead.",
                         $"تستعيد الاستعادة غير المراقبة {LocalRestoreConsent.MaxItems} عنصرًا كحد أقصى وهذه اللقطة بها {all.Length}. افتح نافذة الاستعادة بدلًا من ذلك.");
                 var review = ApprovedRestore.OpenProfile(_profile).Review(id, digest, all, _windowToken);
+                string skipped = string.Empty;
+                if (review.Plan is null && review.Status == RestoreReviewStatus.TargetUnavailable && review.Issues.Count > 0)
+                {
+                    // One item that has moved, gone or become unsafe should not make an unattended
+                    // restore refuse everything else. The window lets a person drop that row; with
+                    // nobody there, the restore opens what is still available and says what it left.
+                    string why = string.Join(", ", review.Issues.OrderBy(pair => pair.Key)
+                        .Select(pair => $"#{pair.Key} {pair.Value}"));
+                    int[] keep = all.Where(index => !review.Issues.ContainsKey(index)).ToArray();
+                    if (keep.Length == 0)
+                        return L($"Nothing in this capture is still available to open: {why}.",
+                            $"لا يوجد في هذه اللقطة ما يمكن فتحه الآن: {why}.");
+                    review = ApprovedRestore.OpenProfile(_profile).Review(id, digest, keep, _windowToken);
+                    skipped = L($" Left out {all.Length - keep.Length} item(s): {why}.", $" استُثني {all.Length - keep.Length} عنصرًا: {why}.");
+                }
                 if (review.Plan is not { } plan)
-                    return L($"The restore was not approved: {review.Status}. Nothing was opened.",
-                        $"لم تُعتمد الاستعادة: {review.Status}. لم يُفتح شيء.");
+                    return L($"The restore was not approved: {review.Status}. Nothing was opened.{skipped}",
+                        $"لم تُعتمد الاستعادة: {review.Status}. لم يُفتح شيء.{skipped}");
                 var prepared = DesktopTestBuild.Active ? plan.ForFreshReview(_windowToken) : plan;
                 if (!consent.Present(revision, prepared.ReviewId, prepared.Targets.Select(target => target.Index)))
                     return L("The restore did not match the items that were reviewed. Nothing was opened.",
@@ -236,8 +251,8 @@ public sealed partial class StudioCapture
                 catch (Exception exception) when (exception is not OutOfMemoryException) { }
                 LocalCaptureStore.SaveOutcome(prepared.SnapshotIdForReview, evidence, undo);
                 consent.Finish(revision);
-                return L($"Restored without a confirmation: {evidence.Result.Status}, {evidence.Result.AcknowledgedRequests} request(s) acknowledged, {evidence.Observed} of {evidence.Applications} app window(s) observed.",
-                    $"استُعيدت دون تأكيد: {evidence.Result.Status}، {evidence.Result.AcknowledgedRequests} طلبًا مؤكدًا، {evidence.Observed} من {evidence.Applications} نافذة تطبيق مرصودة.");
+                return L($"Restored without a confirmation: {evidence.Result.Status}, {evidence.Result.AcknowledgedRequests} request(s) acknowledged, {evidence.Observed} of {evidence.Applications} app window(s) observed.{skipped}",
+                    $"استُعيدت دون تأكيد: {evidence.Result.Status}، {evidence.Result.AcknowledgedRequests} طلبًا مؤكدًا، {evidence.Observed} من {evidence.Applications} نافذة تطبيق مرصودة.{skipped}");
             }, _windowToken);
             Status.Text = outcome;
             RecordControlOutcome(command, outcome);
