@@ -104,7 +104,9 @@ internal static class LocalReports
 
     private static string Latest(IReadOnlyList<LocalCaptureSummary> rows)
     {
-        var newest = rows.Where(row => row.CapturedAt.HasValue).Select(row => row.CapturedAt.Value)
+        // GetValueOrDefault rather than .Value: the filter does not narrow for the compiler, and a
+        // warning is an error here, which is the compiler being right about a habit worth dropping.
+        var newest = rows.Where(row => row.CapturedAt.HasValue).Select(row => row.CapturedAt.GetValueOrDefault())
             .DefaultIfEmpty().Max();
         if (newest == default) return "none yet";
         var minutes = (int)Math.Max(0, (DateTimeOffset.Now - newest).TotalMinutes);
