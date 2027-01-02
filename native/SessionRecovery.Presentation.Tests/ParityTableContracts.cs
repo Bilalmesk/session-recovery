@@ -44,8 +44,11 @@ internal static class ParityTableContracts
             .Where(cells => cells.Length >= 2 && cells[0].StartsWith('`'))
             .Select(cells => cells[0].Trim('`'))
             .ToArray();
-        var onDisk = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.ps1").Select(Path.GetFileName)
-            .Concat(Directory.EnumerateFiles(root, "*.ps1").Select(Path.GetFileName))
+        // Paths are written the way a reader finds them: src/Name.ps1 for the module files,
+        // Name.ps1 for the two at the repository root.
+        var onDisk = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.ps1")
+            .Select(file => "src/" + Path.GetFileName(file))
+            .Concat(Directory.EnumerateFiles(root, "*.ps1").Select(file => Path.GetFileName(file)))
             .OfType<string>()
             .ToArray();
         var uncovered = onDisk.Where(file => !listed.Contains(file)).ToArray();
