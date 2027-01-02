@@ -40,7 +40,7 @@ internal static class ParityTableContracts
         // Every PowerShell file the old product ships produces at least one row, and every row's
         // file is still there. A file on disk with no entry is the failure this check exists for.
         var listed = Section(text, "## Source files read")
-            .SelectMany(TableRows)
+            .SelectMany(block => TableRows(block))
             .Where(cells => cells.Length >= 2 && cells[0].StartsWith('`'))
             .Select(cells => cells[0].Trim('`'))
             .ToArray();
