@@ -133,7 +133,7 @@ jobs:
             $before = Capture-Count
             $taken = & $control -Command snapshot 2>&1
             $taken | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -ne 0) { throw "snapshot exited $LASTEXITCODE: $($taken -join ' ')" }
+            if ($LASTEXITCODE -ne 0) { throw "snapshot exited ${LASTEXITCODE}: $($taken -join ' ')" }
             Start-Sleep -Seconds 8
             $after = Capture-Count
             if ($after -le $before) { throw "snapshot was accepted but no capture appeared: $before before, $after after." }
