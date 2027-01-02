@@ -33,6 +33,7 @@ internal static class LocalReports
                 "verify" => Verify(store, write),
                 "storage-cleanup" => StorageCleanup(store, write, apply),
                 "drill" => Drill(store, write),
+                "workspaces" => Workspaces(store, write),
                 _ => NotBuilt(command, write)
             };
         }
@@ -137,6 +138,34 @@ internal static class LocalReports
         }
         write($"  Checked capture: {newest.Id:N}");
         return blocked == 0 && report.Checked > 0 ? 0 : 1;
+    }
+
+    private static int Workspaces(LocalCaptureStore store, Action<string> write)
+    {
+        // A named workspace is a capture with a name in the preference annotations, not a separate
+        // store: DesktopAnnotation carries Workspace alongside the pin and the note, keyed by the
+        // capture and its digest. So listing them means reading the annotations and matching them
+        // back to captures that still exist.
+        var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+        var rows = store.List(default).ToDictionary(row => row.Id);
+        var named = new List<(string Name, LocalCaptureSummary Row)>();
+        foreach (var pair in prefs.Items)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Value.Workspace)) continue;
+            if (pair.Key.Length < 32 || !Guid.TryParseExact(pair.Key[..32], "N", out var id)) continue;
+            if (rows.TryGetValue(id, out var row)) named.Add((pair.Value.Workspace, row));
+        }
+        if (named.Count == 0)
+        {
+            write("No named workspaces have been saved yet.");
+            return 0;
+        }
+        foreach (var (name, row) in named.OrderByDescending(item => item.Row.CapturedAt))
+        {
+            string when = row.CapturedAt is { } at ? at.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "unknown time";
+            write($"{name}  -  saved {when}  -  {row.Apps} app(s), {row.Folders} folder(s), {row.Tabs} tab(s)");
+        }
+        return 0;
     }
 
     private static int NotBuilt(string command, Action<string> write)
