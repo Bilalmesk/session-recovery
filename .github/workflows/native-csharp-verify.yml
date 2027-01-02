@@ -118,11 +118,30 @@ jobs:
             }
             Write-Host 'PASS the old control script reached the C# app and was answered.'
 
-            # The port's client reads the rest of the reply. The Studio is not on the capture page,
-            # so snapshot must come back refused with a sentence and a non-zero exit code.
+            # The port's client, and the effect rather than the reply. The Studio opens on the
+            # capture page, so a snapshot through the pipe should take one: count the captures
+            # before and after with the same client, which is the only assertion here that a
+            # command did anything.
             $control = Join-Path $env:GITHUB_WORKSPACE 'native/SessionRecovery.Control/bin/Release/net10.0-windows/win-x64/SessionRecovery.Control.exe'
             if (-not (Test-Path $control)) { throw "The control client was not built at $control." }
-            $refused = & $control -Command snapshot 2>&1
+            function Capture-Count {
+              $text = (& $control -Command status 2>&1) -join "`n"
+              Write-Host $text
+              if ($text -notmatch 'Snapshots:\s+(\d+)') { throw "status did not report a snapshot count: $text" }
+              return [int]$Matches[1]
+            }
+            $before = Capture-Count
+            $taken = & $control -Command snapshot 2>&1
+            $taken | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "snapshot exited $LASTEXITCODE: $($taken -join ' ')" }
+            Start-Sleep -Seconds 8
+            $after = Capture-Count
+            if ($after -le $before) { throw "snapshot was accepted but no capture appeared: $before before, $after after." }
+            Write-Host "PASS snapshot through the pipe took a capture ($before before, $after after)."
+
+            # A command the app cannot run yet must come back refused, with a sentence and exit 1,
+            # rather than looking like a dispatch that quietly did nothing.
+            $refused = & $control -Command restore-latest 2>&1
             $refused | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 1) { throw "Expected exit code 1 for a refused command, got $LASTEXITCODE." }
             if (-not (($refused -join "`n") -match 'Refused: .+')) {
@@ -130,13 +149,7 @@ jobs:
             }
             Write-Host 'PASS a command the app could not run was refused with a sentence and exit code 1.'
 
-            # And a local command must answer while the app is running and holding the store.
-            $status = & $control -Command status 2>&1
-            $status | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -ne 0) { throw "status exited $LASTEXITCODE while the Studio was running." }
-            if (-not (($status -join "`n") -match 'Data folder:')) { throw 'status did not print the data folder it opened.' }
             Write-Host 'PASS a local command answered while the Studio was running.'
-          }
           finally {
             if (-not $app.HasExited) { $app.Kill() }
           }
