@@ -32,6 +32,7 @@ internal static class LocalReports
                 "confidence" => Confidence(store, write),
                 "verify" => Verify(store, write),
                 "storage-cleanup" => StorageCleanup(store, write, apply),
+                "drill" => Drill(store, write),
                 _ => NotBuilt(command, write)
             };
         }
@@ -112,6 +113,30 @@ internal static class LocalReports
         write($"  Quarantined:      {plan.Files} file(s)");
         write($"  Freed:            {Kilobytes(plan.Bytes)}");
         return 0;
+    }
+
+    private static int Drill(LocalCaptureStore store, Action<string> write)
+    {
+        var newest = store.List(default)
+            .Where(row => row.Status == LocalCaptureStatus.Ready && row.SourceSha256 is not null)
+            .OrderByDescending(row => row.CapturedAt).FirstOrDefault();
+        write("Session Recovery recovery drill");
+        if (newest is null)
+        {
+            write("  No readable snapshot is available to check.");
+            return 1;
+        }
+        var report = DesktopDrill.Evaluate(store, newest.Id, newest.SourceSha256!, null, null, default);
+        int blocked = report.Checked - report.Available;
+        write("  " + (report.Checked > 0 && blocked == 0 ? "Ready." : "Not ready."));
+        write($"  Restorable: {report.Available} of {report.Checked} item(s); {blocked} blocked; {report.ExcludedNow} now excluded");
+        if (newest.CapturedAt is { } captured)
+        {
+            var minutes = (int)Math.Max(0, (DateTimeOffset.Now - captured).TotalMinutes);
+            write($"  Data-loss exposure: about {minutes} minute(s) since the snapshot.");
+        }
+        write($"  Checked capture: {newest.Id:N}");
+        return blocked == 0 && report.Checked > 0 ? 0 : 1;
     }
 
     private static int NotBuilt(string command, Action<string> write)
