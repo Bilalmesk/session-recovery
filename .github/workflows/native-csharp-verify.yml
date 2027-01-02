@@ -233,7 +233,7 @@ jobs:
             # asserts - an exit code of 0 with no window would be a restore that restores nothing.
             $restore = & $control -Command workspace-restore -Name 'ci-workspace-4181' 2>&1
             $restore | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -ne 0) { throw "workspace-restore of a real workspace exited $LASTEXITCODE: $($restore -join ' ')" }
+            if ($LASTEXITCODE -ne 0) { throw "workspace-restore of a real workspace exited ${LASTEXITCODE}: $($restore -join ' ')" }
             if (($restore -join "`n") -match 'Refused: ') { throw 'workspace-restore of a real workspace was refused.' }
             $windows = @()
             for ($i = 0; $i -lt 12 -and $windows.Count -eq 0; $i++) {
