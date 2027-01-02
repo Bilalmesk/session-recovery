@@ -51,7 +51,7 @@ before anything has started, when something has already gone wrong:
 ## Exit codes
 
     0   the command ran and said so
-    1   the command ran and failed, or the arguments were wrong
+    1   the command ran and failed, or the arguments were wrong, or verify found a corrupt capture
     2   the command needed the running app and the app was not there
 
 `snapshot` is the exception: with no app listening it falls back to capturing locally, because that

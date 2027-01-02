@@ -30,6 +30,7 @@ internal static class LocalReports
                 "status" => Status(store, write),
                 "storage-health" => StorageHealth(store, write),
                 "confidence" => Confidence(store, write),
+                "verify" => Verify(store, write),
                 _ => NotBuilt(command, write)
             };
         }
@@ -80,6 +81,19 @@ internal static class LocalReports
         write($"  Grade: {grade}");
         foreach (string finding in overview.Findings) write($"  finding: {finding}");
         return 0;
+    }
+
+    private static int Verify(LocalCaptureStore store, Action<string> write)
+    {
+        var report = SnapshotVerification.Evaluate(store, default);
+        write("Session Recovery snapshot verification");
+        write($"  Snapshots: {report.Total}");
+        write($"  {report.Verified} verified, {report.Warnings} warning(s), {report.Corrupt} corrupt");
+        foreach (var item in report.Items.Where(item => item.Status != SnapshotVerificationStatus.Verified))
+            write($"  {item.Status}: {item.Id:N} - {item.Reason}");
+        // A script that checks its own data wants to branch on this, so corrupt captures are a
+        // non-zero exit rather than a line of text it would have to parse.
+        return report.Corrupt > 0 ? 1 : 0;
     }
 
     private static int NotBuilt(string command, Action<string> write)
