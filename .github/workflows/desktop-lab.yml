@@ -157,3 +157,22 @@ jobs:
             'Validation only. No installer retained'
             '~~~'
           ) >> $env:GITHUB_STEP_SUMMARY
+
+  # The lab job above is allow-listed to a set of branch names, so on a branch it does not admit it
+  # is skipped and this workflow still reports success - a green run whose only job that installs
+  # and uninstalls anything never started. That green gets cited, so it is worse than a red one.
+  # This job exists so the workflow can only be green when the lab actually ran. It changes
+  # nothing about who is allowed in; the guard stays exactly as it is.
+  lab-ran:
+    needs: [desktop-lab]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The lab must have run
+        run: |
+          result="${{ needs.desktop-lab.result }}"
+          echo "desktop-lab result: $result"
+          if [ "$result" = "skipped" ]; then
+            echo "::error::The desktop lab job was skipped, so this run proves nothing about installing or uninstalling on Windows. The job's own guard is an allow-list of branch names; until a branch it admits runs it, the installer rows in native/PARITY.md stay marked Linux."
+            exit 1
+          fi

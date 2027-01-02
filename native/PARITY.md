@@ -54,10 +54,10 @@ Status: **green** = implemented and proved; **unproven** = implemented but no au
 | Capture hotkey | global hotkey for Capture now | green | smoke `--surface-fixture`: Ctrl+Alt+S is free before the app registers it and refused to the fixture afterwards | yes |
 | Start at sign-in | startup shortcut, background protection after Studio exits | green | smoke `--surface-fixture`: the Run entry holds the exact `--sign-in` command while on and is gone when off | yes |
 | Updates | `SRUpdate`, `SRUpdateSignature`: check, download, verify SHA-256 | green | contracts `UpdateContracts` (which manifest is accepted: version, tag, draft, prerelease, asset URL, state, size, sha256 shape) | yes |
-| Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring) | no |
+| Installer | MSI with Typical/Custom, themed uninstaller, in-place upgrade | green | installer (Inno Setup wiring). The lab that installs and uninstalls it on Windows has never run on this branch: its job is skipped by a branch allow-list in `desktop-lab.yml`, so no green run exists for it here | no |
 | Winget entry | `Bilalmesk.SessionRecovery` manifest | **missing - blocked** | none: a manifest has to point at a published asset, and there is no 5.x release. Blocked on a release, not on work | no |
 | Control command line | `Control-SessionRecovery.ps1`: fifteen commands for scripts, shortcuts and other tools, eight of them over the `SessionRecoveryControl` pipe | **missing** | none: the port has no command line and no control pipe yet | no |
-| Uninstall keeps data | `Uninstall-SessionRecovery.ps1` removes program, keeps snapshots | green | installer | no |
+| Uninstall keeps data | `Uninstall-SessionRecovery.ps1` removes program, keeps snapshots | green | installer. Same as the row above: skipped by the branch allow-list, never run on Windows on this branch | no |
 | Import 4.x history | not in the old product | green | contracts `LegacyImportContracts` | yes |
 
 ## Summary
@@ -89,8 +89,13 @@ Nobody should re-open this as outstanding work until then.
 in the contracts job on `ubuntu-24.04`. They check the Inno Setup wiring rather than installing
 anything. Installing and uninstalling the built package on Windows is what the desktop lab does
 (`desktop-lab.yml`, "exercise the same installer as a disposable standard user"), and that lab has
-only run on Dot's branches so far, not on this one. Until it runs here, these two rows are green on
-Linux and not proved on Windows, and the Windows column says so.
+never run on this branch - not because it failed, but because its job never starts: the job's own
+guard is an allow-list of branch names and this branch is not on it. The workflow still reports
+success on every push, which is why the workflow now carries a `lab-ran` job that fails when the
+lab was skipped; a green run of it means the lab ran.
+
+What would change these rows, in one sentence: Dot running the lab from a branch the guard admits,
+or the owner deciding the guard should admit this one. Nothing in the port's code stands in the way.
 
 **Storage health and quarantine** moved to green on run 52587424938 of `Native C# verification`,
 job "Windows surfaces", which printed: a healthy profile offers no quarantine action; quarantine on
