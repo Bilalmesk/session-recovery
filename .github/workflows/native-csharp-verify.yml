@@ -81,6 +81,66 @@ jobs:
           $env:SR_SURFACE_KEEP_OPEN = '1'
           & "$out\SessionRecovery.Preview.Smoke.exe" --surface-fixture $exe
           if ($LASTEXITCODE -ne 0) { throw "The surface fixture failed with $LASTEXITCODE." }
+      # The old client is the proof. src/Control-SessionRecovery.ps1 is what scripts and shortcuts
+      # in the field call, so it - not a client written to match this server - is what has to get an
+      # answer out of the C# app. The port's own client then proves the richer reply, because the
+      # refusal sentence and the pending state are things the old client cannot read.
+      - name: Build the control client for the pipe proof
+        shell: pwsh
+        run: dotnet build native/SessionRecovery.Control -c Release
+      - name: Prove the control pipe with the old client
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The surface fixture leaves its own Studio open, and the app claims a single instance,
+          # so a second launch would exit before it had a pipe. Start from none.
+          Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $installed = Join-Path $env:LOCALAPPDATA 'Bilalmesk\Session Recovery Studio 5.3'
+          $exe = Join-Path $installed 'SessionRecovery.DesktopTest.exe'
+          if (-not (Test-Path $exe)) { throw "The desktop-test Studio is not installed at $exe." }
+          $app = Start-Process -FilePath $exe -PassThru
+          try {
+            $opened = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "The Studio exited with $($app.ExitCode) before it opened a window." }
+              if ($app.MainWindowHandle -ne 0) { $opened = $true; break }
+            }
+            if (-not $opened) { throw 'The Studio did not open a window, so the pipe cannot be proved.' }
+
+            # The old client, unchanged, against the C# app.
+            $old = & pwsh -NoProfile -ExecutionPolicy Bypass -File ./src/Control-SessionRecovery.ps1 -Command snapshot 2>&1
+            $old | ForEach-Object { Write-Host $_ }
+            if (-not ($old -match 'Accepted by the running tray app: snapshot')) {
+              throw 'The old control script did not get its accepted line from the C# app.'
+            }
+            Write-Host 'PASS the old control script reached the C# app and was answered.'
+
+            # The port's client reads the rest of the reply. The Studio is not on the capture page,
+            # so snapshot must come back refused with a sentence and a non-zero exit code.
+            $control = Join-Path $env:GITHUB_WORKSPACE 'native/SessionRecovery.Control/bin/Release/net10.0-windows/win-x64/SessionRecovery.Control.exe'
+            if (-not (Test-Path $control)) { throw "The control client was not built at $control." }
+            $refused = & $control -Command snapshot 2>&1
+            $refused | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 1) { throw "Expected exit code 1 for a refused command, got $LASTEXITCODE." }
+            if (-not (($refused -join "`n") -match 'Refused: .+')) {
+              throw 'A command the app could not run came back without a refusal sentence.'
+            }
+            Write-Host 'PASS a command the app could not run was refused with a sentence and exit code 1.'
+
+            # And a local command must answer while the app is running and holding the store.
+            $status = & $control -Command status 2>&1
+            $status | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "status exited $LASTEXITCODE while the Studio was running." }
+            if (-not (($status -join "`n") -match 'Data folder:')) { throw 'status did not print the data folder it opened.' }
+            Write-Host 'PASS a local command answered while the Studio was running.'
+          }
+          finally {
+            if (-not $app.HasExited) { $app.Kill() }
+          }
+
       - name: Prove storage health and quarantine
         shell: pwsh
         run: |
