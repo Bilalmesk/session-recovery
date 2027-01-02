@@ -22,6 +22,26 @@ public sealed partial class StudioCapture
         };
     }
 
+    // The same background capture the automatic protection takes, which is what the old control
+    // command did. It answers as soon as it is dispatched and reports the outcome in the status line
+    // when it arrives, because a capture takes longer than the pipe will wait.
+    private async Task SnapshotFromCommand()
+    {
+        try
+        {
+            var result = await LocalCaptureStore.ProtectWorkspaceAsync(false, _windowToken, false);
+            Status.Text = result == CheckpointResult.Saved
+                ? L("Snapshot saved from the command line.", "حُفظت اللقطة من سطر الأوامر.")
+                : L($"Snapshot from the command line did not save: {result}.", $"لم تُحفظ اللقطة من سطر الأوامر: {result}.");
+            if (result == CheckpointResult.Saved) await RefreshHistoryAsync(Status.Text);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Status.Text = L($"Snapshot from the command line failed: {exception.Message}",
+                $"فشل الالتقاط من سطر الأوامر: {exception.Message}");
+        }
+    }
+
     // The sentence goes both to the person looking at the window and back along the pipe, so a
     // script that reads the extra field can tell a dispatch from a refusal.
     private string Refuse(string sentence)
@@ -39,12 +59,11 @@ public sealed partial class StudioCapture
         switch (command)
         {
             case "snapshot":
-                if (!_visiblePage || _phase != Phase.History)
-                {
-                    return Refuse(L("Capture now could not run from the command line: the capture page is not open.",
-                        "تعذّر تنفيذ الالتقاط من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
-                }
-                CaptureClicked(this, null!);
+                // The old command took a snapshot in the background, with no window involved, and a
+                // scheduled task is the caller that depends on it. Driving the review page instead
+                // would have made the command fail whenever the page was not open, which is not what
+                // the old product did and not what a script needs.
+                _ = SnapshotFromCommand();
                 return null;
             case "pause":
             case "resume":

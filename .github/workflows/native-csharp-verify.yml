@@ -91,7 +91,9 @@ jobs:
       - name: Prove the control pipe with the old client
         shell: pwsh
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
+          # Not $true here: a non-zero exit is what this step asserts on, and turning it into an
+          # exception hides the output that says why.
+          $PSNativeCommandUseErrorActionPreference = $false
           # The surface fixture leaves its own Studio open, and the app claims a single instance,
           # so a second launch would exit before it had a pipe. Start from none.
           Get-Process SessionRecovery.DesktopTest -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -134,6 +136,7 @@ jobs:
             $taken = & $control -Command snapshot 2>&1
             $taken | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "snapshot exited ${LASTEXITCODE}: $($taken -join ' ')" }
+            Write-Host 'PASS snapshot through the pipe was accepted.' 
             Start-Sleep -Seconds 8
             $after = Capture-Count
             if ($after -le $before) { throw "snapshot was accepted but no capture appeared: $before before, $after after." }
