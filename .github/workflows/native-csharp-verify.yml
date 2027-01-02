@@ -149,6 +149,21 @@ jobs:
             if ($after -le $before) { throw "snapshot was accepted but no capture appeared in 120s: $before before, $after after." }
             Write-Host "PASS snapshot through the pipe took a capture ($before before, $after after)."
 
+            # workspace-save takes a capture and names it, so the name must then appear in the local
+            # workspaces report. That report reads the annotations back from disk, which is the only
+            # thing here that proves the save reached storage rather than a field in memory.
+            $savedWorkspace = & $control -Command workspace-save -Name 'ci-workspace-4181' 2>&1
+            $savedWorkspace | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "workspace-save exited $LASTEXITCODE." }
+            $named = $false
+            for ($i = 0; $i -lt 24 -and -not $named; $i++) {
+              Start-Sleep -Seconds 5
+              $list = (& $control -Command workspaces 2>&1) -join "`n"
+              if ($list -match 'ci-workspace-4181') { $named = $true; Write-Host $list }
+            }
+            if (-not $named) { throw 'workspace-save was accepted but the workspace never appeared in the list.' }
+            Write-Host 'PASS workspace-save took a capture and named it.'
+
             # A command the app cannot carry out must come back refused, with a sentence and exit 1,
             # rather than looking like a dispatch that quietly did nothing. A workspace name that
             # does not exist is a refusal any build has, so the case survives the commands being
@@ -160,6 +175,61 @@ jobs:
               throw 'A command the app could not run came back without a refusal sentence.'
             }
             Write-Host 'PASS a command the app could not run was refused with a sentence and exit code 1.'
+
+            # A workspace that does exist is restored through the Studio's own restore window, which
+            # a person still confirms. The command is accepted and not refused; what happens next is
+            # a window, and the restore itself is the row that already has a green run.
+            $restore = & $control -Command workspace-restore -Name 'ci-workspace-4181' 2>&1
+            $restore | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "workspace-restore of a real workspace exited $LASTEXITCODE: $($restore -join ' ')" }
+            if (($restore -join "`n") -match 'Refused: ') { throw 'workspace-restore of a real workspace was refused.' }
+            Write-Host 'PASS workspace-restore opened the restore window for a named workspace.'
+
+            # restore-latest while that window is open must be refused rather than open a second one
+            # over the top of the first, which would leak the first window.
+            $second = & $control -Command restore-latest 2>&1
+            $second | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 1) { throw "restore-latest with a restore window open exited $LASTEXITCODE, expected 1." }
+            if (-not (($second -join "`n") -match 'Refused: .+already open')) {
+              throw 'restore-latest did not refuse because a restore window was already open.'
+            }
+            Write-Host 'PASS restore-latest refused to open a second restore window.'
+
+            # undo-restore either dispatches or says there is nothing to undo. What it must never do
+            # is answer accepted and stay silent, which is what it used to do.
+            $undo = & $control -Command undo-restore 2>&1
+            $undo | ForEach-Object { Write-Host $_ }
+            $undoText = $undo -join "`n"
+            if ($LASTEXITCODE -eq 1 -and $undoText -notmatch 'Refused: .+') {
+              throw 'undo-restore exited 1 without a refusal sentence.'
+            }
+            if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1) { throw "undo-restore exited $LASTEXITCODE." }
+            Write-Host 'PASS undo-restore answered with either a dispatch or a refusal sentence.'
+
+            # Automatic protection is off in this profile, so pause and resume have nothing to act on
+            # and must say so rather than accept a command that would change nothing.
+            foreach ($pair in @('pause', 'resume')) {
+              $answer = & $control -Command $pair 2>&1
+              $answer | ForEach-Object { Write-Host $_ }
+              if ($LASTEXITCODE -ne 1) { throw "$pair exited $LASTEXITCODE with protection off, expected 1." }
+              if (-not (($answer -join "`n") -match 'Refused: .+protection is off')) {
+                throw "$pair did not refuse with a sentence about protection being off."
+              }
+            }
+            Write-Host 'PASS pause and resume refused with a sentence while protection is off.'
+
+            # workspace-delete takes the name away, and the local report must stop listing it.
+            $deleted = & $control -Command workspace-delete -Name 'ci-workspace-4181' 2>&1
+            $deleted | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "workspace-delete exited $LASTEXITCODE." }
+            $gone = $false
+            for ($i = 0; $i -lt 12 -and -not $gone; $i++) {
+              Start-Sleep -Seconds 2
+              $list = (& $control -Command workspaces 2>&1) -join "`n"
+              if ($list -notmatch 'ci-workspace-4181') { $gone = $true }
+            }
+            if (-not $gone) { throw 'workspace-delete was accepted but the workspace is still listed.' }
+            Write-Host 'PASS workspace-delete removed the name and the list no longer shows it.'
 
             # The two Capture-Count calls above were local commands answering while the Studio was
             # running and holding the store, which is the sharing case.

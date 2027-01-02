@@ -48,9 +48,10 @@ shipped.
 
 The pipe answers `{"accepted":true}` as soon as a command is queued for the app's UI thread - the
 old server did the same, and a script's timing is built around it. It does not mean the command
-ran. A command that the app cannot carry out right now (the capture page is not open, protection is
-off) writes the reason into the Studio's own status line, in words a person can act on, because the
-wire has nowhere to put a refusal and silence would be a lie a script believes.
+ran. A command that the app cannot carry out right now (protection is off, a restore window is
+already open, no workspace has that name) writes the reason into the Studio's own status line, in
+words a person can act on, and the reply carries the same sentence in `refused`, because silence
+would be a lie a script believes.
 
 A script that needs to tell the two apart can: the reply carries `refused` beside `accepted` when
 the app took the command and could not run it.
@@ -94,7 +95,26 @@ before anything has started, when something has already gone wrong:
 `snapshot` is the exception: with no app listening it falls back to capturing locally, because that
 is the case a scheduled task hits.
 
-## One place this deliberately differs from the old script
+## What each command does in the port
+
+| Command | What it does | Where the result goes |
+| --- | --- | --- |
+| `snapshot` | Takes a manual capture of everything eligible - the same capture the review page takes once a person confirms - without needing any page open | The capture appears in history; the count in `status` rises |
+| `pause` / `resume` | Flips the automatic-protection pause | `status` reports the background state; refused with a sentence when protection is off, because there is nothing to pause |
+| `restore-latest` | Opens the Studio's restore window on the newest readable capture | The window; a person still confirms what will open |
+| `undo-restore` | Opens that window on the checkpoint taken before the last restore | The window; refused with a sentence when there is no such checkpoint |
+| `workspace-save` | Takes a capture, then names it | `workspaces` lists the name |
+| `workspace-restore` | Opens the restore window on the named workspace | The window; refused with a sentence when no workspace has that name |
+| `workspace-delete` | Removes the name from the capture it was on | `workspaces` stops listing it |
+| `status` | Snapshots, size, newest, background state, the data folder it read | stdout |
+| `workspaces` | Named workspaces with their counts and times | stdout |
+| `storage-health` | Snapshot count, unreadable and partial files, the data folder | stdout |
+| `storage-cleanup` | Reports what it would quarantine; `-Apply` does it | stdout |
+| `confidence` | Score, grade and findings | stdout |
+| `drill` | Whether the newest capture can actually be restored, item by item | stdout, exit 1 when it cannot |
+| `verify` | Every capture checked against its own digest | stdout, exit 1 when one is corrupt |
+
+## Where this deliberately differs from the old script
 
 `storage-cleanup` in `Control-SessionRecovery.ps1` acts on a bare call: run it and it removes what
 it thinks is junk. The port does not copy that. A bare `storage-cleanup` reports what it would
@@ -107,3 +127,21 @@ The person running a cleanup command on a recovery tool is by definition already
 and a script that calls it without knowing what it does should not be the thing that removes their
 data. This is a deliberate difference from the old product, not an oversight, and a script ported
 across gets the safer behaviour without changing a line.
+
+**A restore from the command line still shows a window.** The old tray started the Studio with
+`--restore-manual` and `--restore-prompt`, and `--restore-manual` restored without asking anyone.
+The port opens its restore window instead, where a person sees what will open and confirms it. A
+command line that closes windows and reopens them is the most destructive thing this product does,
+and a scheduled task is exactly the caller that cannot be asked whether now is a good time. So the
+command gets the person to the decision in one step rather than making it for them.
+
+**`pause` and `resume` are refused when automatic protection is off.** The old product paused a
+watcher that was always running, so there was always something to pause. The port can have
+automatic protection switched off entirely, and then the command would change nothing. It says so
+and exits 1 instead of accepting it.
+
+**`snapshot` and `workspace-save` do not consult the background setting.** Both take a capture
+whether or not automatic protection is on, because a command someone typed is not a background
+capture. The first version of the port routed `snapshot` through the protection path, which
+declined whenever protection was off - which is the default - so the command was answered accepted
+and did nothing. The proof step caught it: the capture count did not move.

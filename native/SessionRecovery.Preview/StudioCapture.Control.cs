@@ -78,6 +78,9 @@ public sealed partial class StudioCapture
                 return null;
             case "pause":
             case "resume":
+                // The old product paused a watcher that was always running. This one can have
+                // automatic protection switched off entirely, and then there is nothing to pause:
+                // saying so is better than accepting a command that would change nothing.
                 if (_preferences is not { } prefs || !prefs.Protection.Enabled)
                 {
                     return Refuse(L("Automatic protection is off, so there is nothing to pause or resume.",
@@ -88,40 +91,118 @@ public sealed partial class StudioCapture
                 return null;
             case "restore-latest":
             {
-                if (!_visiblePage || _phase != Phase.History)
-                    return Refuse(L("Restore could not run from the command line: the capture page is not open.",
-                        "تعذّرت الاستعادة من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
-                if (_allRows.FirstOrDefault(row => row.CanRestore) is not { } newest)
+                if (_reviewWindow is not null)
+                    return Refuse(L("A restore window is already open. Close it first.",
+                        "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
+                if (_allRows.FirstOrDefault(row => row.CanRestore) is not { Digest: { } digest } newest)
                     return Refuse(L("There is no readable snapshot to restore.", "لا لقطة مقروءة للاستعادة."));
-                History.SelectedItem = newest;
-                OpenRestoreClicked(this, null!);
+                _ = RestoreFromCommand(newest.Id, digest);
                 return null;
             }
             case "undo-restore":
-                UndoClicked(this, null!);
+            {
+                // Silence here used to mean nothing happened at all, which a script reads as done.
+                if (_reviewWindow is not null)
+                    return Refuse(L("A restore window is already open. Close it first.",
+                        "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
+                if (_preferences?.UndoKey is not { } key)
+                    return Refuse(L("There is no restore to undo.", "لا استعادة للتراجع عنها."));
+                if (_allRows.FirstOrDefault(row => RowKey(row) == key) is not { Digest: { } digest } checkpoint)
+                    return Refuse(L("The checkpoint from before the last restore is no longer available.",
+                        "نقطة الحفظ السابقة للاستعادة الأخيرة لم تعد متاحة."));
+                _ = RestoreFromCommand(checkpoint.Id, digest);
                 return null;
+            }
             case "workspace-save":
+                if (string.IsNullOrWhiteSpace(name))
+                    return Refuse(L("workspace-save needs a name.", "يحتاج workspace-save إلى اسم."));
+                _ = SaveWorkspaceFromCommand(name);
+                return null;
             case "workspace-delete":
                 return WorkspaceCommand(command, name);
             case "workspace-restore":
             {
                 if (string.IsNullOrWhiteSpace(name))
                     return Refuse(L("workspace-restore needs a name.", "يحتاج workspace-restore إلى اسم."));
+                if (_reviewWindow is not null)
+                    return Refuse(L("A restore window is already open. Close it first.",
+                        "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
                 var match = _allRows.FirstOrDefault(row =>
                     _preferences?.Items.GetValueOrDefault(RowKey(row) ?? "")?.Workspace == name);
-                if (match is null || !match.CanRestore)
-                    return Refuse(L($"No workspace is named \"{name}\".", $"لا توجد مساحة عمل باسم \"{name}\"."));
-                if (!_visiblePage || _phase != Phase.History)
-                    return Refuse(L("Restore could not run from the command line: the capture page is not open.",
-                        "تعذّرت الاستعادة من سطر الأوامر: صفحة الالتقاط غير مفتوحة."));
-                History.SelectedItem = match;
-                OpenRestoreClicked(this, null!);
+                if (match is null || !match.CanRestore || match.Digest is not { } digest)
+                    return Refuse(L($"No workspace is named \"{name}\".",
+                        $"لا توجد مساحة عمل باسم \"{name}\"."));
+                _ = RestoreFromCommand(match.Id, digest);
                 return null;
             }
             default:
                 _ = name;
                 return Refuse(L($"The command line does not run \"{command}\" yet. Nothing changed.",
                     $"سطر الأوامر لا ينفّذ \"{command}\" بعد. لم يتغير شيء."));
+        }
+    }
+
+    // The old tray started the Studio with --restore-manual or --restore-prompt. The Studio is
+    // already running here, so the equivalent is opening its restore surface - in its own window,
+    // where a person still confirms what will open. A command line never restores silently: the
+    // old one did, and this one deliberately does not, which CONTROL.md says.
+    private async Task RestoreFromCommand(Guid id, string digest)
+    {
+        try
+        {
+            Present(Phase.Restoring);
+            Status.Text = L("Restoring in its own window. Close it to come back here.",
+                "الاستعادة في نافذة مستقلة. أغلقها للعودة إلى هنا.");
+            await ShowReviewWindowAsync(id, digest, _windowToken);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Status.Text = L($"Restore from the command line failed: {exception.Message}",
+                $"فشلت الاستعادة من سطر الأوامر: {exception.Message}");
+        }
+    }
+
+    // The old workspace-save took a capture and named it in one step, so a script that calls it
+    // gets a fresh workspace rather than a name on whatever was newest. Same capture as the
+    // snapshot command, then the name goes on that capture's annotation.
+    private async Task SaveWorkspaceFromCommand(string name)
+    {
+        try
+        {
+            var service = LocalCaptureService.OpenProfile(_profile);
+            var draft = await service.DiscoverAsync(_windowToken);
+            if (draft.Items.Count == 0)
+            {
+                Status.Text = L($"Workspace \"{name}\" was not saved: no eligible apps or folders.",
+                    $"لم تُحفظ مساحة العمل \"{name}\": لا تطبيقات أو مجلدات مؤهلة.");
+                return;
+            }
+            var saved = await service.SaveAsync(draft, draft.Items.Select(item => item.Index).ToArray(), _windowToken);
+            if (_preferences is not { } prefs)
+            {
+                Status.Text = L("Preferences are not loaded, so the capture was saved without a name.",
+                    "لم تُحمّل الإعدادات، فحُفظت اللقطة بلا اسم.");
+                return;
+            }
+            using var lease = LocalCaptureStore.OpenProfile(_profile).CreateCheckpointWriteLease().TryAcquire()
+                ?? throw new IOException();
+            var key = DesktopPreferences.Key(saved.Id, saved.SourceSha256);
+            var items = new Dictionary<string, DesktopAnnotation>(prefs.Items);
+            items[key] = (items.GetValueOrDefault(key) ?? new DesktopAnnotation(false, "", "")) with { Workspace = name };
+            var next = prefs with { Items = items };
+            DesktopPreferenceStore.ForCurrentUser().Write(next);
+            _preferences = next;
+            ApplyHistoryFilter();
+            Status.Text = L($"Saved workspace \"{name}\" with {saved.Targets.Count} item(s).",
+                $"حُفظت مساحة العمل \"{name}\" بـ {saved.Targets.Count} عنصرًا.");
+            await RefreshHistoryAsync(Status.Text);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Status.Text = L($"Workspace \"{name}\" was not saved: {exception.Message}",
+                $"لم تُحفظ مساحة العمل \"{name}\": {exception.Message}");
         }
     }
 
