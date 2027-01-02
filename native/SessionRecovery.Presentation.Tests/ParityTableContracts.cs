@@ -39,8 +39,9 @@ internal static class ParityTableContracts
 
         // Every PowerShell file the old product ships produces at least one row, and every row's
         // file is still there. A file on disk with no entry is the failure this check exists for.
-        var listed = Section(text, "## Source files read")
-            .SelectMany(block => TableRows(block))
+        // TableRows takes the section text directly. Calling SelectMany on a string iterates its
+        // characters, not its rows - which is what the compiler was saying and I kept misreading.
+        var listed = TableRows(Section(text, "## Source files read"))
             .Where(cells => cells.Length >= 2 && cells[0].StartsWith("`", StringComparison.Ordinal))
             .Select(cells => cells[0].Trim('`'))
             .ToArray();
