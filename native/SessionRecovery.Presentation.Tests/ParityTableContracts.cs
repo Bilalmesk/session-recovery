@@ -41,15 +41,14 @@ internal static class ParityTableContracts
         // file is still there. A file on disk with no entry is the failure this check exists for.
         var listed = Section(text, "## Source files read")
             .SelectMany(block => TableRows(block))
-            .Where(cells => cells.Length >= 2 && cells[0].StartsWith('`'))
+            .Where(cells => cells.Length >= 2 && cells[0].StartsWith("`", StringComparison.Ordinal))
             .Select(cells => cells[0].Trim('`'))
             .ToArray();
         // Paths are written the way a reader finds them: src/Name.ps1 for the module files,
         // Name.ps1 for the two at the repository root.
         var onDisk = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.ps1")
             .Select(file => "src/" + Path.GetFileName(file))
-            .Concat(Directory.EnumerateFiles(root, "*.ps1").Select(file => Path.GetFileName(file)))
-            .OfType<string>()
+            .Concat(Directory.EnumerateFiles(root, "*.ps1").Select(file => Path.GetFileName(file) ?? string.Empty))
             .ToArray();
         var uncovered = onDisk.Where(file => !listed.Contains(file)).ToArray();
         var stale = listed.Where(file => !onDisk.Contains(file)).ToArray();
@@ -99,7 +98,7 @@ internal static class ParityTableContracts
 
     private static IEnumerable<string[]> TableRows(string block) =>
         block.Split('\n')
-            .Where(line => line.TrimStart().StartsWith('|'))
+            .Where(line => line.TrimStart().StartsWith("|", StringComparison.Ordinal))
             .Select(line => line.Trim().Trim('|').Split('|').Select(cell => cell.Trim()).ToArray())
             .Where(cells => cells.Length > 0 && !cells.All(cell => cell.Length > 0 && cell.All(c => c is '-' or ':')));
 
