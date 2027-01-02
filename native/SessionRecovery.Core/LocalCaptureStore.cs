@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -144,6 +144,14 @@ public sealed partial class LocalCaptureStore
     /// An outer writer gate for this verified local preview store. Creating the adapter does not acquire it.
     /// </summary>
     public ICheckpointWriteLease CreateCheckpointWriteLease() => new FileCheckpointWriteLease(root);
+
+    /// <summary>
+    /// The folder this store was opened on. A caller that reports the data folder to a person has
+    /// to report the one it actually opened, not the one it expected, or a profile mix-up reads as
+    /// a healthy profile. Exposed as a fact about this object rather than as a static that takes a
+    /// profile, so nothing new can find its way to the user's data folder by asking.
+    /// </summary>
+    public string Root => root;
 
     private static string Name(Guid id) => $"capture-{id:N}.srse";
 

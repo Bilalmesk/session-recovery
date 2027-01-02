@@ -114,12 +114,10 @@ internal static class Program
 
     private static int RunLocally(string command, string name)
     {
-        // The seven local commands land in the next slice; the entry point, the argument shape and
-        // the exit codes are settled here so a script written against them does not have to change
-        // when the bodies arrive. Saying so out loud beats printing a status that is not one.
-        Write($"{command} is not built yet. This build answers only the eight commands that reach the running app: {string.Join(", ", OverPipe)}.");
+        // These open the capture profile directly rather than asking the running app, because the
+        // case they exist for is the app not running: at boot, or after something has gone wrong.
         _ = name;
-        return Failed;
+        return LocalReports.Run(command, Write);
     }
 
     private static void Write(string line)

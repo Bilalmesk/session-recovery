@@ -1,0 +1,102 @@
+using System.Globalization;
+using SessionRecovery.Core;
+
+namespace SessionRecovery.Control;
+
+// The commands that must answer when the app is not running. They open the same capture profile the
+// Studio opens - the one the shipped build selects, "Session Recovery Studio 5.3 Data" - so they
+// read the data the app writes rather than a copy of it. A command that answers from the wrong
+// folder is worse than one that refuses, so the profile is named in status output.
+internal static class LocalReports
+{
+    internal static int Run(string command, Action<string> write)
+    {
+        LocalCaptureStore store;
+        try
+        {
+            store = LocalCaptureStore.OpenProfile(CaptureDataProfile.DesktopTest);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or PlatformNotSupportedException or ArgumentException)
+        {
+            write($"The capture profile could not be opened: {exception.Message}");
+            return 1;
+        }
+
+        try
+        {
+            return command switch
+            {
+                "status" => Status(store, write),
+                "storage-health" => StorageHealth(store, write),
+                "confidence" => Confidence(store, write),
+                _ => NotBuilt(command, write)
+            };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidOperationException or NotSupportedException)
+        {
+            write($"{command} could not read the capture profile: {exception.Message}");
+            return 1;
+        }
+    }
+
+    private static int Status(LocalCaptureStore store, Action<string> write)
+    {
+        var overview = store.Overview(default);
+        var rows = store.List(default);
+        var protection = DesktopPreferenceStore.ForCurrentUser().Read().Protection;
+        write("Session Recovery status");
+        write($"  Snapshots:       {rows.Count} ({Megabytes(overview.Bytes)})");
+        write("  Latest snapshot: " + Latest(rows));
+        write($"  Background:      {(protection.Enabled ? "on, every " + protection.MaxAgeHours + "h guard" : "off")}");
+        write($"  Data folder:     {store.Root}");
+        return 0;
+    }
+
+    private static int StorageHealth(LocalCaptureStore store, Action<string> write)
+    {
+        var overview = store.Overview(default);
+        var rows = store.List(default);
+        write("Session Recovery storage health");
+        write($"  Snapshots:        {rows.Count} ({Megabytes(overview.Bytes)})");
+        write($"  Unreadable:       {overview.Unreadable}");
+        write($"  Partial files:    {overview.Partials}");
+        write($"  Data folder:      {store.Root}");
+        foreach (var row in rows.Where(row => row.Status != LocalCaptureStatus.Ready))
+            write($"    {row.Status}: capture {row.Id:N} captured {(row.CapturedAt is { } at ? at.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "unknown")}");
+        return 0;
+    }
+
+    private static int Confidence(LocalCaptureStore store, Action<string> write)
+    {
+        var overview = store.Overview(default);
+        string grade = overview.Score switch
+        {
+            >= 90 => "Excellent", >= 75 => "Good", >= 55 => "Fair", >= 30 => "Poor", _ => "Critical"
+        };
+        write("Session Recovery confidence");
+        write($"  Score: {overview.Score}");
+        write($"  Grade: {grade}");
+        foreach (string finding in overview.Findings) write($"  finding: {finding}");
+        return 0;
+    }
+
+    private static int NotBuilt(string command, Action<string> write)
+    {
+        write($"{command} is not built yet. This build answers status, storage-health and confidence locally, and the eight commands that reach the running app.");
+        return 1;
+    }
+
+    private static string Latest(IReadOnlyList<LocalCaptureSummary> rows)
+    {
+        var newest = rows.Where(row => row.CapturedAt.HasValue).Select(row => row.CapturedAt.Value)
+            .DefaultIfEmpty().Max();
+        if (newest == default) return "none yet";
+        var minutes = (int)Math.Max(0, (DateTimeOffset.Now - newest).TotalMinutes);
+        return $"{minutes} minute(s) ago";
+    }
+
+    private static string Megabytes(long bytes) =>
+        (bytes / (1024.0 * 1024.0)).ToString("N1", CultureInfo.InvariantCulture) + " MB";
+}
