@@ -149,7 +149,10 @@ jobs:
             }
             Write-Host 'PASS a command the app could not run was refused with a sentence and exit code 1.'
 
+            # The two Capture-Count calls above were local commands answering while the Studio was
+            # running and holding the store, which is the sharing case.
             Write-Host 'PASS a local command answered while the Studio was running.'
+          }
           finally {
             if (-not $app.HasExited) { $app.Kill() }
           }
