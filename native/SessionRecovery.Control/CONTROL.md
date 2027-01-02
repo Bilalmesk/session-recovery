@@ -1,0 +1,58 @@
+# The control command line
+
+`SessionRecovery.Control.exe` is the port's answer to `src/Control-SessionRecovery.ps1`: fifteen
+commands for scripts, shortcuts and other tools, spelled and answered the way the old script
+spells and answers them.
+
+## Why a separate binary, and why Windows subsystem
+
+Two callers want opposite things.
+
+A **script** wants the answer on stdout and the result in the exit code, so that
+`$status = & SessionRecovery.Control.exe status` and `if ($LASTEXITCODE -eq 0)` both work.
+
+A **shortcut** wants nothing to appear. A console-subsystem program opens a black window for the
+fraction of a second it runs, every time it runs, and the only person who ever notices is the one
+who double-clicks it.
+
+A WinUI app cannot serve the first caller at all: it has no clean stdout, and starting the whole
+app to answer "what is my storage health" is the wrong shape.
+
+So the client is its own binary, built as a **Windows-subsystem** executable, and it attaches to
+the parent console when there is one (`AttachConsole(ATTACH_PARENT_PROCESS)`) before writing. Run
+from a script, the parent console is there, the output lands in it, and a redirect still catches
+it. Run from a shortcut, there is no parent console, the attach fails harmlessly, and nothing
+flashes.
+
+## What is frozen
+
+The pipe name `SessionRecoveryControl`, the request `{"command":"...","name":"..."}` written as one
+UTF-8 line, and the reply `{"accepted":true}` read as one line. Other people's shortcuts and
+scripts already speak that; a new app that answers on a different pipe, or the same pipe with a
+renamed field, breaks them silently.
+
+The proof is the old client driving the new app: `Control-SessionRecovery.ps1` itself, unchanged,
+run against the C# tray app, giving the same answers and the same exit codes. A C# client proved
+against a C# server written to match it proves the two halves agree with each other, not with what
+shipped.
+
+## The commands
+
+Eight reach the running app over the pipe:
+
+    snapshot  pause  resume  restore-latest  undo-restore
+    workspace-save  workspace-restore  workspace-delete
+
+Seven run locally, because they are the ones a person needs when the app is not running - at boot,
+before anything has started, when something has already gone wrong:
+
+    status  workspaces  storage-health  storage-cleanup  confidence  drill  verify
+
+## Exit codes
+
+    0   the command ran and said so
+    1   the command ran and failed, or the arguments were wrong
+    2   the command needed the running app and the app was not there
+
+`snapshot` is the exception: with no app listening it falls back to capturing locally, because that
+is the case a scheduled task hits.

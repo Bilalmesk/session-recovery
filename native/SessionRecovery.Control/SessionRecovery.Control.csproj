@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Windows-subsystem on purpose. A console-subsystem binary flashes a black window every
+         time a shortcut calls it, and the person double-clicking is the only one who ever sees
+         that. CONTROL.md has the reasoning and what a script still gets. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>SessionRecovery.Control</AssemblyName>
+    <RootNamespace>SessionRecovery.Control</RootNamespace>
+  </PropertyGroup>
+</Project>

@@ -266,6 +266,12 @@ jobs:
       - name: Repository Windows desktop gate
         shell: pwsh
         run: ./native/Verify-Preview.ps1 -Mode WindowsBuild
+      # The control command line is a separate Windows-subsystem binary; it is built here so a
+      # compile failure is caught by the same job that builds everything else, not by the person
+      # whose script calls it.
+      - name: Build the control command line
+        shell: pwsh
+        run: dotnet build native/SessionRecovery.Control -c Release
       - name: Publish the Studio for this runner
         shell: pwsh
         run: |
