@@ -150,6 +150,14 @@ jobs:
               if ($text -notmatch 'Snapshots:\s+(\d+)') { throw "status did not report a snapshot count: $text" }
               return [int]$Matches[1]
             }
+            # The value of status's "Last restore:" line. Read line by line: the report is several
+            # lines and a regex anchored with $ only matches the end of the whole string.
+            function Last-Restore {
+              $text = (& $control -Command status 2>&1) -join "`n"
+              $line = ($text -split "`n" | Where-Object { $_ -match '^\s*Last restore:' } | Select-Object -First 1)
+              if (-not $line) { throw "status did not report a last restore line: $text" }
+              return ($line -replace '^\s*Last restore:\s*', '').Trim()
+            }
 
             # The old client, unchanged, against the C# app. This is the proof that the wire is the
             # old wire, and it is also the first capture: its snapshot is a real one.
@@ -180,10 +188,8 @@ jobs:
 
             # A restore asked for without a confirmation must restore and must not open a window.
             # The result is read from status, which is the only place a script can read it.
-            $restoreBefore = (& $control -Command status 2>&1) -join "`n"
-            Write-Host $restoreBefore
-            if ($restoreBefore -notmatch 'Last restore:\s+(.+)$') { throw 'status did not report a last restore line.' }
-            Write-Host "last restore before: $($Matches[1])"
+            $restoreBefore = Last-Restore
+            Write-Host "last restore before: $restoreBefore"
             $unattended = & $control -Command restore-latest -Unattended 2>&1
             $unattended | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "restore-latest -Unattended exited ${LASTEXITCODE}: $($unattended -join ' ')" }
@@ -191,10 +197,10 @@ jobs:
             $restored = $false
             for ($i = 0; $i -lt 24 -and -not $restored; $i++) {
               Start-Sleep -Seconds 5
-              $line = (& $control -Command status 2>&1) -join "`n"
-              if ($line -match 'Last restore:\s+(.+)$' -and $Matches[1] -notmatch 'none recorded') {
+              $value = Last-Restore
+              if ($value -ne 'none recorded') {
                 $restored = $true
-                Write-Host "last restore after $((($i + 1) * 5))s: $($Matches[1])"
+                Write-Host "last restore after $((($i + 1) * 5))s: $value"
               }
             }
             if (-not $restored) { throw 'restore-latest -Unattended was accepted but no restore was recorded.' }
