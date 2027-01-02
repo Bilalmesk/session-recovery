@@ -168,6 +168,10 @@ jobs:
           finally {
             if (-not $app.HasExited) { $app.Kill() }
           }
+          # A step that asserts on a non-zero exit must not end on one: pwsh -Command reports the
+          # last native exit code as the step's own, so the refusal just proved would fail the step
+          # that proved it.
+          exit 0
 
       # The seven commands that answer locally, with the app closed - which is the case they exist
       # for: at boot, or after something has gone wrong. The assertion is each command's own first
@@ -224,6 +228,8 @@ jobs:
           # storage-health is the eighth local report and reads the same profile.
           Invoke-Local @('storage-health')  'Session Recovery storage health' @(0) | Out-Null
           Write-Host 'PASS all eight local commands answered with the app closed.'
+          # Same reason as the step above: verify and drill are allowed a non-zero exit here.
+          exit 0
 
       - name: Prove storage health and quarantine
         shell: pwsh
