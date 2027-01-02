@@ -15,11 +15,14 @@ internal static class ControlPipe
     /// field of the reply is the old contract's; the refusal sits beside it so a client that only
     /// knows "accepted" is unaffected and a client that wants the truth can have it.
     /// </summary>
-    internal static ControlReply Send(string command, string name, int timeoutMilliseconds)
+    internal static ControlReply Send(string command, string name, bool unattended, int timeoutMilliseconds)
     {
         using var pipe = new NamedPipeClientStream(".", "SessionRecoveryControl", PipeDirection.InOut);
         pipe.Connect(timeoutMilliseconds);
-        string payload = JsonSerializer.Serialize(new Request(command, name));
+        // A request with no unattended flag serializes to exactly the two fields the old script
+        // sends. The field is omitted rather than sent as null, so a byte comparison of the wire
+        // against the old one still matches.
+        string payload = JsonSerializer.Serialize(new Request(command, name, unattended ? true : null), RequestJson);
         byte[] bytes = Encoding.UTF8.GetBytes(payload);
         pipe.Write(bytes, 0, bytes.Length);
         pipe.WriteByte((byte)'\n');
@@ -43,7 +46,12 @@ internal static class ControlPipe
         return new ControlReply(Refused: null, Pending: pending);
     }
 
-    private sealed record Request(string command, string name);
+    private static readonly JsonSerializerOptions RequestJson = new()
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private sealed record Request(string command, string name, bool? unattended);
 }
 
 /// <summary>What the app said: it refused with a sentence, or it has not decided yet.</summary>

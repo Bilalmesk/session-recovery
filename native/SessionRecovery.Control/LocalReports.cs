@@ -54,6 +54,12 @@ internal static class LocalReports
         write($"  Snapshots:       {rows.Count} ({Megabytes(overview.Bytes)})");
         write("  Latest snapshot: " + Latest(rows));
         write($"  Background:      {(protection.Enabled ? "on, every " + protection.MaxAgeHours + "h guard" : "off")}");
+        // A restore asked for from a script has no window to look at, so the only place its result
+        // can be read is here.
+        var last = overview.History.OrderByDescending(item => item.Time).FirstOrDefault();
+        write("  Last restore:    " + (last is null
+            ? "none recorded"
+            : $"{last.Status}, {last.Requested} item(s), {last.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}"));
         write($"  Data folder:     {store.Root}");
         return 0;
     }

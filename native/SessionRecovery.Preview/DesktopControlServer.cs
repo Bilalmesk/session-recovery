@@ -21,12 +21,12 @@ internal sealed class DesktopControlServer
     private readonly DispatcherQueue _queue;
     // Returns null when the command ran, or the sentence saying why it did not. The sentence is
     // both written into the app's status line and carried back on the wire.
-    private readonly Func<string, string, string?> _act;
+    private readonly Func<string, string, bool, string?> _act;
     private Thread? _worker;
     private volatile bool _stopping;
     private NamedPipeServerStream? _active;
 
-    internal DesktopControlServer(DispatcherQueue queue, Func<string, string, string?> act)
+    internal DesktopControlServer(DispatcherQueue queue, Func<string, string, bool, string?> act)
     {
         _queue = queue;
         _act = act;
@@ -100,6 +100,7 @@ internal sealed class DesktopControlServer
     {
         string command = string.Empty;
         string name = string.Empty;
+        bool unattended = false;
         try
         {
             using var document = JsonDocument.Parse(line);
@@ -107,6 +108,11 @@ internal sealed class DesktopControlServer
                 command = commandElement.GetString() ?? string.Empty;
             if (document.RootElement.TryGetProperty("name", out JsonElement nameElement))
                 name = nameElement.GetString() ?? string.Empty;
+            // Optional, and absent from every client that predates it: the old script sends two
+            // fields and this one sends the same two unless the caller asked for -Unattended.
+            if (document.RootElement.TryGetProperty("unattended", out JsonElement unattendedElement) &&
+                unattendedElement.ValueKind == JsonValueKind.True)
+                unattended = true;
         }
         catch (JsonException) { return "{\"accepted\":true}"; }
         if (command.Length == 0) return "{\"accepted\":true}";
@@ -114,7 +120,7 @@ internal sealed class DesktopControlServer
         using var decided = new ManualResetEventSlim(false);
         bool queued = _queue.TryEnqueue(() =>
         {
-            try { refusal = _act(command, name); }
+            try { refusal = _act(command, name, unattended); }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             { refusal = exception.Message; }
             finally { decided.Set(); }

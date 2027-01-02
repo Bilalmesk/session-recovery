@@ -35,7 +35,10 @@ caller who does run in CI is the one that found it.
 ## What is frozen
 
 The pipe name `SessionRecoveryControl`, the request `{"command":"...","name":"..."}` written as one
-UTF-8 line, and the reply `{"accepted":true}` read as one line. Other people's shortcuts and
+UTF-8 line, and the reply `{"accepted":true}` read as one line. The request gains an optional
+`"unattended":true` when `-Unattended` is passed and is byte-for-byte the old two fields when it is
+not, so a request from this client is indistinguishable from the old script's until it asks for
+something the old script could not. Other people's shortcuts and
 scripts already speak that; a new app that answers on a different pipe, or the same pipe with a
 renamed field, breaks them silently.
 
@@ -128,12 +131,35 @@ and a script that calls it without knowing what it does should not be the thing 
 data. This is a deliberate difference from the old product, not an oversight, and a script ported
 across gets the safer behaviour without changing a line.
 
-**A restore from the command line still shows a window.** The old tray started the Studio with
-`--restore-manual` and `--restore-prompt`, and `--restore-manual` restored without asking anyone.
-The port opens its restore window instead, where a person sees what will open and confirms it. A
-command line that closes windows and reopens them is the most destructive thing this product does,
-and a scheduled task is exactly the caller that cannot be asked whether now is a good time. So the
-command gets the person to the decision in one step rather than making it for them.
+**A restore asks before it opens anything, unless the caller says otherwise.** The old tray started
+the Studio with `--restore-manual` and `--restore-prompt`, and `--restore-manual` restored without
+asking anyone. By default the port opens its restore window instead, where a person sees what will
+open and confirms it: a command that closes windows and reopens them is the most destructive thing
+this product does, and a scheduled task is exactly the caller that cannot be asked whether now is a
+good time.
+
+That capability is not gone, because a script that used to restore unattended should not become
+impossible. `-Unattended` skips the confirmation:
+
+    SessionRecovery.Control -Command restore-latest                  asks first
+    SessionRecovery.Control -Command restore-latest -Unattended      does not ask
+
+It is the same shape as `storage-cleanup`'s `-Apply`: the safe thing happens unless you say
+otherwise, and the flag that skips the safe thing is named after what it skips, so reading the
+script out loud tells you what it does. It applies to `restore-latest`, `undo-restore` and
+`workspace-restore`.
+
+`-Unattended` is not a bypass. It drives the same consent object the window drives, in the same
+order - review, present, the same "may open" check, open - and supplies only the one thing a person
+supplies in the window, which is ticking the box. It refuses, with a sentence, when the capture has
+more items than one review may open, when the review is not approved, or when an item was already
+requested and its previous outcome is unclear. Those are the cases where a person should look.
+
+Its result has no window to be read from, so `status` reports it:
+
+    Last restore:    RequestsRecorded, 3 item(s), 2027-01-02 14:05
+
+`none recorded` is the answer before the first one.
 
 **`pause` and `resume` are refused when automatic protection is off.** The old product paused a
 watcher that was always running, so there was always something to pause. The port can have

@@ -64,6 +64,10 @@ internal static class Program
     // the command line out loud is enough to know it removes something.
     private static bool _apply;
 
+    // The second: a restore that does not wait for a person to confirm. Named after what it skips,
+    // so a script that has it in it says so out loud.
+    private static bool _unattended;
+
     private static bool TryParse(string[] args, out string command, out string name, out int exit)
     {
         command = string.Empty;
@@ -92,13 +96,19 @@ internal static class Program
                 _apply = true;
                 continue;
             }
+            if (argument.Equals("-Unattended", StringComparison.OrdinalIgnoreCase) ||
+                argument.Equals("--unattended", StringComparison.OrdinalIgnoreCase))
+            {
+                _unattended = true;
+                continue;
+            }
             if (command.Length == 0) { command = argument; continue; }
             Write($"Unexpected argument: {argument}");
             return false;
         }
         if (command.Length == 0)
         {
-            Write("Usage: SessionRecovery.Control -Command <command> [-Name <workspace>] [-Apply]");
+            Write("Usage: SessionRecovery.Control -Command <command> [-Name <workspace>] [-Apply] [-Unattended]");
             Write("Commands: " + string.Join(", ", OverPipe.Concat(Local)));
             return false;
         }
@@ -110,7 +120,7 @@ internal static class Program
     {
         try
         {
-            ControlReply reply = ControlPipe.Send(command, name, PipeTimeoutMilliseconds);
+            ControlReply reply = ControlPipe.Send(command, name, _unattended, PipeTimeoutMilliseconds);
             Write($"Accepted by the running tray app: {command}");
             if (reply.Refused is { } refused)
             {

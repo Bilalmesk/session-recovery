@@ -102,6 +102,37 @@ jobs:
           $exe = Join-Path $installed 'SessionRecovery.DesktopTest.exe'
           if (-not (Test-Path $exe)) { throw "The desktop-test Studio is not installed at $exe." }
           $app = Start-Process -FilePath $exe -PassThru
+
+          # Every visible top-level window the app owns, so "the restore window opened" and "no
+          # restore window opened" are things this step can see rather than assume from an exit code.
+          $source = @(
+            'using System;'
+            'using System.Collections.Generic;'
+            'using System.Runtime.InteropServices;'
+            'using System.Text;'
+            'public static class WindowTitles {'
+            '  delegate bool EnumProc(IntPtr h, IntPtr p);'
+            '  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);'
+            '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);'
+            '  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
+            '  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);'
+            '  public static string[] Visible(int pid) {'
+            '    var found = new List<string>();'
+            '    EnumWindows(delegate(IntPtr h, IntPtr p) {'
+            '      uint owner; GetWindowThreadProcessId(h, out owner);'
+            '      if (owner == (uint)pid && IsWindowVisible(h)) {'
+            '        var text = new StringBuilder(512); GetWindowTextW(h, text, 512);'
+            '        if (text.Length > 0) found.Add(text.ToString());'
+            '      }'
+            '      return true;'
+            '    }, IntPtr.Zero);'
+            '    return found.ToArray();'
+            '  }'
+            '}'
+          ) -join "`n"
+          Add-Type -TypeDefinition $source
+          function Restore-Windows { @([WindowTitles]::Visible($app.Id) | Where-Object { $_ -match 'Restore a session' }) }
+
           try {
             $opened = $false
             for ($i = 0; $i -lt 60; $i++) {
@@ -112,7 +143,16 @@ jobs:
             }
             if (-not $opened) { throw 'The Studio did not open a window, so the pipe cannot be proved.' }
 
-            # The old client, unchanged, against the C# app.
+            $control = Join-Path $env:GITHUB_WORKSPACE 'native/SessionRecovery.Control/bin/Release/net10.0-windows/win-x64/SessionRecovery.Control.exe'
+            if (-not (Test-Path $control)) { throw "The control client was not built at $control." }
+            function Capture-Count {
+              $text = (& $control -Command status 2>&1) -join "`n"
+              if ($text -notmatch 'Snapshots:\s+(\d+)') { throw "status did not report a snapshot count: $text" }
+              return [int]$Matches[1]
+            }
+
+            # The old client, unchanged, against the C# app. This is the proof that the wire is the
+            # old wire, and it is also the first capture: its snapshot is a real one.
             $old = & pwsh -NoProfile -ExecutionPolicy Bypass -File ./src/Control-SessionRecovery.ps1 -Command snapshot 2>&1
             $old | ForEach-Object { Write-Host $_ }
             if (-not ($old -match 'Accepted by the running tray app: snapshot')) {
@@ -120,23 +160,12 @@ jobs:
             }
             Write-Host 'PASS the old control script reached the C# app and was answered.'
 
-            # The port's client, and the effect rather than the reply. The Studio opens on the
-            # capture page, so a snapshot through the pipe should take one: count the captures
-            # before and after with the same client, which is the only assertion here that a
-            # command did anything.
-            $control = Join-Path $env:GITHUB_WORKSPACE 'native/SessionRecovery.Control/bin/Release/net10.0-windows/win-x64/SessionRecovery.Control.exe'
-            if (-not (Test-Path $control)) { throw "The control client was not built at $control." }
-            function Capture-Count {
-              $text = (& $control -Command status 2>&1) -join "`n"
-              Write-Host $text
-              if ($text -notmatch 'Snapshots:\s+(\d+)') { throw "status did not report a snapshot count: $text" }
-              return [int]$Matches[1]
-            }
+            # The port's client, and the effect rather than the reply. Count the captures before and
+            # after with the same client: that is the only assertion here that a command did anything.
             $before = Capture-Count
             $taken = & $control -Command snapshot 2>&1
             $taken | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "snapshot exited ${LASTEXITCODE}: $($taken -join ' ')" }
-            Write-Host 'PASS snapshot through the pipe was accepted.' 
             # A capture scans the desktop, writes, then reads itself back, so it is not instant. Poll
             # rather than sleeping a guessed number of seconds, and print each sample so a failure
             # says whether nothing happened or it happened after the last look.
@@ -148,6 +177,30 @@ jobs:
             }
             if ($after -le $before) { throw "snapshot was accepted but no capture appeared in 120s: $before before, $after after." }
             Write-Host "PASS snapshot through the pipe took a capture ($before before, $after after)."
+
+            # A restore asked for without a confirmation must restore and must not open a window.
+            # The result is read from status, which is the only place a script can read it.
+            $restoreBefore = (& $control -Command status 2>&1) -join "`n"
+            Write-Host $restoreBefore
+            if ($restoreBefore -notmatch 'Last restore:\s+(.+)$') { throw 'status did not report a last restore line.' }
+            Write-Host "last restore before: $($Matches[1])"
+            $unattended = & $control -Command restore-latest -Unattended 2>&1
+            $unattended | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "restore-latest -Unattended exited ${LASTEXITCODE}: $($unattended -join ' ')" }
+            if (($unattended -join "`n") -match 'Refused: ') { throw "restore-latest -Unattended was refused: $($unattended -join ' ')" }
+            $restored = $false
+            for ($i = 0; $i -lt 24 -and -not $restored; $i++) {
+              Start-Sleep -Seconds 5
+              $line = (& $control -Command status 2>&1) -join "`n"
+              if ($line -match 'Last restore:\s+(.+)$' -and $Matches[1] -notmatch 'none recorded') {
+                $restored = $true
+                Write-Host "last restore after $((($i + 1) * 5))s: $($Matches[1])"
+              }
+            }
+            if (-not $restored) { throw 'restore-latest -Unattended was accepted but no restore was recorded.' }
+            $windows = Restore-Windows
+            if ($windows.Count -ne 0) { throw "an unattended restore opened a window: $($windows -join ', ')" }
+            Write-Host 'PASS restore-latest -Unattended restored without a confirmation and opened no window.'
 
             # workspace-save takes a capture and names it, so the name must then appear in the local
             # workspaces report. That report reads the annotations back from disk, which is the only
@@ -166,8 +219,7 @@ jobs:
 
             # A command the app cannot carry out must come back refused, with a sentence and exit 1,
             # rather than looking like a dispatch that quietly did nothing. A workspace name that
-            # does not exist is a refusal any build has, so the case survives the commands being
-            # wired one by one.
+            # does not exist is a refusal any build has.
             $refused = & $control -Command workspace-restore -Name "no-such-workspace-4181" 2>&1
             $refused | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 1) { throw "Expected exit code 1 for a refused command, got $LASTEXITCODE." }
@@ -177,22 +229,30 @@ jobs:
             Write-Host 'PASS a command the app could not run was refused with a sentence and exit code 1.'
 
             # A workspace that does exist is restored through the Studio's own restore window, which
-            # a person still confirms. The command is accepted and not refused; what happens next is
-            # a window, and the restore itself is the row that already has a green run.
+            # a person still confirms. The window that should open is open, and it is the thing this
+            # asserts - an exit code of 0 with no window would be a restore that restores nothing.
             $restore = & $control -Command workspace-restore -Name 'ci-workspace-4181' 2>&1
             $restore | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 0) { throw "workspace-restore of a real workspace exited $LASTEXITCODE: $($restore -join ' ')" }
             if (($restore -join "`n") -match 'Refused: ') { throw 'workspace-restore of a real workspace was refused.' }
+            $windows = @()
+            for ($i = 0; $i -lt 12 -and $windows.Count -eq 0; $i++) {
+              Start-Sleep -Seconds 2
+              $windows = Restore-Windows
+            }
+            if ($windows.Count -eq 0) { throw 'workspace-restore was accepted but no restore window opened.' }
+            Write-Host "restore windows open: $($windows -join ' | ')"
             Write-Host 'PASS workspace-restore opened the restore window for a named workspace.'
 
-            # restore-latest while that window is open must be refused rather than open a second one
-            # over the top of the first, which would leak the first window.
+            # restore-latest without the flag while that window is open must be refused rather than
+            # open a second one over the top of the first, which would leak the first window.
             $second = & $control -Command restore-latest 2>&1
             $second | ForEach-Object { Write-Host $_ }
             if ($LASTEXITCODE -ne 1) { throw "restore-latest with a restore window open exited $LASTEXITCODE, expected 1." }
             if (-not (($second -join "`n") -match 'Refused: .+already open')) {
               throw 'restore-latest did not refuse because a restore window was already open.'
             }
+            if ((Restore-Windows).Count -ne 1) { throw 'the refused restore-latest changed how many restore windows are open.' }
             Write-Host 'PASS restore-latest refused to open a second restore window.'
 
             # undo-restore either dispatches or says there is nothing to undo. What it must never do
@@ -231,8 +291,8 @@ jobs:
             if (-not $gone) { throw 'workspace-delete was accepted but the workspace is still listed.' }
             Write-Host 'PASS workspace-delete removed the name and the list no longer shows it.'
 
-            # The two Capture-Count calls above were local commands answering while the Studio was
-            # running and holding the store, which is the sharing case.
+            # The status calls above were local commands answering while the Studio was running and
+            # holding the store, which is the sharing case.
             Write-Host 'PASS a local command answered while the Studio was running.'
           }
           finally {

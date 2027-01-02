@@ -1,6 +1,7 @@
 #if SESSION_RECOVERY_DESKTOP_TEST
 using Microsoft.UI.Xaml;
 using SessionRecovery.Core;
+using SessionRecovery.Presentation;
 
 namespace SessionRecovery.Preview;
 
@@ -13,7 +14,7 @@ public sealed partial class StudioCapture
     private void StartControlServer()
     {
         if (_controlServer is not null || DispatcherQueue is not { } queue) return;
-        _controlServer = new DesktopControlServer(queue, ActOnControlCommand);
+        _controlServer = new DesktopControlServer(queue, (command, name, unattended) => ActOnControlCommand(command, name, unattended));
         _controlServer.Start();
         Unloaded += (_, _) =>
         {
@@ -65,7 +66,7 @@ public sealed partial class StudioCapture
     // the wire answers "accepted" as soon as the command is queued - that is the old contract and
     // it means accepted-for-dispatch, not done - so the only place a person can learn that the
     // command did not run is here, and silence there would be a lie a script believes.
-    private string? ActOnControlCommand(string command, string name)
+    private string? ActOnControlCommand(string command, string name, bool unattended)
     {
         switch (command)
         {
@@ -91,18 +92,18 @@ public sealed partial class StudioCapture
                 return null;
             case "restore-latest":
             {
-                if (_reviewWindow is not null)
+                if (!unattended && _reviewWindow is not null)
                     return Refuse(L("A restore window is already open. Close it first.",
                         "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
                 if (_allRows.FirstOrDefault(row => row.CanRestore) is not { Digest: { } digest } newest)
                     return Refuse(L("There is no readable snapshot to restore.", "لا لقطة مقروءة للاستعادة."));
-                _ = RestoreFromCommand(newest.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync(newest.Id, digest) : RestoreFromCommand(newest.Id, digest);
                 return null;
             }
             case "undo-restore":
             {
                 // Silence here used to mean nothing happened at all, which a script reads as done.
-                if (_reviewWindow is not null)
+                if (!unattended && _reviewWindow is not null)
                     return Refuse(L("A restore window is already open. Close it first.",
                         "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
                 if (_preferences?.UndoKey is not { } key)
@@ -110,7 +111,7 @@ public sealed partial class StudioCapture
                 if (_allRows.FirstOrDefault(row => RowKey(row) == key) is not { Digest: { } digest } checkpoint)
                     return Refuse(L("The checkpoint from before the last restore is no longer available.",
                         "نقطة الحفظ السابقة للاستعادة الأخيرة لم تعد متاحة."));
-                _ = RestoreFromCommand(checkpoint.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync(checkpoint.Id, digest) : RestoreFromCommand(checkpoint.Id, digest);
                 return null;
             }
             case "workspace-save":
@@ -124,7 +125,7 @@ public sealed partial class StudioCapture
             {
                 if (string.IsNullOrWhiteSpace(name))
                     return Refuse(L("workspace-restore needs a name.", "يحتاج workspace-restore إلى اسم."));
-                if (_reviewWindow is not null)
+                if (!unattended && _reviewWindow is not null)
                     return Refuse(L("A restore window is already open. Close it first.",
                         "نافذة استعادة مفتوحة بالفعل. أغلقها أولًا."));
                 var match = _allRows.FirstOrDefault(row =>
@@ -132,7 +133,7 @@ public sealed partial class StudioCapture
                 if (match is null || !match.CanRestore || match.Digest is not { } digest)
                     return Refuse(L($"No workspace is named \"{name}\".",
                         $"لا توجد مساحة عمل باسم \"{name}\"."));
-                _ = RestoreFromCommand(match.Id, digest);
+                _ = unattended ? RestoreUnattendedAsync(match.Id, digest) : RestoreFromCommand(match.Id, digest);
                 return null;
             }
             default:
@@ -160,6 +161,75 @@ public sealed partial class StudioCapture
         {
             Status.Text = L($"Restore from the command line failed: {exception.Message}",
                 $"فشلت الاستعادة من سطر الأوامر: {exception.Message}");
+        }
+    }
+
+    // The old tray restored without asking when it was started with --restore-manual, and a
+    // scheduled task that used that should not lose it. The confirmation stays the default because
+    // closing and reopening windows is the most destructive thing this product does, so skipping it
+    // is a flag the caller has to name, in the same shape as storage-cleanup's -Apply.
+    //
+    // The consent object is still the gate, driven in order rather than bypassed: review, present,
+    // the same MayOpen check the window runs, then open. What -Unattended supplies is the one thing
+    // a person supplies in the window, which is ticking the box.
+    private async Task RestoreUnattendedAsync(Guid id, string digest)
+    {
+        try
+        {
+            Status.Text = L("Restoring without a confirmation, as the command asked…",
+                "جارٍ الاستعادة دون تأكيد، كما طلب الأمر…");
+            string outcome = await Task.Run(async () =>
+            {
+                var store = LocalCaptureStore.OpenProfile(_profile);
+                var saved = store.Read(id, digest) ?? throw new IOException("The capture no longer exists.");
+                int[] all = Enumerable.Range(0, saved.Targets.Count).ToArray();
+                var consent = new LocalRestoreConsent();
+                if (consent.RequestReview(all) is not { } revision)
+                    return L($"An unattended restore takes at most {LocalRestoreConsent.MaxItems} items and this capture has {all.Length}. Open the restore window instead.",
+                        $"تستعيد الاستعادة غير المراقبة {LocalRestoreConsent.MaxItems} عنصرًا كحد أقصى وهذه اللقطة بها {all.Length}. افتح نافذة الاستعادة بدلًا من ذلك.");
+                var review = ApprovedRestore.OpenProfile(_profile).Review(id, digest, all, _windowToken);
+                if (review.Plan is not { } plan)
+                    return L($"The restore was not approved: {review.Status}. Nothing was opened.",
+                        $"لم تُعتمد الاستعادة: {review.Status}. لم يُفتح شيء.");
+                var prepared = DesktopTestBuild.Active ? plan.ForFreshReview(_windowToken) : plan;
+                if (!consent.Present(revision, prepared.ReviewId, prepared.Targets.Select(target => target.Index)))
+                    return L("The restore did not match the items that were reviewed. Nothing was opened.",
+                        "لم تطابق الاستعادة العناصر التي روجعت. لم يُفتح شيء.");
+                if (!LocalRestoreConsent.MayOpen(prepared.Targets, prepared.ReadPriorOutcomes()))
+                    return L("An item was already requested, or its previous outcome is unclear. Open the restore window and check it yourself.",
+                        "طُلب عنصر من قبل أو أن نتيجته السابقة غير واضحة. افتح نافذة الاستعادة وتحقق بنفسك.");
+                if (!consent.BeginOpen(revision, prepared.ReviewId, true))
+                    return L("The restore could not be started. Nothing was opened.",
+                        "تعذّر بدء الاستعادة. لم يُفتح شيء.");
+                if (DesktopPreferenceStore.ForCurrentUser().Read().Protection.BeforeRestore)
+                {
+                    var checkpoint = await LocalCaptureStore.ProtectWorkspaceAsync(true, _windowToken).ConfigureAwait(false);
+                    if (checkpoint != CheckpointResult.Saved)
+                        return L("Could not verify the undo checkpoint. Nothing was opened [U02].",
+                            "تعذر التحقق من نقطة التراجع. لم يفتح شيء [U02].");
+                }
+                var ticket = prepared.Approve(prepared.ReviewId);
+                var evidence = await prepared.ExecuteAndObserveAsync(ticket, _windowToken).ConfigureAwait(false);
+                string? undo = null;
+                try
+                {
+                    var prefs = DesktopPreferenceStore.ForCurrentUser().Read();
+                    if (prefs.Protection.BeforeRestore) undo = prefs.UndoKey;
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException) { }
+                LocalCaptureStore.SaveOutcome(prepared.SnapshotIdForReview, evidence, undo);
+                consent.Finish(revision);
+                return L($"Restored without a confirmation: {evidence.Result.Status}, {evidence.Result.AcknowledgedRequests} request(s) acknowledged, {evidence.Observed} of {evidence.Applications} app window(s) observed.",
+                    $"استُعيدت دون تأكيد: {evidence.Result.Status}، {evidence.Result.AcknowledgedRequests} طلبًا مؤكدًا، {evidence.Observed} من {evidence.Applications} نافذة تطبيق مرصودة.");
+            }, _windowToken);
+            Status.Text = outcome;
+            await RefreshHistoryAsync(Status.Text);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Status.Text = L($"Restore without a confirmation failed: {exception.Message}",
+                $"فشلت الاستعادة دون تأكيد: {exception.Message}");
         }
     }
 
