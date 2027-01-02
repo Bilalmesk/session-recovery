@@ -56,3 +56,17 @@ before anything has started, when something has already gone wrong:
 
 `snapshot` is the exception: with no app listening it falls back to capturing locally, because that
 is the case a scheduled task hits.
+
+## One place this deliberately differs from the old script
+
+`storage-cleanup` in `Control-SessionRecovery.ps1` acts on a bare call: run it and it removes what
+it thinks is junk. The port does not copy that. A bare `storage-cleanup` reports what it would
+quarantine and how much it would free, and touches nothing; acting takes `-Apply`:
+
+    SessionRecovery.Control -Command storage-cleanup          report only
+    SessionRecovery.Control -Command storage-cleanup -Apply   do it
+
+The person running a cleanup command on a recovery tool is by definition already having a bad day,
+and a script that calls it without knowing what it does should not be the thing that removes their
+data. This is a deliberate difference from the old product, not an oversight, and a script ported
+across gets the safer behaviour without changing a line.

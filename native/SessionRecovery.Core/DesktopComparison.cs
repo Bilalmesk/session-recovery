@@ -23,9 +23,22 @@ public sealed record DesktopComparison(string[] Added,string[] Removed)
     }
 }
 
+/// <summary>What a cleanup did, or would do: how many files and how many bytes.</summary>
+public sealed record StorageCleanup(int Files, long Bytes);
+
 public sealed partial class LocalCaptureStore
 {
-    public int QuarantineUnavailable(CancellationToken token)
+    /// <summary>
+    /// The existing behaviour, unchanged for its callers: move what is safe to move and say how many.
+    /// </summary>
+    public int QuarantineUnavailable(CancellationToken token) => QuarantineReport(token, apply: true).Files;
+
+    /// <summary>
+    /// The same walk with a choice. <paramref name="apply"/> false answers what would be moved and
+    /// how much it would free without touching anything, because a cleanup command that acts on a
+    /// bare call is a trap for the person whose machine has already gone wrong.
+    /// </summary>
+    public StorageCleanup QuarantineReport(CancellationToken token, bool apply)
     {
         if(!IsDesktopTest) throw new NotSupportedException();
         using var lease=CreateCheckpointWriteLease().TryAcquire(token) ?? throw new IOException();
@@ -37,7 +50,7 @@ public sealed partial class LocalCaptureStore
         LocalCapturePath.CheckOrdinaryPath(folder,true);
         Directory.CreateDirectory(folder);
         LocalCapturePath.CheckOrdinaryPath(folder,false);
-        int count=0;
+        int count=0; long bytes=0;
         void Quarantine(string source)
         {
             token.ThrowIfCancellationRequested();
@@ -46,8 +59,11 @@ public sealed partial class LocalCaptureStore
             var dest=Path.Combine(folder,Path.GetFileName(source));
             LocalCapturePath.CheckOrdinaryPath(dest,true);
             if(File.Exists(dest)) return;
+            long size;
+            try { size=new FileInfo(source).Length; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+            if (!apply) { count++; bytes+=size; return; }
             File.Move(source,dest,overwrite:false);
-            count++;
+            count++; bytes+=size;
         }
         foreach(var row in List(token).Where(r=>r.Status==LocalCaptureStatus.Unavailable))
         {
@@ -60,6 +76,6 @@ public sealed partial class LocalCaptureStore
             if(name.Length==46 && Guid.TryParseExact(name.AsSpan(9,32),"N",out var id) && name==$".capture-{id:N}.part")
                 Quarantine(file);
         }
-        return count;
+        return new(count,bytes);
     }
 }

@@ -60,6 +60,10 @@ internal static class Program
         return Failed;
     }
 
+    // The one flag that changes what a command does rather than what it says. Named so that reading
+    // the command line out loud is enough to know it removes something.
+    private static bool _apply;
+
     private static bool TryParse(string[] args, out string command, out string name, out int exit)
     {
         command = string.Empty;
@@ -82,13 +86,19 @@ internal static class Program
                 name = args[++index];
                 continue;
             }
+            if (argument.Equals("-Apply", StringComparison.OrdinalIgnoreCase) ||
+                argument.Equals("--apply", StringComparison.OrdinalIgnoreCase))
+            {
+                _apply = true;
+                continue;
+            }
             if (command.Length == 0) { command = argument; continue; }
             Write($"Unexpected argument: {argument}");
             return false;
         }
         if (command.Length == 0)
         {
-            Write("Usage: SessionRecovery.Control -Command <command> [-Name <workspace>]");
+            Write("Usage: SessionRecovery.Control -Command <command> [-Name <workspace>] [-Apply]");
             Write("Commands: " + string.Join(", ", OverPipe.Concat(Local)));
             return false;
         }
@@ -117,7 +127,7 @@ internal static class Program
         // These open the capture profile directly rather than asking the running app, because the
         // case they exist for is the app not running: at boot, or after something has gone wrong.
         _ = name;
-        return LocalReports.Run(command, Write);
+        return LocalReports.Run(command, Write, _apply);
     }
 
     private static void Write(string line)

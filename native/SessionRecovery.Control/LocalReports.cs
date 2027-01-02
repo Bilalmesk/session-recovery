@@ -9,7 +9,7 @@ namespace SessionRecovery.Control;
 // folder is worse than one that refuses, so the profile is named in status output.
 internal static class LocalReports
 {
-    internal static int Run(string command, Action<string> write)
+    internal static int Run(string command, Action<string> write, bool apply)
     {
         LocalCaptureStore store;
         try
@@ -31,6 +31,7 @@ internal static class LocalReports
                 "storage-health" => StorageHealth(store, write),
                 "confidence" => Confidence(store, write),
                 "verify" => Verify(store, write),
+                "storage-cleanup" => StorageCleanup(store, write, apply),
                 _ => NotBuilt(command, write)
             };
         }
@@ -96,6 +97,23 @@ internal static class LocalReports
         return report.Corrupt > 0 ? 1 : 0;
     }
 
+    private static int StorageCleanup(LocalCaptureStore store, Action<string> write, bool apply)
+    {
+        var plan = store.QuarantineReport(default, apply);
+        if (!apply)
+        {
+            write("Session Recovery storage cleanup (report only, nothing was touched)");
+            write($"  Would quarantine: {plan.Files} file(s)");
+            write($"  Would free:       {Kilobytes(plan.Bytes)}");
+            write("  Run again with -Apply to do it.");
+            return 0;
+        }
+        write("Session Recovery storage cleanup");
+        write($"  Quarantined:      {plan.Files} file(s)");
+        write($"  Freed:            {Kilobytes(plan.Bytes)}");
+        return 0;
+    }
+
     private static int NotBuilt(string command, Action<string> write)
     {
         write($"{command} is not built yet. This build answers status, storage-health and confidence locally, and the eight commands that reach the running app.");
@@ -113,6 +131,9 @@ internal static class LocalReports
         var minutes = (int)Math.Max(0, (DateTimeOffset.Now - stamps.Max()).TotalMinutes);
         return $"{minutes} minute(s) ago";
     }
+
+    private static string Kilobytes(long bytes) =>
+        (bytes / 1024.0).ToString("N1", CultureInfo.InvariantCulture) + " KB";
 
     private static string Megabytes(long bytes) =>
         (bytes / (1024.0 * 1024.0)).ToString("N1", CultureInfo.InvariantCulture) + " MB";
